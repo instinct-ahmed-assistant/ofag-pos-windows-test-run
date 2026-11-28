@@ -1,4 +1,4 @@
-# l208: the "Ask the program" screen (fixed questions, no model). Owner pass. Optional: nothing here Halts the run.
+﻿# l208: the "Ask the program" screen (fixed questions, no model). Owner pass. Optional: nothing here Halts the run.
 function AskText($w,$id){ $e=ById $w $id 3; if($e){ return [string]$e.Current.Name } else { return '' } }
 function AskHeaders($w){ $g=ById $w 'AskGrid' 3; if(-not $g){ return @() }; try{ return @($g.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ }) }catch{ return @() } }
 function AskOne($w,$q,$expect,$shot){
@@ -16,7 +16,7 @@ function AskOne($w,$q,$expect,$shot){
 }
 function AskSteps(){
   Say 'INFO ask: optional step list starts (l208)'
-  if(-not (NavTo @('أدوات البيع','Sales tools') 'ask-nav' 'AskButton')){ Say 'NOTEXECUTED ask: could not open the page that holds the Ask button'; $script:notexec++; return }
+  if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; $script:notexec++; return }
   $b=Pick 'AskButton' 5; if(-not $b){ Say 'NOTEXECUTED ask: AskButton not found'; $script:notexec++; return }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ask: invoke AskButton: $($_.Exception.Message)"; $script:fails++; return }
   Start-Sleep 2; $w=WinByTitle 'اسأل البرنامج (أسئلة جاهزة، للقراءة فقط)' 10
