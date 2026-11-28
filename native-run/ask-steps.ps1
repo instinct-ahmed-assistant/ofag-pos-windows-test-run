@@ -15,9 +15,11 @@ function AskOne($w,$q,$expect,$shot){
   Check ($latin.Count -eq 0) "ask: [$q] has no English-only column header ([$($latin -join ',')])"
   Shot $shot
 }
-function AskOpen(){
-  if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; $script:notexec++; return $null }
-  $b=Pick 'AskButton' 5; if(-not $b){ Say 'NOTEXECUTED ask: AskButton not found'; $script:notexec++; return $null }
+function AskOpen($role='owner'){
+  # l212: the cashier has no Products page; the Ask button is also on the Sales page (AskSalesButton). Owner/manager/inventory use the Products page overlay (AskButton).
+  if($role -eq 'cashier'){ if(-not (NavTo @('البيع','Sales') 'ask-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED ask: cashier could not open the Sales page'; $script:notexec++; return $null }; $bid='AskSalesButton' }
+  else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; $script:notexec++; return $null }; $bid='AskButton' }
+  $b=Pick $bid 5; if(-not $b){ Say "NOTEXECUTED ask: $bid not found"; $script:notexec++; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ask: invoke AskButton: $($_.Exception.Message)"; $script:fails++; return $null }
   Start-Sleep 2; $w=WinByTitle 'اسأل البرنامج (أسئلة جاهزة، للقراءة فقط)' 10
   if(-not $w){ Say 'FAIL ask: the Ask window did not open'; $script:fails++; return $null }
@@ -54,8 +56,14 @@ function AskSteps(){
 }
 # l211: a non-owner role. Cashier may ask stock/expiry questions; owner-only reports must say "not allowed", never show numbers.
 function AskRole($role){
+  $h0=$script:halt
+  try{ AskRoleInner $role }catch{ Say "FAIL ask: $role pass threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+  # l212: a halt raised inside this optional pass must not skip the later journeys (l211 run: 10 NOTEXECUTED). Cleared only when the process is alive and no dialog is open, as for the business list.
+  if(-not $h0 -and $script:halt){ $w2=WinByTitle 'اسأل البرنامج (أسئلة جاهزة، للقراءة فقط)' 0; if($w2){ try{ $w2.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} }; if((-not $p.HasExited) -and -not (FindModal)){ Say 'INFO ask: a halt raised inside the optional Ask pass was cleared (process alive, no modal); later journeys continue'; $script:halt=$false } }
+}
+function AskRoleInner($role){
   Say "INFO ask: $role pass"; $script:askRole=$role
-  $w=AskOpen; if(-not $w){ return }
+  $w=AskOpen $role; if(-not $w){ return }
   AskOne $w 'ينتهي خلال 30 يوم' 'ينتهي خلال عدد أيام' "ask-$role-1-expiring"
   $in=ById $w 'AskInput' 3; $go=ById $w 'AskGo' 3
   if($in -and $go){
