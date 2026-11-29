@@ -218,6 +218,29 @@ function StockShot(){
     $rr=@(Rows 'StockGrid'); Say "DIAG sales page StockGrid: RowCount(GridPattern)=$rc realized rows=$($rr.Count) (the synthetic seed has 6 lots, one product)"; Shot '25-sales-stock-grid-visible'
     Check ($rc -lt 0 -or $rc -eq 6) "stock grid shows the 6 seeded lots (RowCount $rc)" } else { Say 'FAIL StockGrid not found on the Sales page'; $script:fails++ }
   if($script:fails -gt $f0){ return 'visual-fail' } else { return 'ok' } }
+# l224b: last resort before a navigation FAIL. l224 pixels showed the page open while UIA under the main window had none of its controls (design-items-dark, wa-inventory, ask-nav after a theme switch). Re-acquire the root, count its descendants, look for the id from the desktop root for this process, re-select another rail item and the target again, and wait for the id to appear.
+function RecoverNav($labels,$tag,$pageId,$topId){
+  try{
+    $oldRid=''; try{ $oldRid=($main.GetRuntimeId() -join '.') }catch{}
+    try{ $p.Refresh(); $h=[int64]$p.MainWindowHandle; if($h -ne 0){ $script:mainHwnd=$h; $script:main=[System.Windows.Automation.AutomationElement]::FromHandle([System.IntPtr]$h) } }catch{ Say "INFO RecoverNav root re-acquire: $($_.Exception.Message)" }
+    $cnt=-1; try{ $cnt=@($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)).Count }catch{}
+    Say "DIAG RecoverNav $tag root old_rid=[$oldRid] new=[$(RootDesc $main)] descendants=$cnt"
+    $find={ param($id) $e=ById $main $id 1; if(-not $e){ try{ $cc=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)),(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))); $e=$AE::RootElement.FindFirst($TS::Descendants,$cc); if($e){ Say "DIAG RecoverNav $tag found $id from the desktop root only: $(RootDesc $e)" } }catch{} }; return $e }
+    $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId }
+    if(-not $e){
+      # nudge: select another rail item, then the target again, then click a neutral spot to make the UIA provider refresh
+      $r=@(RailDiag "$tag-recover"); $idx=@(RailMatch @($r | ForEach-Object { $_.Label }) $labels)
+      if($idx.Count -eq 1 -and $r.Count -ge 2){ $other=$null; for($k=0;$k -lt $r.Count;$k++){ if($k -ne $idx[0]){ $other=$r[$k]; break } }
+        if($other){ try{ $other.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200 }catch{} }
+        try{ $r[$idx[0]].El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1500 }catch{}
+        try{ Neutral }catch{}
+        $script:main=[System.Windows.Automation.AutomationElement]::FromHandle([System.IntPtr]$script:mainHwnd)
+        $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId } }
+    }
+    for($i=0;$i -lt 12 -and -not $e;$i++){ Start-Sleep -Seconds 1; $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId } }
+    if($e){ Say "DIAG RecoverNav ${tag}: page element found after recovery"; return $true }
+    Say "DIAG RecoverNav ${tag}: still not found after recovery"; return $false
+  }catch{ Say "INFO RecoverNav ${tag} threw: $($_.Exception.Message)"; return $false } }
 function NavTo($labels,$tag,$pageId,$topId=$null){
   $script:ssTries=@{}  # l146: the scroll-search cap is per page visit
   if(-not $script:inRestore){ $script:lastNav=@{ labels=$labels; tag=$tag; pageId=$pageId; topId=$topId } }
@@ -233,6 +256,7 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   try{ if(-not (SafeRailClickOk $rb $tag)){ throw "mouse click skipped: target not safely inside the rail viewport" }; $b=$rb.Current.BoundingRectangle; $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1800; Neutral }catch{ Say "FAIL $tag mouse click failed: $($_.Exception.Message)" }
   if(PageUp $pageId $topId $rb){ Say "TAB $tag via one mouse click; page element $pageId visible"; return $true }
   for($wr=1;$wr -le 10;$wr++){ Start-Sleep -Seconds 1; ReanchorMain "wait-retry $wr $tag"; if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after wait-retry $wr (about $wr s late)"; return $true } }
+  if(RecoverNav $labels $tag $pageId $topId){ if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after RecoverNav"; return $true } }
   Say "FAIL $tag page element $pageId not visible after Space and one click"; Shot "dlg-$tag-not-navigated"; DumpAll "dlg-$tag-not-navigated"; PointScan $tag; $script:fails++; Halt "$tag navigation"; return $false }
 
 function Latin($t){ $x=[string]$t; $ar='٠١٢٣٤٥٦٧٨٩'; for($i=0;$i -lt 10;$i++){ $x=$x.Replace([string]$ar[$i],[string]$i) }; return $x.Replace('٫','.').Replace('٬','') }
