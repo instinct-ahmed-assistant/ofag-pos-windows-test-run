@@ -180,6 +180,9 @@ function JourneySteps(){
   $mOk=JnCreateUser 'manager1' $pwCash 'Manager'; $iOk=JnCreateUser 'inventory1' $pwCash 'Inventory'; $hOk=JnCreateUser 'hr1' $pwCash 'HR'
   # l223: cashier1 is made by the roles section; when that section did not run (l222: jn-cashier login rejected, user never existed) it is created here
   $cOk=$true; if(-not $script:rolesCashierMade){ Say 'INFO journeys: cashier1 was not created earlier; creating it now'; $cOk=JnCreateUser 'cashier1' $pwCash 'Cashier' }
+  # l223b: the lower sections of Settings/Administration were never seen: scroll every scrollable ancestor of the page to 50% and 100% and shoot each time
+  try{ if(NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'jn-settings-bottom' 'NewUsername'){ $su=Pick 'NewUsername' 4; if($su){ foreach($pct in 50,100){ try{ $wk=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $an=$wk.GetParent($su); $nn=0; while($an -and $nn -lt 25){ $nn++; try{ $sp=$an.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($sp.Current.VerticallyScrollable){ $sp.SetScrollPercent($sp.Current.HorizontalScrollPercent,$pct) } }catch{}; $an=$wk.GetParent($an) }; Start-Sleep -Milliseconds 800; Shot "jn-settings-scroll-$pct"; Say "INFO journeys: settings scrolled to $pct percent and shot" }catch{ Say "INFO journeys: settings scroll $pct : $($_.Exception.Message)" } } } } }catch{ Say "INFO journeys: settings bottom step: $($_.Exception.Message)" }
+  $script:halt=$false
   # owner first (logged in now)
   JnVisit 'owner' $false
   if(Get-Command AskSalesView -ErrorAction SilentlyContinue){ try{ AskSalesView 'owner' }catch{ Say "INFO journeys: ask sales view owner: $($_.Exception.Message)" }; if(Get-Command AskSmallWindow -ErrorAction SilentlyContinue){ try{ AskSmallWindow }catch{ Say "INFO journeys: small window pass: $($_.Exception.Message)" } } }
