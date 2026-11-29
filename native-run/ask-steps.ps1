@@ -19,6 +19,7 @@ function AskOpen($role='owner'){
   # l212: the cashier has no Products page; the Ask button is also on the Sales page (AskSalesButton). Owner/manager/inventory use the Products page overlay (AskButton).
   if($role -eq 'cashier'){ if(-not (NavTo @('البيع','Sales') 'ask-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED ask: cashier could not open the Sales page'; $script:notexec++; return $null }; $bid='AskSalesButton' }
   else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; $script:notexec++; return $null }; $bid='AskButton' }
+  if($role -eq 'cashier'){ try{ [void](BringFg); Reveal $main 'AskSalesButton' 'ask-sales-button'; [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500; Shot 'ask-cashier-0-sales-button' }catch{ Say "INFO ask: sales-button screenshot failed: $($_.Exception.Message)" } }
   $b=Pick $bid 5; if(-not $b){ Say "NOTEXECUTED ask: $bid not found"; $script:notexec++; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ask: invoke AskButton: $($_.Exception.Message)"; $script:fails++; return $null }
   Start-Sleep 2; $w=WinByTitle 'اسأل البرنامج (أسئلة جاهزة، للقراءة فقط)' 10
@@ -70,7 +71,7 @@ function AskRoleInner($role){
     try{ $in.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('ربح كل صنف اليوم'); $go.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
     Start-Sleep -Milliseconds 1200; try{ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500 }catch{}
     $n=AskText $w 'AskNote'; Say "DIAG ask: $role profit note [$($n -replace '\s+',' ')]"
-    Check ($n -like '*غير مصرح*') "ask: $role asking profit by item is refused with the not-allowed message"; AskGridHidden $w "$role-denied"; Shot "ask-$role-2-denied"
+    Check ($n -like '*غير مصرح*') "ask: $role asking profit by item is refused with the not-allowed message"; Check (($n -like '*لدورك*') -and ($n -notlike '*انتهت الجلسة*')) "ask: $role denial names the role and does not say the session ended"; AskGridHidden $w "$role-denied"; Shot "ask-$role-2-denied"
   }
   AskClose $w
 }
