@@ -56,7 +56,7 @@ function AskSmallWindow(){
     }
     try{ $tp.Resize($r0.Width,$r0.Height); Start-Sleep -Milliseconds 600; $wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Maximized) }catch{}
   }catch{ Say "NOTEXECUTED small: small-window pass failed: $($_.Exception.Message)" }
-  Say 'EXCLUDED-SCOPE small: 125%/150% DPI is not run by this driver (needs a Windows display scale setting and a new sign-in session; EXCLUDED-SCOPE of this run)'
+  Say 'EXCLUDED-SCOPE small: this driver does not change the display scale; scaled runs are the dpi job in the workflow (dpi-set.ps1), where the log shows the DPI readback'
 }
 function AskClose($w){
   try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO ask: window close failed: $($_.Exception.Message)" }
