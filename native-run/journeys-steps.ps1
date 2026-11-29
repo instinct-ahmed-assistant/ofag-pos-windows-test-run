@@ -3,7 +3,7 @@
   try{
     $b=Pick 'SaleCustomerButton' 4; if(-not $b){ return }
     $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2
-    $w=WinByTitle 'عميل للبيع' 10; if(-not $w){ Say 'NOTEXECUTED journeys cashier customer after sale: window did not open'; $script:notexec++; return }
+    $w=WinByTitle 'عميل للبيع' 10; if(-not $w){ Say 'NOTEXECUTED journeys cashier customer after sale: window did not open'; return }
     try{ $cm=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'CsMessage'))); if($cm){ Say "DIAG journeys cashier customer: window message [$([string]$cm.Current.Name)]" } }catch{}
     $pn=BizPickCombo $w 'CsCustomer' '*Synthetic Customer*'; Start-Sleep 1
     $pr=ById $w 'CsProfile' 3; $pt=if($pr){ [string]$pr.Current.Name } else { '(missing)' }; Say "DIAG journeys cashier customer after sale: profile [$pt]"
@@ -16,22 +16,22 @@ $script:jnCustomerAttached=$false
 function JnCashierCustomer(){
   # l198: attach the synthetic loyalty customer to the next sale BEFORE paying (non-controlled line; the customer was added by the owner in BizSeedCustomer)
   try{
-    $b=Pick 'SaleCustomerButton' 4; if(-not $b){ Say 'NOTEXECUTED journeys cashier customer: SaleCustomerButton not found'; $script:notexec++; return }
+    $b=Pick 'SaleCustomerButton' 4; if(-not $b){ Say 'NOTEXECUTED journeys cashier customer: SaleCustomerButton not found'; return }
     $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2
-    $w=WinByTitle 'عميل للبيع' 10; if(-not $w){ Say 'NOTEXECUTED journeys cashier customer: the customer window did not open'; $script:notexec++; return }
+    $w=WinByTitle 'عميل للبيع' 10; if(-not $w){ Say 'NOTEXECUTED journeys cashier customer: the customer window did not open'; return }
 try{ $cm=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'CsMessage'))); if($cm){ Say "DIAG journeys cashier customer: window message [$([string]$cm.Current.Name)]" } }catch{}
     $pn=BizPickCombo $w 'CsCustomer' '*Synthetic Customer*'; if(-not $pn){ $pn=BizPickCombo $w 'CsCustomer' '' }
     Say "DIAG journeys cashier customer: chosen [$pn]"
     if($pn -and (BizInvoke $w 'CsUseNext')){ Start-Sleep 1; [void](JnLeftoverModal 'cashier-customer'); $lb=Pick 'SaleCustomerLabel' 3; $lt=if($lb){ [string]$lb.Current.Name } else { '(missing)' }; Say "DIAG journeys cashier customer: label [$lt]"; Check ($lt -like '*البيع التالي للعميل*') 'journeys cashier: the next sale is attached to the chosen customer (label shown)'; $script:jnCustomerAttached=$true; Shot 'jn-cashier-customer-attached' }
-    else { Say 'NOTEXECUTED journeys cashier customer: no customer could be chosen (see DIAG)'; $script:notexec++; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} }
+    else { Say 'NOTEXECUTED journeys cashier customer: no customer could be chosen (see DIAG)'; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} }
   }catch{ Say "FAIL journeys cashier customer: $($_.Exception.Message)"; $script:fails++ } }
 function JnReprint(){
   # l196: the reprint text window, driven right after the cashier sale (this.receipt is only set in the session that made the sale)
-  $rb=Pick 'ReprintButton' 4; if(-not $rb){ Say 'NOTEXECUTED journeys reprint: ReprintButton not found'; $script:notexec++; return }
-  $en=$false; try{ $en=[bool]$rb.Current.IsEnabled }catch{}; if(-not $en){ Say 'NOTEXECUTED journeys reprint: ReprintButton is disabled (no completed sale in this session)'; $script:notexec++; return }
+  $rb=Pick 'ReprintButton' 4; if(-not $rb){ Say 'NOTEXECUTED journeys reprint: ReprintButton not found'; return }
+  $en=$false; try{ $en=[bool]$rb.Current.IsEnabled }catch{}; if(-not $en){ Say 'NOTEXECUTED journeys reprint: ReprintButton is disabled (no completed sale in this session)'; return }
   try{ $rb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL journeys reprint: invoke: $($_.Exception.Message)"; $script:fails++; return }
   Start-Sleep 2; $rw=$null; foreach($w in @(AllWinsDeep)){ if([string]$w.Current.Name -like '*نسخة مكررة*'){ $rw=$w } }
-  if(-not $rw){ $md=FindModal; if($md){ Say "DIAG journeys reprint: a dialog opened instead [$($md.Current.Name)] texts=[$((@(WinBoxStatics $md)) -join ' / ')]"; [void](ModalDismiss 'jn-reprint-other') }; Say 'NOTEXECUTED journeys reprint: the reprint window did not open (see DIAG)'; $script:notexec++; return }
+  if(-not $rw){ $md=FindModal; if($md){ Say "DIAG journeys reprint: a dialog opened instead [$($md.Current.Name)] texts=[$((@(WinBoxStatics $md)) -join ' / ')]"; [void](ModalDismiss 'jn-reprint-other') }; Say 'NOTEXECUTED journeys reprint: the reprint window did not open (see DIAG)'; return }
   Check ($true) 'journeys reprint: the duplicate-receipt window opens'
   $tb=$rw.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'ReprintText')))
   $txt=''; if($tb){ try{ $txt=[string]$tb.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{} }
@@ -98,7 +98,7 @@ function JnCreateUser($name,$pw,$roleWord){
     if($now -notlike "*$roleWord*"){
       $st2=@{ 'Cashier'=0; 'Inventory'=1; 'HR'=2; 'Manager'=3 }[$roleWord]
       if($null -ne $st2 -and (BringFg)){ try{ $nr.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{HOME}'); Start-Sleep -Milliseconds 300; for($k=0;$k -lt $st2;$k++){ [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 300 }; $now=& $rd; Say "DIAG journeys: after HOME + $st2 Down key(s) the role box reads [$now]" }catch{ Say "DIAG journeys: role retry failed: $($_.Exception.Message)" } }
-      if($now -notlike "*$roleWord*"){ Say "NOTEXECUTED journeys: role box does not show $roleWord (reads [$now]); $name NOT created, so no wrong-role user exists"; $script:notexec++; return $false } }
+      if($now -notlike "*$roleWord*"){ Say "NOTEXECUTED journeys: role box does not show $roleWord (reads [$now]); $name NOT created, so no wrong-role user exists"; return $false } }
     $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3
     $md=FindModal; if($md){ Say "DIAG journeys: modal after create $name [$($md.Current.Name)]"; try{ $md.SetFocus() }catch{}; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1 }
     $ok=$true
@@ -134,39 +134,39 @@ function JnLeftoverModal($tag){ $mm=FindModal; if($mm){ Say "INFO journeys: $tag
 # Cashier: open shift, sell one line, see the refund path unavailable, close the shift.
 function JnCashierFlow(){
   Say 'INFO journeys: cashier flow (open shift, sell, refund availability, close shift)'
-  if(-not (NavTo @('البيع','Sales') 'jn-cashier-sell' 'StockGrid')){ Say 'NOTEXECUTED journeys: cashier could not open the sell page'; $script:notexec++; return }
+  if(-not (NavTo @('البيع','Sales') 'jn-cashier-sell' 'StockGrid')){ Say 'NOTEXECUTED journeys: cashier could not open the sell page'; return }
   Say "DIAG journeys: shift status before [$(ValTxt 'ShiftStatusLabel')]"
   if(JnSet 'OpeningCash' '100'){ if(JnInvoke 'OpenShiftButton'){ Start-Sleep 2; [void](JnLeftoverModal 'cashier-openshift'); $st=ValTxt 'ShiftStatusLabel'; Say "DIAG journeys: shift status after open [$st]"; Shot 'jn-cashier-shift-open'; Check ($st -ne '(missing)') 'journeys cashier: the shift status is shown after opening' } }
   $cl=Pick 'ClearCart' 4; if($cl){ try{ $cl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
   $rows=@(RowsIn $main 'StockGrid'); Say "DIAG journeys: stock rows on the sell page = $($rows.Count)"
-  if($rows.Count -lt 1){ Say 'NOTEXECUTED journeys: no stock row to sell'; $script:notexec++ } else {
+  if($rows.Count -lt 1){ Say 'NOTEXECUTED journeys: no stock row to sell';} else {
     $r0=$rows[0]; Say "DIAG journeys: selling row [$((@(RowCells $r0)) -join ' | ')]"
     $sel=$false; try{ $r0.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $r0 $false) }; Start-Sleep 1
     [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
     $c1=@(Rows 'CartGrid').Count; Say "DIAG journeys: cart rows after add = $c1"; Shot 'jn-cashier-cart'; Check ($c1 -eq 1) 'journeys cashier: adding the selected stock line puts one row in the cart'
     if($c1 -ge 1){ JnCashierCustomer; if(JnInvoke 'Pay'){ [void](JnYes 'jn-cashier-sale-confirm'); Start-Sleep 1
         $ctrl=$null; foreach($w in @(TopWins $p.Id)){ if($w.Current.Name -like '*الدواء المراقب*'){ $ctrl=$w } }
-        if($ctrl){ Say 'INFO journeys: the chosen line is a controlled drug and its register dialog opened; the sale was not completed by this journey'; Shot 'jn-cashier-controlled-dialog'; $script:notexec++ }
+        if($ctrl){ Say 'NOTEXECUTED journeys: the chosen line is a controlled drug and its register dialog opened; the sale was not completed by this journey'; Shot 'jn-cashier-controlled-dialog' }
         else { [void](JnLeftoverModal 'cashier-after-sale'); if($script:jnCustomerAttached){ $stx=JnStatusText; Say "DIAG journeys cashier customer: status after sale [$stx]"; JnCustomerAfterSale }; $c2=@(Rows 'CartGrid').Count; Shot 'jn-cashier-after-sale'; Say "DIAG journeys: cart rows after sale = $c2; last sale [$(ValTxt 'LastSaleLabel')]; status [$(ValTxt 'StatusLabel')]"; Check ($c2 -eq 0) 'journeys cashier: after paying the cart is empty (sale saved)' } } } }
   try{ JnReprint }catch{ Say "FAIL journeys reprint: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
   if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-reports' 'SalesGrid'){ $rf=ById $main 'RefundButton' 3; $vis=$false; if($rf){ try{ $vis=(-not $rf.Current.IsOffscreen) -and $rf.Current.IsEnabled }catch{} }; Say "DIAG journeys: cashier sees an enabled RefundButton = $vis"; Shot 'jn-cashier-reports-refund'
-    if($vis){ Say 'INFO journeys: the refund button is visible to the cashier; Core refuses the action for a cashier (Refund is Owner and Manager only), not clicked here'; $script:notexec++ } else { Check $true 'journeys cashier: the refund button is not offered to a cashier' } }
+    if($vis){ Say 'NOTEXECUTED journeys: the refund button is visible to the cashier; Core refuses the action for a cashier (Refund is Owner and Manager only), not clicked here' } else { Check $true 'journeys cashier: the refund button is not offered to a cashier' } }
   if(NavTo @('البيع','Sales') 'jn-cashier-sell2' 'StockGrid'){
     if(JnSet 'CountedCash' '100'){ if(JnInvoke 'CloseShiftButton'){ Start-Sleep 1; [void](JnYes 'jn-cashier-closeshift-confirm'); Start-Sleep 2; $lm=JnLeftoverModal 'cashier-closeshift'; Shot 'jn-cashier-shift-closed'; Say "DIAG journeys: shift status after close [$(ValTxt 'ShiftStatusLabel')] dialog=$lm"; $mm2=FindModal; Check (-not $mm2) 'journeys cashier: no dialog is left open after closing the shift' } } }
 }
 # Manager: refund the whole sale made by the cashier (confirm, reason, continue) and read the result.
 function JnManagerRefund(){
   Say 'INFO journeys: manager refund flow'
-  if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'jn-manager-reports' 'SalesGrid')){ Say 'NOTEXECUTED journeys: manager could not open the reports page'; $script:notexec++; return }
+  if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'jn-manager-reports' 'SalesGrid')){ Say 'NOTEXECUTED journeys: manager could not open the reports page'; return }
   $rows=@(RowsIn $main 'SalesGrid'); Say "DIAG journeys: sales rows = $($rows.Count)"
-  if($rows.Count -lt 1){ Say 'NOTEXECUTED journeys: no sale to refund (the cashier sale did not complete)'; $script:notexec++; return }
+  if($rows.Count -lt 1){ Say 'NOTEXECUTED journeys: no sale to refund (the cashier sale did not complete)'; return }
   $r0=$rows[0]; $sel=$false; try{ $r0.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $r0 $false) }; Start-Sleep 1
   Shot 'jn-manager-before-refund'
   if(JnInvoke 'RefundButton'){ if(JnYes 'jn-manager-refund-confirm'){
       $ok=JnFindById 'RrOk' 8
       if(-not $ok){ Say 'FAIL journeys: the refund reason dialog did not open'; $script:fails++; Shot 'jn-manager-no-reason-dialog' } else {
         $note=JnFindById 'RrNote' 2; if($note){ try{ $note.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic journey refund') }catch{} }
-        try{ $rc=JnFindById 'RrReason' 2; if($rc){ $rn=[string]$rc.Current.Name; $rv=''; try{ $rv=[string]$rc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}; $ri=''; try{ $ri=((@($rc.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { [string]$_.Current.Name }) -join ' | ') }catch{}; Say "DIAG journeys: refund reason combo name=[$rn] value=[$rv] inner=[$ri]"; Check (($rn+$rv+$ri) -notmatch 'Code\s*=' -and ($rn+$rv+$ri) -match '[\u0600-\u06FF]') 'journeys: the refund reason combo shows an Arabic word and no object text (no Code =)' } else { Say 'NOTEXECUTED journeys: RrReason combo not found'; $script:notexec++ } }catch{ Say "INFO journeys: reason combo read failed: $($_.Exception.Message)" }
+        try{ $rc=JnFindById 'RrReason' 2; if($rc){ $rn=[string]$rc.Current.Name; $rv=''; try{ $rv=[string]$rc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}; $ri=''; try{ $ri=((@($rc.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { [string]$_.Current.Name }) -join ' | ') }catch{}; Say "DIAG journeys: refund reason combo name=[$rn] value=[$rv] inner=[$ri]"; Check (($rn+$rv+$ri) -notmatch 'Code\s*=' -and ($rn+$rv+$ri) -match '[\u0600-\u06FF]') 'journeys: the refund reason combo shows an Arabic word and no object text (no Code =)' } else { Say 'NOTEXECUTED journeys: RrReason combo not found';} }catch{ Say "INFO journeys: reason combo read failed: $($_.Exception.Message)" }
         Shot 'jn-manager-reason-dialog'; try{ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL journeys: RrOk invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 3
         [void](JnLeftoverModal 'manager-after-reason'); Shot 'jn-manager-after-refund'; Say "DIAG journeys: after refund status [$(ValTxt 'StatusLabel')]"
         Check (-not (FindModal)) 'journeys manager: no dialog is left open after the refund' } } }
@@ -177,10 +177,11 @@ function JourneySteps(){
   $mOk=JnCreateUser 'manager1' $pwCash 'Manager'; $iOk=JnCreateUser 'inventory1' $pwCash 'Inventory'
   # owner first (logged in now)
   JnVisit 'owner' $false
+  if(Get-Command AskSalesView -ErrorAction SilentlyContinue){ try{ AskSalesView 'owner' }catch{ Say "INFO journeys: ask sales view owner: $($_.Exception.Message)" }; if(Get-Command AskSmallWindow -ErrorAction SilentlyContinue){ try{ AskSmallWindow }catch{ Say "INFO journeys: small window pass: $($_.Exception.Message)" } } }
   foreach($r in @(@('manager1','manager',$mOk),@('inventory1','inventory',$iOk),@('cashier1','cashier',$true))){
-    if(-not $r[2]){ Say "NOTEXECUTED journeys: $($r[1]) journey (user was not created)"; $script:notexec++; continue }
+    if(-not $r[2]){ Say "NOTEXECUTED journeys: $($r[1]) journey (user was not created)"; continue }
     if(-not (Logout)){ return }
-    if(Login $r[0] $pwCash "jn-$($r[1])"){ JnVisit $r[1] $true; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier' -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole 'cashier' }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
+    if(Login $r[0] $pwCash "jn-$($r[1])"){ JnVisit $r[1] $true; if($r[1] -ne 'cashier' -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier' -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole 'cashier' }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
     Start-Sleep 1
   }
   if($mOk){ if(Logout){ if(Login 'manager1' $pwCash 'jn-manager-refund'){ try{ JnManagerRefund }catch{ Say "FAIL journeys: manager refund: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } } }
