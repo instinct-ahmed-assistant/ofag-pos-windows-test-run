@@ -36,7 +36,7 @@ function AskSalesView($role,$nav=$true,$tag=''){
     if(-not $ab){ Say "FAIL ask: AskSalesButton not found on the Sales page for $role$tag"; $script:fails++; Shot "ask-$role-0-sales-button$tag"; return }
     $r=$ab.Current.BoundingRectangle; $mw=$main.Current.BoundingRectangle; $sc=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $inside=($r.Width -gt 0) -and ($r.Height -gt 0) -and ($r.Left -ge $mw.Left) -and ($r.Right -le $mw.Right) -and ($r.Top -ge $mw.Top) -and ($r.Bottom -le $mw.Bottom) -and ($r.Left -ge $sc.Left) -and ($r.Right -le $sc.Right) -and ($r.Top -ge $sc.Top) -and ($r.Bottom -le $sc.Bottom)
-    Say "BOUNDS ask-sales-button $role$tag x=$([int]$r.X) y=$([int]$r.Y) w=$([int]$r.Width) h=$([int]$r.Height) window=$([int]$mw.X),$([int]$mw.Y),$([int]$mw.Width),$([int]$mw.Height) offscreen=$($ab.Current.IsOffscreen)"
+    Say "BOUNDS ask-sales-button $role$tag x=$((SafeI $r.X)) y=$((SafeI $r.Y)) w=$((SafeI $r.Width)) h=$((SafeI $r.Height)) window=$((SafeI $mw.X)),$((SafeI $mw.Y)),$((SafeI $mw.Width)),$((SafeI $mw.Height)) offscreen=$($ab.Current.IsOffscreen)"
     Check ($inside -and -not $ab.Current.IsOffscreen) "ask: $role AskSalesButton is inside the window and screen without scrolling$tag (UIA bounds; the screenshot decides)"
     Shot "ask-$role-0-sales-button$tag"
   }catch{ Say "INFO ask: sales-button view failed for ${role}: $($_.Exception.Message)" }
@@ -45,12 +45,12 @@ function AskSalesView($role,$nav=$true,$tag=''){
 function AskSmallWindow(){
   try{
     $tp=$main.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern); $wp=$main.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
-    $r0=$main.Current.BoundingRectangle; Say "INFO small: window before x=$([int]$r0.X) y=$([int]$r0.Y) w=$([int]$r0.Width) h=$([int]$r0.Height)"
+    $r0=$main.Current.BoundingRectangle; Say "INFO small: window before x=$((SafeI $r0.X)) y=$((SafeI $r0.Y)) w=$((SafeI $r0.Width)) h=$((SafeI $r0.Height))"
     try{ $wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal); Start-Sleep -Milliseconds 600 }catch{}
     foreach($sz in @(@(1100,680),@(900,600))){
       if(-not $tp.Current.CanResize){ Say 'NOTEXECUTED small: the window cannot be resized by UIA'; return }
       $tp.Resize($sz[0],$sz[1]); Start-Sleep -Milliseconds 900
-      $r=$main.Current.BoundingRectangle; Say "INFO small: window now w=$([int]$r.Width) h=$([int]$r.Height) (asked $($sz[0])x$($sz[1]))"
+      $r=$main.Current.BoundingRectangle; Say "INFO small: window now w=$((SafeI $r.Width)) h=$((SafeI $r.Height)) (asked $($sz[0])x$($sz[1]))"
       AskSalesView 'owner' $true "-small-$($sz[0])"
       Shot "small-$($sz[0])-landing-check"
     }
