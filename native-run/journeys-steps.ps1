@@ -174,14 +174,14 @@ function JnManagerRefund(){
 function JourneySteps(){
   Say 'INFO journeys: start (owner, manager, inventory, cashier). Visits only; no sale, refund or stock edit is driven.'
   $script:halt=$false
-  $mOk=JnCreateUser 'manager1' $pwCash 'Manager'; $iOk=JnCreateUser 'inventory1' $pwCash 'Inventory'
+  $mOk=JnCreateUser 'manager1' $pwCash 'Manager'; $iOk=JnCreateUser 'inventory1' $pwCash 'Inventory'; $hOk=JnCreateUser 'hr1' $pwCash 'HR'
   # owner first (logged in now)
   JnVisit 'owner' $false
   if(Get-Command AskSalesView -ErrorAction SilentlyContinue){ try{ AskSalesView 'owner' }catch{ Say "INFO journeys: ask sales view owner: $($_.Exception.Message)" }; if(Get-Command AskSmallWindow -ErrorAction SilentlyContinue){ try{ AskSmallWindow }catch{ Say "INFO journeys: small window pass: $($_.Exception.Message)" } } }
-  foreach($r in @(@('manager1','manager',$mOk),@('inventory1','inventory',$iOk),@('cashier1','cashier',$true))){
+  foreach($r in @(@('manager1','manager',$mOk),@('inventory1','inventory',$iOk),@('hr1','hr',$hOk),@('cashier1','cashier',$true))){
     if(-not $r[2]){ Say "NOTEXECUTED journeys: $($r[1]) journey (user was not created)"; continue }
     if(-not (Logout)){ return }
-    if(Login $r[0] $pwCash "jn-$($r[1])"){ JnVisit $r[1] $true; if($r[1] -ne 'cashier' -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier' -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole 'cashier' }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
+    if(Login $r[0] $pwCash "jn-$($r[1])"){ JnVisit $r[1] $true; if(($r[1] -eq 'manager' -or $r[1] -eq 'inventory') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
     Start-Sleep 1
   }
   if($mOk){ if(Logout){ if(Login 'manager1' $pwCash 'jn-manager-refund'){ try{ JnManagerRefund }catch{ Say "FAIL journeys: manager refund: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; $lo=ById $main 'LogoutButton' 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } } }
