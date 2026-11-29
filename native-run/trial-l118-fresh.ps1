@@ -136,6 +136,10 @@ function InWin($e){ $r=$e.Current.BoundingRectangle; $w=$main.Current.BoundingRe
 function PageUp($id,$topId,$rb){ $sel=$false; try{ $sel=[bool]$rb.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{}
   $e=FindAny $id 4; $t=$null; $tin=$false; if($topId){ $t=FindAny $topId 4; if($t){ $tin=(InWin $t) } }
   $ein=$false; if($e){ $ein=(InWin $e) }
+  # l223: the page is up but its top element is scrolled out of view (l222 Products): bring it into view with ScrollItem, then by scrolling every scrollable ancestor to the top, and look again.
+  if($t -and -not $tin -and $sel){ try{ $t.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() }catch{}; Start-Sleep -Milliseconds 400; $tin=(InWin $t)
+    if(-not $tin){ try{ $wk=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $an=$wk.GetParent($t); $nn=0; while($an -and $nn -lt 25){ $nn++; try{ $sp=$an.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($sp.Current.VerticallyScrollable){ $sp.SetScrollPercent($sp.Current.HorizontalScrollPercent,0) } }catch{}; $an=$wk.GetParent($an) }; Start-Sleep -Milliseconds 500; $tin=(InWin $t) }catch{} }
+    Say "DIAG PageUp l223 top element scrolled into view: $tin" }
   Say "DIAG PageUp rail_selected=$sel page_element[$id] found=$([bool]$e) inWindow=$ein offscreenFlag=$(if($e){$e.Current.IsOffscreen}) top_element[$topId] found=$([bool]$t) inWindow=$tin"
   return (NavVerdict $sel ([bool]$e) ([bool]$topId) ([bool]$t) $tin) }
 
@@ -382,7 +386,7 @@ function Login($user,$pw,$tag){
     $t=ById $main 'Tabs' 20; $tabs=($t -and -not $t.Current.IsOffscreen); $md=FindModal
     $plan=LoginPlan ($tr.ok -and $hf1) $tabs ([bool]$md) $attempt
     if($plan -eq 'pass'){ Say "PASS $tag logged in, Tabs visible (attempt $attempt)"; return $true }
-    Shot "dlg-$tag-login-attempt$attempt"; Say "DIAG $tag login attempt $attempt result=$plan"
+    Shot "dlg-$tag-login-attempt$attempt"; Say "DIAG $tag login attempt $attempt result=$plan"; if($md){ try{ Say "DIAG $tag login modal text: [$((@(WinBoxStatics $md)) -join ' / ')]" }catch{} }
     if($md){ try{ $md.SetFocus() }catch{}; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }
     if($plan -ne 'retry'){ break } }
   Say "FAIL $tag login did not succeed ($plan); credential value, hash and read-back are never logged"; $script:fails++; Halt "$tag login"; return $false }
@@ -1158,7 +1162,7 @@ if(Login 'owner' $pwOwner 'owner'){
         Say "DIAG roles: cashier password typed=$($tr2.typed)/$($tr2.expected) lost=$($tr2.lost)"
         Shot '63-roles-new-user-form'
         try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL roles: create button: $($_.Exception.Message)"; $script:fails++ }
-        Start-Sleep 3; $md=FindModal; if($md){ Say "DIAG roles: modal after create: [$($md.Current.Name)]"; Shot 'dlg-roles-after-create'; try{ $md.SetFocus() }catch{}; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1 }
+        Start-Sleep 3; $md=FindModal; if(-not $md){ $script:rolesCashierMade=$true }; if($md){ Say "DIAG roles: modal after create: [$($md.Current.Name)]"; Shot 'dlg-roles-after-create'; try{ $md.SetFocus() }catch{}; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1 }
         $lo=FindLogout 5
         if(-not $lo){ Say 'NOTEXECUTED roles: LogoutButton not found' } else {
           try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL roles: lock: $($_.Exception.Message)"; $script:fails++ }
