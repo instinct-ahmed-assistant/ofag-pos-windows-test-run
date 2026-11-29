@@ -549,6 +549,9 @@ function SaveViaWin32($dlg,$path,$ops,$btn){
 function ExpandMore2($tag){ $x=ById $main 'InvMoreExpander' 4
   # l227b: the expander sits in the side panel, which is Collapsed (absent from UIA) until its toggle is pressed; l227 dpi125 did not find it. Open the panel once when it is closed, then look again.
   if(-not $x){ try{ $pn=ById $main 'ProductName' 1; if(-not $pn){ $tg=ById $main 'InvPanelToggleButton' 3; if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; Say "INFO $tag InvPanelToggleButton pressed: the side panel was closed" } else { Say "INFO $tag InvPanelToggleButton not found" } } else { Say "INFO $tag side panel already open (ProductName found) but the expander was not" }; $x=ById $main 'InvMoreExpander' 6 }catch{ Say "INFO $tag side panel open failed: $($_.Exception.Message)" } }
+  # l232: last resort: the expander may sit below the fold of the side panel; scroll-search for it, then re-anchor on the Products tab once.
+  if(-not $x){ try{ $x=ScrollSearch 'InvMoreExpander' 'ExpandMore2' }catch{}; if($x){ Say "INFO $tag InvMoreExpander found by scroll search" } }
+  if(-not $x){ try{ ReanchorMain "ExpandMore2 $tag"; $x=ById $main 'InvMoreExpander' 3; if($x){ Say "INFO $tag InvMoreExpander found after re-anchor" } }catch{} }
   if(-not $x){ Say "FAIL $tag InvMoreExpander not found"; $script:fails++; Halt "$tag expander"; return $false }
   try{ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state before: $st"; if($st -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 800 }; $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state after: $st" }catch{ Say "FAIL $tag expander pattern failed: $($_.Exception.Message) patterns=$(Patterns $x)"; $script:fails++; Halt "$tag expander"; return $false }
   if($st -ne 'Expanded'){ Say "FAIL $tag expander not expanded ($st)"; $script:fails++; Halt "$tag expander"; return $false }; return $true }
@@ -986,6 +989,7 @@ if(Login 'owner' $pwOwner 'owner'){
         # 3. register window shows the entry
         if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ctrl-items2' 'ProductGrid'){
           $rb=Pick 'ControlledRegisterButton' 5
+          if(-not $rb){ try{ $tg=ById $main 'InvPanelToggleButton' 3; if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; Say 'INFO controlled: opened the side panel (the register button lives in it)'; $rb=Pick 'ControlledRegisterButton' 5 } }catch{ Say "INFO controlled: side panel open failed: $($_.Exception.Message)" } }
           if(-not $rb){ Say 'FAIL controlled: ControlledRegisterButton not found'; $script:fails++ } else {
             [void](& $invoke $rb 'register'); Start-Sleep 3; $rw=& $findW 'سجل الأدوية المراقبة'
             if(-not $rw){ Say 'FAIL controlled: register window did not open'; $script:fails++ } else {
@@ -1379,7 +1383,7 @@ if(Login 'owner' $pwOwner 'owner'){
         $g=ById $sw 'StationGrid' 5; $rows=@(); if($g){ $rows=@($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
         Check ($rows.Count -ge 1) "network link: the search returns stock rows from the host ($($rows.Count) rows)"
         if($rows.Count -ge 1){
-          try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "FAIL network: select row: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 1
+          $nrow=$rows[0]; try{ foreach($rr in $rows){ $cc=@(RowCells $rr); if($cc.Count -gt 0 -and @($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $nrow=$rr; break } } }catch{}; Say "DIAG network: selling row [$((@(RowCells $nrow)) -join ' | ')] (l232: a controlled SR-EDGE line is skipped)"; try{ $nrow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "FAIL network: select row: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 1
           SetV 'StationUnits' '1'; Clk 'StationAddButton'; Start-Sleep 3; Say "DIAG network add status: [$(StatusT)]"
           $cb=ById $sw 'StationCart' 3; $ci=@(); if($cb){ $ci=@($cb.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))) }
           Check ($ci.Count -ge 1) "network link: the FEFO pick from the host fills the cart ($($ci.Count) line)"; Shot '96-net-cart'

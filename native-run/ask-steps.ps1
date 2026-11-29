@@ -32,6 +32,8 @@ function AskSalesView($role,$nav=$true,$tag=''){
     [void](BringFg)
     if($nav){ if(-not (NavTo @('البيع','Sales') "ask-view-$role" 'StockGrid')){ Say "NOTEXECUTED ask: $role could not open the Sales page for the button view"; return } }
     [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500
+    # l233b: the l228 cashier measure was taken with the sell page scrolled down (button 150 px above the window top). Scroll every vertically scrolled container in the window back to the top before measuring.
+    try{ $sp=[System.Windows.Automation.ScrollPattern]::Pattern; $nsc=0; foreach($el in @($main.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $o=$null; if($el.TryGetCurrentPattern($sp,[ref]$o)){ $o=[System.Windows.Automation.ScrollPattern]$o; if($o.Current.VerticallyScrollable -and $o.Current.VerticalScrollPercent -gt 0){ $o.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,0); $nsc++ } } }catch{} }; Say "INFO ask: scrolled $nsc container(s) to the top before measuring the Ask button"; Start-Sleep -Milliseconds 600 }catch{ Say "INFO ask: scroll-to-top failed: $($_.Exception.Message)" }
     $ab=ById $main 'AskSalesButton' 4
     if(-not $ab){ Say "FAIL ask: AskSalesButton not found on the Sales page for $role$tag"; $script:fails++; Shot "ask-$role-0-sales-button$tag"; return }
     $r=$ab.Current.BoundingRectangle; $mw=$main.Current.BoundingRectangle; $sc=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea

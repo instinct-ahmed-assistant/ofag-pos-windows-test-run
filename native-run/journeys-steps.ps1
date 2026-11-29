@@ -130,8 +130,8 @@ function JnVisit($role,$mustLackAdmin){
 
 function JnSet($id,$v){ $e=Pick $id 4; if(-not $e){ Say "FAIL journeys: control $id not found"; $script:fails++; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "FAIL journeys: set $id : $($_.Exception.Message)"; $script:fails++; return $false } }
 function JnInvoke($id){ $e=Pick $id 4; if(-not $e){ Say "FAIL journeys: button $id not found"; $script:fails++; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true }catch{ Say "FAIL journeys: invoke $id : $($_.Exception.Message)"; $script:fails++; return $false } }
-function JnYes($tag){ $m=WaitModal 10; if(-not $m){ Say "FAIL journeys: $tag confirmation did not open"; $script:fails++; return $false }
-  $script:curModal=$m; $d=ModalDescs $m; $y=XPickButton $d 'yes'; if(-not $y){ Say "FAIL journeys: $tag Yes button not identified; nothing pressed"; $script:fails++; return $false }; [void](PressDesc $y $tag 'Yes'); Start-Sleep 3; return $true }
+function JnYes($tag,$allowOk=$false){ $m=WaitModal 10; if(-not $m){ Say "FAIL journeys: $tag confirmation did not open"; $script:fails++; return $false }
+  $script:curModal=$m; $d=ModalDescs $m; $y=XPickButton $d 'yes'; if(-not $y -and $allowOk){ $y=XPickButton $d 'ok'; if($y){ Say "INFO journeys: $tag dialog has OK only; accepting OK. text=[$((@(WinBoxStatics $m)) -join ' / ')]"; Shot "jn-$tag-ok-only" } }; if(-not $y){ Say "FAIL journeys: $tag Yes button not identified; nothing pressed"; $script:fails++; return $false }; [void](PressDesc $y $tag 'Yes'); Start-Sleep 3; return $true }
 function JnFindById($id,$sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ $e=ById $w $id 1; if($e){ return $e } }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function JnLeftoverModal($tag){ $mm=FindModal; if($mm){ Say "INFO journeys: $tag left a dialog open: title=[$($mm.Current.Name)] text=[$((@(WinBoxStatics $mm)) -join ' / ')]"; Shot "jn-$tag-leftover-dialog"; $script:curModal=$mm; [void](ModalDismiss "jn-$tag"); return $true }; return $false }
 # Cashier: open shift, sell one line, see the refund path unavailable, close the shift.
@@ -143,7 +143,10 @@ function JnCashierFlow(){
   $cl=Pick 'ClearCart' 4; if($cl){ try{ $cl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
   $rows=@(RowsIn $main 'StockGrid'); Say "DIAG journeys: stock rows on the sell page = $($rows.Count)"
   if($rows.Count -lt 1){ Say 'NOTEXECUTED journeys: no stock row to sell';} else {
-    $r0=$rows[0]; Say "DIAG journeys: selling row [$((@(RowCells $r0)) -join ' | ')]"
+    # l232: sell a NON-controlled line. SR-EDGE (Synthetic Edge G) is a controlled drug and opens the register dialog with 4 required fields; skip it.
+    $r0=$null; foreach($rr in $rows){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $r0=$rr; break } }
+    if(-not $r0){ Say 'NOTEXECUTED journeys: every stock row is the controlled SR-EDGE line; no non-controlled line to sell'; return }
+    Say "DIAG journeys: selling row [$((@(RowCells $r0)) -join ' | ')]"
     $sel=$false; try{ $r0.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $r0 $false) }; Start-Sleep 1
     [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
     $c1=@(Rows 'CartGrid').Count; Say "DIAG journeys: cart rows after add = $c1"; Shot 'jn-cashier-cart'; Check ($c1 -eq 1) 'journeys cashier: adding the selected stock line puts one row in the cart'
@@ -155,7 +158,7 @@ function JnCashierFlow(){
   if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-reports' 'SalesGrid'){ $rf=ById $main 'RefundButton' 3; $vis=$false; if($rf){ try{ $vis=(-not $rf.Current.IsOffscreen) -and $rf.Current.IsEnabled }catch{} }; Say "DIAG journeys: cashier sees an enabled RefundButton = $vis"; Shot 'jn-cashier-reports-refund'
     if($vis){ Say 'NOTEXECUTED journeys: the refund button is visible to the cashier; Core refuses the action for a cashier (Refund is Owner and Manager only), not clicked here' } else { Check $true 'journeys cashier: the refund button is not offered to a cashier' } }
   if(NavTo @('البيع','Sales') 'jn-cashier-sell2' 'StockGrid'){
-    if(JnSet 'CountedCash' '100'){ if(JnInvoke 'CloseShiftButton'){ Start-Sleep 1; [void](JnYes 'jn-cashier-closeshift-confirm'); Start-Sleep 2; $lm=JnLeftoverModal 'cashier-closeshift'; Shot 'jn-cashier-shift-closed'; Say "DIAG journeys: shift status after close [$(ValTxt 'ShiftStatusLabel')] dialog=$lm"; $mm2=FindModal; Check (-not $mm2) 'journeys cashier: no dialog is left open after closing the shift' } } }
+    if(JnSet 'CountedCash' '100'){ if(JnInvoke 'CloseShiftButton'){ Start-Sleep 1; [void](JnYes 'jn-cashier-closeshift-confirm' $true); Start-Sleep 2; $lm=JnLeftoverModal 'cashier-closeshift'; Shot 'jn-cashier-shift-closed'; Say "DIAG journeys: shift status after close [$(ValTxt 'ShiftStatusLabel')] dialog=$lm"; $mm2=FindModal; Check (-not $mm2) 'journeys cashier: no dialog is left open after closing the shift' } } }
 }
 # Manager: refund the whole sale made by the cashier (confirm, reason, continue) and read the result.
 function JnManagerRefund(){
