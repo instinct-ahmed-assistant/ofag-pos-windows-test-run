@@ -139,7 +139,19 @@ function PageUp($id,$topId,$rb){ $sel=$false; try{ $sel=[bool]$rb.GetCurrentPatt
   Say "DIAG PageUp rail_selected=$sel page_element[$id] found=$([bool]$e) inWindow=$ein offscreenFlag=$(if($e){$e.Current.IsOffscreen}) top_element[$topId] found=$([bool]$t) inWindow=$tin"
   return (NavVerdict $sel ([bool]$e) ([bool]$topId) ([bool]$t) $tin) }
 
-function Logout(){ $lo=Pick 'LogoutButton' 5; if(-not $lo){ Say 'FAIL LogoutButton not found'; $script:fails++; Halt 'logout'; return $false }
+# l221: the header lock button is found by its AutomationId (LogoutButton) under the main window, then under every other top-level window of the process, then by its visible name; never by scrolling a page. Logs where it looked when it is missing.
+function FindLogout($sec){
+  $lo=ById $main 'LogoutButton' $sec; if($lo){ return $lo }
+  try{ foreach($r in @(Roots)){ $x=ById $r 'LogoutButton' 1; if($x){ Say "DIAG FindLogout: LogoutButton found under another root $(RootDesc $r); re-anchoring main"; $script:main=$r; return $x } } }catch{ Say "INFO FindLogout roots: $($_.Exception.Message)" }
+  try{ ReanchorMain 'FindLogout'; $x=ById $main 'LogoutButton' 2; if($x){ return $x } }catch{}
+  try{ $c=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'قفل الحساب')),(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))); $x=$main.FindFirst($TS::Descendants,$c); if($x){ Say 'DIAG FindLogout: found by visible name'; return $x } }catch{}
+  try{ $bc0=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); foreach($x in @($main.FindAll($TS::Descendants,$bc0))){ if($x.Current.AutomationId -ceq 'LogoutButton' -or $x.Current.Name -ceq 'قفل الحساب'){ Say 'DIAG FindLogout: found by scanning all buttons (FindFirst had missed it)'; return $x } } }catch{ Say "INFO FindLogout scan: $($_.Exception.Message)" }
+  try{ $r0=$main.Current.BoundingRectangle; $vs='?'; try{ $vs=$main.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState }catch{}
+    Say "DIAG FindLogout: not found. main=[$(RootDesc $main)] rect=$((SafeI $r0.X)),$((SafeI $r0.Y)) $((SafeI $r0.Width))x$((SafeI $r0.Height)) state=$vs modal=$([bool](FindModal)) roots=$(@(Roots).Count)"
+    $bc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); $names=@(@($main.FindAll($TS::Descendants,$bc)) | Select-Object -First 25 | ForEach-Object { "$($_.Current.AutomationId)|$($_.Current.Name)" }); Say "DIAG FindLogout: first buttons: $($names -join ' ; ')"
+    Shot 'dlg-logout-not-found' }catch{ Say "INFO FindLogout diag: $($_.Exception.Message)" }
+  return $null }
+function Logout(){ $lo=FindLogout 5; if(-not $lo){ Say 'FAIL LogoutButton not found'; $script:fails++; Halt 'logout'; return $false }
   try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Say 'STEP logout invoked' }catch{ Say "FAIL logout invoke failed: $($_.Exception.Message)"; $script:fails++; Halt 'logout'; return $false }
   $m=FindModal; if($m){ Say "INFO modal after logout: $($m.Current.Name)"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }; return $true }
 # Scroll the page so the whole unassigned panel (title, note, total, header and ALL rows) is inside the window, proven by bounds, then capture.
@@ -670,12 +682,12 @@ if(Login 'owner' $pwOwner 'owner'){
     try{ $ac=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)),(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window))); foreach($w in @($AE::RootElement.FindAll($TS::Descendants,$ac))){ if((IsOpsTitle $w.Current.Name) -and $w.Current.Name -ne $main.Current.Name){ return $w } } }catch{}
     return $null }
   function CloseOps($tag){ for($k=0;$k -lt 3;$k++){ $w=OpsWin; if(-not $w){ Say "PASS $tag Operations window is closed"; return $true }; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO $tag WindowPattern.Close failed: $($_.Exception.Message)"; try{ $w.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }catch{} }; Start-Sleep 2 }; Say "FAIL $tag Operations window would not close"; $script:fails++; return $false }
-  function ByName($root,$name,$sec){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name); $end=(Get-Date).AddSeconds($sec); do{ $e=$root.FindFirst($TS::Descendants,$c); if(-not $e){ Start-Sleep -Milliseconds 400 } }while(-not $e -and (Get-Date) -lt $end); return $e }
+  function ByNameRoot($root,$name,$sec){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name); $end=(Get-Date).AddSeconds($sec); do{ $e=$root.FindFirst($TS::Descendants,$c); if(-not $e){ Start-Sleep -Milliseconds 400 } }while(-not $e -and (Get-Date) -lt $end); return $e }
   function TabByName($root,$name){ $c=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)),(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name))); $end=(Get-Date).AddSeconds(5); do{ $e=$root.FindFirst($TS::Descendants,$c); if(-not $e){ Start-Sleep -Milliseconds 400 } }while(-not $e -and (Get-Date) -lt $end); return $e }
   function OpenOps($tag){
     $script:halt=$false; if(OpsWin){ Say "INFO $tag an Operations window is already open; reusing it"; return $true }
     [void](ExpandMore2 "$tag-more"); $script:halt=$false
-    $ob=ByName $main 'العمليات والنسخ الاحتياطي' 6
+    $ob=ByNameRoot $main 'العمليات والنسخ الاحتياطي' 6
     if($ob){ Say "DIAG $tag Operations button found (offscreen=$($ob.Current.IsOffscreen) enabled=$($ob.Current.IsEnabled))"; try{ $ob.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() }catch{}; Start-Sleep -Milliseconds 600
       try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; if(OpsWin){ Say "PASS $tag Operations window opened via the button"; return $true } }catch{ Say "INFO $tag button invoke failed: $($_.Exception.Message)" } }
     else { Say "INFO $tag Operations button not found after expanding the More-actions expander" }
@@ -743,7 +755,9 @@ if(Login 'owner' $pwOwner 'owner'){
         try{ $sb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL item form: save invoke failed: $($_.Exception.Message)"; $script:fails++ }
         Start-Sleep 3; Check (-not (FindModal)) 'item form: saving with a blank barcode gives no error dialog'; Shot '52-item-saved'
         $rows=@(Rows 'ProductGrid'); $hit=$null; foreach($r in $rows){ if($null -eq $r){ continue }; $cn=@(CellNames $r); if(($cn -join '|') -like '*Panadol Extra 48 tab*'){ $hit=$r; Say "DIAG item row cells: $($cn -join ' | ')" } }
-        Check ($null -ne $hit) 'item form: the new item appears in the table'
+        if($null -eq $hit){ $tot=@($rows).Count; $first=@(); foreach($r in @($rows | Select-Object -First 3)){ if($null -ne $r){ $first+=((@(CellNames $r) -join '/')) } }; Say "DIAG item form: new row not among the $tot realized rows without filtering (first rows: $($first -join ' || ')); the grid is virtualized, so the search box is used to bring the row in"
+          try{ $sbx=Pick 'InvSearchBox' 3; if($sbx){ $sbx.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Panadol Extra 48 tab'); Start-Sleep -Milliseconds 1500; foreach($r in @(Rows 'ProductGrid')){ if($null -eq $r){ continue }; $cn=@(CellNames $r); if(($cn -join '|') -like '*Panadol Extra 48 tab*'){ $hit=$r; Say "DIAG item row found after filtering by name: $($cn -join ' | ')" } } } else { Say 'INFO item form: InvSearchBox not found' } }catch{ Say "INFO item form filter: $($_.Exception.Message)" } }
+        Check ($null -ne $hit) 'item form: the new item appears in the table (directly, or after filtering the list by its name)'
         if($hit){ $cn=@(CellNames $hit); $stTxt=''; try{ $stTxt=[string](ValTxt 'StatusLabel') }catch{}; Say "DIAG item form: status text [$stTxt] cells=$($cn.Count)"; Check ((($cn -join '|') -match 'L-\d{6}-\d{6}') -or ($stTxt -match 'L-\d{6}-\d{6}')) 'item form: the internal code L-yymmdd-hhmmss is shown (barcode column when visible, else the save status text; with the side panel open the grid hides the barcode column)'
           $sel=$false; try{ $sel=[bool]$hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{ Say "INFO item row selection pattern: $($_.Exception.Message)" }
           Check $sel 'item form: the new row is selected automatically' }
@@ -1067,7 +1081,7 @@ if(Login 'owner' $pwOwner 'owner'){
             $parts=@($pcode -split '\.'); Check ($parts.Count -eq 3 -and $parts[0] -eq 'OFAG1' -and $parts[1].Length -eq 43) 'phone monitor: a pairing code of the agreed shape (OFAG1.token43.key) is shown'
             $st=ById $ow 'OpsPhoneState' 5; $st1=if($st){ [string]$st.Current.Name } else { '(missing)' }; Say "DIAG phone state after enable: [$st1]"; Shot '81-phone-enabled'
             # l197: QR image of the pairing code (OpsPhoneQr). UIA bounds say it is laid out; the screen sample below says it is not blank. A person must still read 81-phone-enabled.
-            try{ $qe=ById $ow 'OpsPhoneQr' 4; if(-not $qe){ $qe=ByName $ow 'OpsPhoneQr' 3 }
+            try{ $qe=ById $ow 'OpsPhoneQr' 4; if(-not $qe){ $qe=ByNameRoot $ow 'OpsPhoneQr' 3 }
               if(-not $qe){ Say 'NOTEXECUTED phone QR: OpsPhoneQr element not found';} else {
                 $qr=$qe.Current.BoundingRectangle; Say "DIAG phone QR: bounds $((SafeI $qr.X)),$((SafeI $qr.Y)) $((SafeI $qr.Width))x$((SafeI $qr.Height)) offscreen=$($qe.Current.IsOffscreen)"
                 Check ((-not $qe.Current.IsOffscreen) -and $qr.Width -ge 120 -and $qr.Height -ge 120 -and [math]::Abs($qr.Width-$qr.Height) -le 2) 'phone QR: the QR image is on screen, at least 120 px and square (UIA bounds, not pixel proof)'
@@ -1134,7 +1148,7 @@ if(Login 'owner' $pwOwner 'owner'){
         Shot '63-roles-new-user-form'
         try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL roles: create button: $($_.Exception.Message)"; $script:fails++ }
         Start-Sleep 3; $md=FindModal; if($md){ Say "DIAG roles: modal after create: [$($md.Current.Name)]"; Shot 'dlg-roles-after-create'; try{ $md.SetFocus() }catch{}; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1 }
-        $lo=ById $main 'LogoutButton' 5
+        $lo=FindLogout 5
         if(-not $lo){ Say 'NOTEXECUTED roles: LogoutButton not found' } else {
           try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL roles: lock: $($_.Exception.Message)"; $script:fails++ }
           Start-Sleep 2; Shot '64-roles-locked'
@@ -1150,7 +1164,7 @@ if(Login 'owner' $pwOwner 'owner'){
             Check ($cl.Count -ge 1 -and $cl.Count -lt $ownerLabels.Count) "cashier role: the rail shows fewer pages than the owner ($($cl.Count) vs $($ownerLabels.Count))"
             Check (-not (@($cl | Where-Object { $_ -match 'Administration|Backup|Payroll|الإدارة|مسودة الرواتب' }).Count)) 'cashier role: no administration or payroll page in the rail'
             Check (@($cl | Where-Object { $_ -match '[A-Za-z]' -and $_ -notmatch '[\u0600-\u06FF]' }).Count -ge 1) 'english mode: at least one rail label is English'
-            $lo2=ById $main 'LogoutButton' 5; if($lo2){ try{ $lo2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 }
+            $lo2=FindLogout 5; if($lo2){ try{ $lo2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 }
             $lg2=ById $main 'LangButton' 8; if($lg2){ try{ $lg2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 }
             [void](Login 'owner' $pwOwner 'owner-after-roles')
           }
