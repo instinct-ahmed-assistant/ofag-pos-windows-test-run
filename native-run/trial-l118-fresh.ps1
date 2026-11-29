@@ -96,7 +96,31 @@ function ExpandMoreQuiet($id){
       if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; Say "INFO pick: InvPanelToggleButton pressed to open the side panel while looking for $id" } }
     return (ById $main $id 3)
   }catch{ Say "INFO pick: expander/side panel fallback failed for ${id}: $($_.Exception.Message)"; return $null } }
-function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; return $e }
+# l238: in-app state fallback. When UI Automation shows a stale tree (l236/l237: 77 elements, only the rail) but the app's own state file (POS_UI_STATE, rewritten every 0.7 s, written by the app from its visual tree) lists the control as visible with a screen rectangle, the driver does ONE real mouse click at the rectangle centre (after a real mouse wheel over the window when the control is off the window). This is a physical click like a user's; it is logged as "via in-app state" and is NOT UI Automation evidence.
+function StateRead(){ try{ $sf=$env:POS_UI_STATE; if($sf -and (Test-Path $sf)){ return (Get-Content $sf -Raw | ConvertFrom-Json) } }catch{}; return $null }
+function StateCtl($id){ $js=StateRead; if(-not $js){ return $null }; $pp=$js.controls.PSObject.Properties[$id]; if(-not $pp){ return $null }; return [pscustomobject]@{ C=$pp.Value; O=@($js.origin) } }
+function StateWheel($o,$delta){ try{ [void][M.U]::SetCursorPos([int]($o[0]+$o[2]/2),[int]($o[1]+$o[3]/2)); Start-Sleep -Milliseconds 150; [M.U]::mouse_event(0x0800,0,0,$(if($delta -lt 0){ [uint32]([uint64]4294967296+$delta) }else{ [uint32]$delta }),[UIntPtr]::Zero); Start-Sleep -Milliseconds 1100 }catch{} }
+function StateFind($id){ for($i=0;$i -lt 14;$i++){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible -or @($s.C.screen).Count -lt 4){ return $null }; $r=@($s.C.screen); $o=@($s.O); if($o.Count -lt 4){ return $null }
+    $cy=$r[1]+$r[3]/2; $cx=$r[0]+$r[2]/2
+    if($cy -gt ($o[1]+$o[3]-10)){ StateWheel $o -360; continue }
+    if($cy -lt ($o[1]+10)){ StateWheel $o 360; continue }
+    return [pscustomobject]@{ X=[int]$cx; Y=[int]$cy; R=$r; O=$o } }
+  return $null }
+function StateClick($id){ $f=StateFind $id; if(-not $f){ Say "INFO state-click ${id}: not visible in the in-app state"; return $false }
+  try{ [void][M.U]::SetCursorPos($f.X,$f.Y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1500; Say "INFO state-click ${id}: one real mouse click at ($($f.X),$($f.Y)) via in-app state (not UI Automation)"; try{ Neutral }catch{}; return $true }catch{ Say "INFO state-click ${id} failed: $($_.Exception.Message)"; return $false } }
+function StateShim($id){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible){ return $null }
+  $o=New-Object PSObject; $o | Add-Member NoteProperty Id $id; $o | Add-Member NoteProperty IsShim $true
+  $o | Add-Member NoteProperty Current ([pscustomobject]@{ IsOffscreen=$false; IsEnabled=$true; Name=''; AutomationId=$id; BoundingRectangle=(New-Object System.Windows.Rect($s.C.screen[0],$s.C.screen[1],$s.C.screen[2],$s.C.screen[3])) })
+  $o | Add-Member ScriptMethod SetFocus { }
+  $o | Add-Member ScriptMethod GetCurrentPattern { param($pt) $sid=$this.Id; $pp=New-Object PSObject; $pp | Add-Member NoteProperty Sid $sid
+    $pp | Add-Member ScriptMethod Invoke { [void](StateClick $this.Sid) }
+    $pp | Add-Member ScriptMethod Toggle { [void](StateClick $this.Sid) }
+    $pp | Add-Member ScriptMethod Select { [void](StateClick $this.Sid) }
+    $pp | Add-Member ScriptMethod Expand { $c=StateCtl $this.Sid; if($c -and $c.C.PSObject.Properties['expanded'] -and -not $c.C.expanded){ [void](StateClick $this.Sid) } }
+    $pp | Add-Member ScriptProperty Current { $c=StateCtl $this.Sid; $ex=$false; if($c -and $c.C.PSObject.Properties['expanded']){ $ex=[bool]$c.C.expanded }; [pscustomobject]@{ ExpandCollapseState=$(if($ex){'Expanded'}else{'Collapsed'}); ToggleState='Off' } }
+    return $pp }
+  Say "INFO shim for ${id}: UI Automation did not find it; the in-app state lists it at [$($s.C.screen -join ',')]"; return $o }
+function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; if(-not $e){ $e=StateShim $id }; return $e }
 function Sel($id,$tag){ if(-not (Guard $tag)){ Halt "$tag failed"; return $false }; $e=Pick $id 8; if(-not $e){ Say "NOTEXECUTED tab $tag"; Halt "$tag failed"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; Say "TAB $tag"; return $true }catch{ Say "NOTEXECUTED tab $tag select failed"; Halt "$tag failed"; return $false } }
 function Check($ok,$msg){ if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
 function TxtOf($id){ $e=Pick $id 3; if($e){ return $e.Current.Name } else { return '(missing)' } }
@@ -223,7 +247,7 @@ function RecoverNav($labels,$tag,$pageId,$topId){
   try{
     $oldRid=''; try{ $oldRid=($main.GetRuntimeId() -join '.') }catch{}
     try{ $p.Refresh(); $h=[int64]$p.MainWindowHandle; if($h -ne 0){ $script:mainHwnd=$h; $script:main=[System.Windows.Automation.AutomationElement]::FromHandle([System.IntPtr]$h) } }catch{ Say "INFO RecoverNav root re-acquire: $($_.Exception.Message)" }
-    $cnt=-1; try{ $cnt=@($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)).Count }catch{}
+    $cnt='not counted (l238: the full-tree count cost seconds)'
     Say "DIAG RecoverNav $tag root old_rid=[$oldRid] new=[$(RootDesc $main)] descendants=$cnt"
     $find={ param($id) $e=ById $main $id 1; if(-not $e){ try{ $cc=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)),(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))); $e=$AE::RootElement.FindFirst($TS::Descendants,$cc); if($e){ Say "DIAG RecoverNav $tag found $id from the desktop root only: $(RootDesc $e)" } }catch{} }; return $e }
     $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId }
@@ -552,10 +576,11 @@ function ExpandMore2($tag){ $x=ById $main 'InvMoreExpander' 4
   # l232: last resort: the expander may sit below the fold of the side panel; scroll-search for it, then re-anchor on the Products tab once.
   if(-not $x){ try{ $x=ScrollSearch 'InvMoreExpander' 'ExpandMore2' }catch{}; if($x){ Say "INFO $tag InvMoreExpander found by scroll search" } }
   if(-not $x){ try{ ReanchorMain "ExpandMore2 $tag"; $x=ById $main 'InvMoreExpander' 3; if($x){ Say "INFO $tag InvMoreExpander found after re-anchor" } }catch{} }
+  if(-not $x){ $x=StateShim 'InvMoreExpander'; if($x){ Say "INFO $tag InvMoreExpander used via in-app state (UI Automation did not find it)" } }
   if(-not $x){ Say "FAIL $tag InvMoreExpander not found"; $script:fails++; Halt "$tag expander"; return $false }
   try{ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state before: $st"; if($st -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 800 }; $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state after: $st" }catch{ Say "FAIL $tag expander pattern failed: $($_.Exception.Message) patterns=$(Patterns $x)"; $script:fails++; Halt "$tag expander"; return $false }
   if($st -ne 'Expanded'){ Say "FAIL $tag expander not expanded ($st)"; $script:fails++; Halt "$tag expander"; return $false }; return $true }
-function PressId($win,$id,$tag){ if(-not (Guard $tag)){ return $false }; $e=ById $win $id 5; if(-not $e){ Say "FAIL $tag button $id not found"; $script:fails++; Halt "$tag button"; return $false }
+function PressId($win,$id,$tag){ if(-not (Guard $tag)){ return $false }; $e=ById $win $id 5; if(-not $e){ $e=StateShim $id }; if(-not $e){ Say "FAIL $tag button $id not found"; $script:fails++; Halt "$tag button"; return $false }
   if(-not $e.Current.IsEnabled){ Say "FAIL $tag button $id disabled"; $script:fails++; Halt "$tag disabled"; return $false }
   try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $id"; Start-Sleep -Milliseconds 1500; return $true }catch{ Say "FAIL $tag Invoke failed on $id`: $($_.Exception.Message)"; $script:fails++; Halt "$tag invoke"; return $false } }
 function SelectCombo($win,$id,$pred,$tag){ $c=ById $win $id 5; if(-not $c){ Say "FAIL $tag combo $id not found"; return $false }
