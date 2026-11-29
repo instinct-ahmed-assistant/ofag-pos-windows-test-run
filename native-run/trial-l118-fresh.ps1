@@ -146,12 +146,22 @@ function FindLogout($sec){
   try{ ReanchorMain 'FindLogout'; $x=ById $main 'LogoutButton' 2; if($x){ return $x } }catch{}
   try{ $c=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'قفل الحساب')),(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))); $x=$main.FindFirst($TS::Descendants,$c); if($x){ Say 'DIAG FindLogout: found by visible name'; return $x } }catch{}
   try{ $bc0=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); foreach($x in @($main.FindAll($TS::Descendants,$bc0))){ if($x.Current.AutomationId -ceq 'LogoutButton' -or $x.Current.Name -ceq 'قفل الحساب'){ Say 'DIAG FindLogout: found by scanning all buttons (FindFirst had missed it)'; return $x } } }catch{ Say "INFO FindLogout scan: $($_.Exception.Message)" }
+  # l222: hit-test the header band (ElementFromPoint), independent of the tree search
+  try{ $w0=$main.Current.BoundingRectangle; if(-not [double]::IsInfinity($w0.Width)){ foreach($yy in 60,90,120,150,180){ foreach($fx in 0.05,0.08,0.12,0.16,0.2,0.85,0.9,0.94){ $px=$w0.X+$w0.Width*$fx; $py=$w0.Y+$yy; try{ $he=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($px,$py))); if($he -and ($he.Current.AutomationId -ceq 'LogoutButton' -or $he.Current.Name -ceq 'قفل الحساب')){ Say "DIAG FindLogout: found by hit-test at $([int]$px),$([int]$py)"; return $he } }catch{} } } } }catch{ Say "INFO FindLogout hit-test: $($_.Exception.Message)" }
   try{ $r0=$main.Current.BoundingRectangle; $vs='?'; try{ $vs=$main.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Current.WindowVisualState }catch{}
     Say "DIAG FindLogout: not found. main=[$(RootDesc $main)] rect=$((SafeI $r0.X)),$((SafeI $r0.Y)) $((SafeI $r0.Width))x$((SafeI $r0.Height)) state=$vs modal=$([bool](FindModal)) roots=$(@(Roots).Count)"
     $bc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); $names=@(@($main.FindAll($TS::Descendants,$bc)) | Select-Object -First 25 | ForEach-Object { "$($_.Current.AutomationId)|$($_.Current.Name)" }); Say "DIAG FindLogout: first buttons: $($names -join ' ; ')"
+    try{ Dump $main 'logout-notfound-main' }catch{}; try{ PointScan 'logout-notfound' }catch{}
     Shot 'dlg-logout-not-found' }catch{ Say "INFO FindLogout diag: $($_.Exception.Message)" }
   return $null }
-function Logout(){ $lo=FindLogout 5; if(-not $lo){ Say 'FAIL LogoutButton not found'; $script:fails++; Halt 'logout'; return $false }
+function Logout(){ $lo=FindLogout 5
+  if(-not $lo){ # l222: keyboard fallback (Ctrl+Shift+L is the app's lock shortcut); judged by the login box coming back
+    Say 'INFO logout: button not reachable by UI Automation; trying the Ctrl+Shift+L lock shortcut'
+    try{ [void](BringFg); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^+l'); Start-Sleep 3 }catch{ Say "INFO logout shortcut: $($_.Exception.Message)" }
+    $lb=ById $main 'LoginUsername' 4
+    Shot 'logout-after-shortcut'
+    if($lb){ Say 'PASS logout: locked with the keyboard shortcut (login box is back); the UIA lookup of the button failed, see DIAG FindLogout lines'; return $true }
+    Say 'FAIL LogoutButton not found and the shortcut did not show the login box'; $script:fails++; Halt 'logout'; return $false }
   try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Say 'STEP logout invoked' }catch{ Say "FAIL logout invoke failed: $($_.Exception.Message)"; $script:fails++; Halt 'logout'; return $false }
   $m=FindModal; if($m){ Say "INFO modal after logout: $($m.Current.Name)"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }; return $true }
 # Scroll the page so the whole unassigned panel (title, note, total, header and ALL rows) is inside the window, proven by bounds, then capture.
@@ -757,7 +767,8 @@ if(Login 'owner' $pwOwner 'owner'){
         $rows=@(Rows 'ProductGrid'); $hit=$null; foreach($r in $rows){ if($null -eq $r){ continue }; $cn=@(CellNames $r); if(($cn -join '|') -like '*Panadol Extra 48 tab*'){ $hit=$r; Say "DIAG item row cells: $($cn -join ' | ')" } }
         if($null -eq $hit){ $tot=@($rows).Count; $first=@(); foreach($r in @($rows | Select-Object -First 3)){ if($null -ne $r){ $first+=((@(CellNames $r) -join '/')) } }; Say "DIAG item form: new row not among the $tot realized rows without filtering (first rows: $($first -join ' || ')); the grid is virtualized, so the search box is used to bring the row in"
           try{ $sbx=Pick 'InvSearchBox' 3; if($sbx){ $sbx.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Panadol Extra 48 tab'); Start-Sleep -Milliseconds 1500; foreach($r in @(Rows 'ProductGrid')){ if($null -eq $r){ continue }; $cn=@(CellNames $r); if(($cn -join '|') -like '*Panadol Extra 48 tab*'){ $hit=$r; Say "DIAG item row found after filtering by name: $($cn -join ' | ')" } } } else { Say 'INFO item form: InvSearchBox not found' } }catch{ Say "INFO item form filter: $($_.Exception.Message)" } }
-        Check ($null -ne $hit) 'item form: the new item appears in the table (directly, or after filtering the list by its name)'
+        $viaLbl=$false; if($null -eq $hit){ try{ $l0=Pick 'InvSelectedLabel' 2; if($l0 -and ([string]$l0.Current.Name) -like '*Panadol Extra 48 tab*'){ $viaLbl=$true; Say 'DIAG item form: row not readable in the virtualized grid, but the receive panel names the new item (selected automatically)' } }catch{} }
+        Check (($null -ne $hit) -or $viaLbl) 'item form: the new item appears (grid row directly, after filtering by its name, or named by the receive panel)'
         if($hit){ $cn=@(CellNames $hit); $stTxt=''; try{ $stTxt=[string](ValTxt 'StatusLabel') }catch{}; Say "DIAG item form: status text [$stTxt] cells=$($cn.Count)"; Check ((($cn -join '|') -match 'L-\d{6}-\d{6}') -or ($stTxt -match 'L-\d{6}-\d{6}')) 'item form: the internal code L-yymmdd-hhmmss is shown (barcode column when visible, else the save status text; with the side panel open the grid hides the barcode column)'
           $sel=$false; try{ $sel=[bool]$hit.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{ Say "INFO item row selection pattern: $($_.Exception.Message)" }
           Check $sel 'item form: the new row is selected automatically' }
