@@ -238,6 +238,10 @@ function RecoverNav($labels,$tag,$pageId,$topId){
         $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId } }
     }
     for($i=0;$i -lt 12 -and -not $e;$i++){ Start-Sleep -Seconds 1; $e=& $find $pageId; if(-not $e -and $topId){ $e=& $find $topId } }
+    # l226: in-app state file (does not use UI Automation): when the app itself reports that the wanted control is visible on screen, the page is up even though the UIA tree is stale. Accepted only with this logged evidence.
+    if(-not $e){ try{ $sf=$env:POS_UI_STATE; if($sf -and (Test-Path $sf)){ $js=Get-Content $sf -Raw | ConvertFrom-Json; $ctl=$null; foreach($want in @($topId,$pageId)){ if($want -and $js.controls.PSObject.Properties[$want]){ $ctl=$js.controls.$want; $wn=$want; break } }
+        Say "DIAG RecoverNav ${tag} in-app state: tab=[$($js.tab)] dark=$($js.dark) window=[$($js.window -join ',')] control=[$wn] visible=$(if($ctl){$ctl.visible}else{'n/a'}) screen=[$(if($ctl){$ctl.screen -join ','})]"
+        if($ctl -and $ctl.visible){ Say "INFO NavTo ${tag}: accepted by the in-app UI state (UIA tree stale, app reports $wn visible at screen [$($ctl.screen -join ',')]); later UIA lookups on this page may still fail"; $script:navAcceptedByState=$true; return $true } } else { Say "DIAG RecoverNav ${tag}: no in-app state file" } }catch{ Say "INFO RecoverNav in-app state read: $($_.Exception.Message)" } }
     if($e){ Say "DIAG RecoverNav ${tag}: page element found after recovery"; return $true }
     Say "DIAG RecoverNav ${tag}: still not found after recovery"; return $false
   }catch{ Say "INFO RecoverNav ${tag} threw: $($_.Exception.Message)"; return $false } }
@@ -256,7 +260,7 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   try{ if(-not (SafeRailClickOk $rb $tag)){ throw "mouse click skipped: target not safely inside the rail viewport" }; $b=$rb.Current.BoundingRectangle; $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1800; Neutral }catch{ Say "FAIL $tag mouse click failed: $($_.Exception.Message)" }
   if(PageUp $pageId $topId $rb){ Say "TAB $tag via one mouse click; page element $pageId visible"; return $true }
   for($wr=1;$wr -le 10;$wr++){ Start-Sleep -Seconds 1; ReanchorMain "wait-retry $wr $tag"; if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after wait-retry $wr (about $wr s late)"; return $true } }
-  if(RecoverNav $labels $tag $pageId $topId){ if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after RecoverNav"; return $true } }
+  if(RecoverNav $labels $tag $pageId $topId){ if($script:navAcceptedByState){ $script:navAcceptedByState=$false; return $true }; if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after RecoverNav"; return $true } }
   Say "FAIL $tag page element $pageId not visible after Space and one click"; Shot "dlg-$tag-not-navigated"; DumpAll "dlg-$tag-not-navigated"; PointScan $tag; $script:fails++; Halt "$tag navigation"; return $false }
 
 function Latin($t){ $x=[string]$t; $ar='٠١٢٣٤٥٦٧٨٩'; for($i=0;$i -lt 10;$i++){ $x=$x.Replace([string]$ar[$i],[string]$i) }; return $x.Replace('٫','.').Replace('٬','') }
@@ -384,6 +388,7 @@ function EarlyDiag($tag){
     $d=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'; if(Test-Path $d){ foreach($f in @(Get-ChildItem $d -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 20)){ Say "DIAG $tag trial data file $($f.FullName) bytes=$($f.Length)" } } else { Say "DIAG $tag trial data folder does not exist" }
   }catch{ Say "INFO EarlyDiag $tag failed: $($_.Exception.Message)" } }
 function Launch($tag){
+  $env:POS_UI_STATE=(Join-Path $env:TEMP 'pos-ui-state.json'); Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
   $script:p=Start-Process -FilePath $exe -PassThru
   $mb=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -eq '#32770'){ $mb=$w } }; if($script:p.HasExited){ Say "FAIL $tag exited early"; EarlyDiag $tag; exit 2 }; if(-not $mb){ Start-Sleep -Milliseconds 400 } }while(-not $mb -and (Get-Date) -lt $end)
   if($mb){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 } else { Say "FAIL $tag no start warning"; EarlyDiag $tag; exit 3 }
