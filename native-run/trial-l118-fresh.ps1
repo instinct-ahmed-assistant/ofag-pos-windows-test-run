@@ -546,7 +546,10 @@ function SaveViaWin32($dlg,$path,$ops,$btn){
   [void]$ops.Click.Invoke($sv[0].H)
   return @{ ok=$true; why=''; typed=$true } }
 # Source: MainWindow.xaml: StockRateButton (x:Name, so AutomationId) sits in the collapsed InvMoreExpander; collapsed content is absent from UIA, so expand first (same lesson as the stocktake run 45734349877).
-function ExpandMore2($tag){ $x=ById $main 'InvMoreExpander' 8; if(-not $x){ Say "FAIL $tag InvMoreExpander not found"; $script:fails++; Halt "$tag expander"; return $false }
+function ExpandMore2($tag){ $x=ById $main 'InvMoreExpander' 4
+  # l227b: the expander sits in the side panel, which is Collapsed (absent from UIA) until its toggle is pressed; l227 dpi125 did not find it. Open the panel once when it is closed, then look again.
+  if(-not $x){ try{ $pn=ById $main 'ProductName' 1; if(-not $pn){ $tg=ById $main 'InvPanelToggleButton' 3; if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; Say "INFO $tag InvPanelToggleButton pressed: the side panel was closed" } else { Say "INFO $tag InvPanelToggleButton not found" } } else { Say "INFO $tag side panel already open (ProductName found) but the expander was not" }; $x=ById $main 'InvMoreExpander' 6 }catch{ Say "INFO $tag side panel open failed: $($_.Exception.Message)" } }
+  if(-not $x){ Say "FAIL $tag InvMoreExpander not found"; $script:fails++; Halt "$tag expander"; return $false }
   try{ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state before: $st"; if($st -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 800 }; $st=[string]$ec.Current.ExpandCollapseState; Say "INFO $tag expander state after: $st" }catch{ Say "FAIL $tag expander pattern failed: $($_.Exception.Message) patterns=$(Patterns $x)"; $script:fails++; Halt "$tag expander"; return $false }
   if($st -ne 'Expanded'){ Say "FAIL $tag expander not expanded ($st)"; $script:fails++; Halt "$tag expander"; return $false }; return $true }
 function PressId($win,$id,$tag){ if(-not (Guard $tag)){ return $false }; $e=ById $win $id 5; if(-not $e){ Say "FAIL $tag button $id not found"; $script:fails++; Halt "$tag button"; return $false }
