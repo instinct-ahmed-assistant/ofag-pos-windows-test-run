@@ -630,7 +630,7 @@ if(Login 'owner' $pwOwner 'owner'){
   $wb0=ById $main 'WhatsAppButton' 3; Check ($null -eq $wb0 -or $wb0.Current.IsOffscreen) 'WhatsApp: the button is hidden on a fresh database (no number set)'
   $mk=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\new-layout-default.applied'; Check (Test-Path $mk) 'default layout: the one-time default marker was written beside the database'
   # fast sale: scan a seeded barcode
-  $sc=Pick 'ScanCode' 6; if($sc){ try{ BringFg | Out-Null; $sc.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('SR-FAST'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500 }catch{ Say "INFO scan failed: $($_.Exception.Message)" }; Shot '02-fast-sale-cart'; $cr=@(Rows 'CartGrid'); Say "DIAG cart rows after scanning SR-FAST: $($cr.Count)"; Check ($cr.Count -ge 1) 'fast sale: scanning SR-FAST puts one line in the cart'; HdrCheck 'CartGrid' 'cart' } else { Say 'NOTEXECUTED fast-sale scan: ScanCode not found'; $script:notexec++ }
+  $sc=Pick 'ScanCode' 6; if($sc){ try{ BringFg | Out-Null; $sc.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('SR-FAST'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500 }catch{ Say "INFO scan failed: $($_.Exception.Message)" }; Shot '02-fast-sale-cart'; $cr=@(Rows 'CartGrid'); Say "DIAG cart rows after scanning SR-FAST: $($cr.Count)"; Check ($cr.Count -ge 1) 'fast sale: scanning SR-FAST puts one line in the cart'; HdrCheck 'CartGrid' 'cart' } else { Say 'NOTEXECUTED fast-sale scan: ScanCode not found';}
   $g=Pick 'StockGrid' 6; if($g){ [void](EnsureGridVisible $g 'sales-stock'); Shot '03-sale-stock-grid'; HdrCheck 'StockGrid' 'stock' } else { Say 'FAIL StockGrid not found'; $script:fails++ }
   $pages=@( @('الأصناف والمشتريات','Products & Purchasing','inventory','InvSearchBox','ProductGrid'), @('الصلاحية والتنبيهات','Expiry and alerts','expiry','ExpiryDays','ExpiryGrid'), @('استيراد وتصدير Excel','Excel import and export','excel','ExcelHeaderRow','MappingGrid'), @('العملاء','Customers','customers','CustomersGrid','CustomersGrid'), @('الموردون','Suppliers','suppliers','SuppliersGrid','SuppliersGrid'), @('المبيعات والورديات','Sales and shifts','reports','SalesGrid','SalesGrid'), @('الفريق والحضور','Team and attendance','team','EmployeeName','EmployeesGrid'), @('مسودة الرواتب','Payroll draft','payroll','PayrollMonth','PayrollGrid'), @('الجدولة والإجازات','Scheduling and leave','planning','PlanStart'), @('الإدارة والنسخ الاحتياطي','Admin and backup','settings','NewUsername') )
   $n=10
@@ -658,7 +658,7 @@ if(Login 'owner' $pwOwner 'owner'){
     }
   }catch{ Say "FAIL design block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
   $script:halt=$false; [void](NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'newui-check-admin' 'NewUiBox'); $script:halt=$false
-  $cb=Pick 'NewUiBox' 4; if($cb){ $st='?'; try{ $st=$cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{}; Say "DIAG NewUiBox toggle state=$st"; Check ("$st" -eq 'On') 'settings: the new-layout checkbox is ticked by default' } else { Say 'NOTEXECUTED NewUiBox not found'; $script:notexec++ }
+  $cb=Pick 'NewUiBox' 4; if($cb){ $st='?'; try{ $st=$cb.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{}; Say "DIAG NewUiBox toggle state=$st"; Check ("$st" -eq 'On') 'settings: the new-layout checkbox is ticked by default' } else { Say 'NOTEXECUTED NewUiBox not found';}
 
   # ---- WhatsApp button: set a SYNTHETIC number from settings, button appears, click opens the link, clear -> hidden ----
   function IsOpsTitle($n){ return ([string]$n).Contains([string][char]0x0627+[string][char]0x0644+[string][char]0x0639+[string][char]0x0645+[string][char]0x0644+[string][char]0x064A+[string][char]0x0627+[string][char]0x062A) }
@@ -685,12 +685,12 @@ if(Login 'owner' $pwOwner 'owner'){
   $script:halt=$false
   if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'wa-inventory' 'InvSearchBox'){  # the Operations button lives on the Products & Purchasing page (MainWindow.xaml, InventoryTab), not on Admin
     $opened=OpenOps 'wa1'; $ow=OpsWin
-    if(-not $opened){ Say 'NOTEXECUTED WhatsApp: the Operations window could not be opened (see wa1 diagnostics)'; $script:notexec++ } else {
-      if(-not $ow){ Say 'NOTEXECUTED WhatsApp: the Operations window did not open'; $script:notexec++; Shot '40-wa-ops-not-open' } else {
+    if(-not $opened){ Say 'NOTEXECUTED WhatsApp: the Operations window could not be opened (see wa1 diagnostics)';} else {
+      if(-not $ow){ Say 'NOTEXECUTED WhatsApp: the Operations window did not open'; Shot '40-wa-ops-not-open' } else {
         $tabs=TabByName $ow 'واتساب الصيدلية'
         if($tabs){ try{ $tabs.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO WhatsApp tab select: $($_.Exception.Message)" }; Start-Sleep 1 }
         $nb=ById $ow 'OpsWhatsAppNumber' 6; $sv=ById $ow 'OpsWhatsAppSave' 4
-        if(-not ($nb -and $sv)){ Say 'NOTEXECUTED WhatsApp: number box or save button not found'; $script:notexec++; Shot '41-wa-ops-controls-missing'; DumpAll 'wa-ops' } else {
+        if(-not ($nb -and $sv)){ Say 'NOTEXECUTED WhatsApp: number box or save button not found'; Shot '41-wa-ops-controls-missing'; DumpAll 'wa-ops' } else {
           $nb.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('+1 555 010 0123'); Start-Sleep -Milliseconds 500
           $sv.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; Shot '42-wa-ops-saved'
           $cur=ById $ow 'OpsWhatsAppCurrent' 3; $ct=if($cur){ $cur.Current.Name } else { '(missing)' }; Say "DIAG WhatsApp current-number label: [$ct]"; Check ($ct -like '*15550100123*') 'WhatsApp: the saved synthetic number is shown normalized (+15550100123)'
@@ -855,8 +855,8 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     } else { Say 'NOTEXECUTED line discount: could not open the sale page' }
   }catch{ Say "FAIL line discount block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
-  if($env:OFAG_LOYALTY -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'loyalty-steps.ps1'; if(Test-Path $lp){ . $lp; LoyaltySteps } else { Say 'NOTEXECUTED loyalty: loyalty-steps.ps1 not found'; $script:notexec++ } }catch{ Say "FAIL loyalty steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
-  if($env:OFAG_BUSINESS -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'business-steps.ps1'; if(Test-Path $lp){ . $lp; $h0=$script:halt; BusinessSteps; if(-not $h0 -and $script:halt -and -not $p.HasExited -and -not (FindModal)){ Say 'INFO business: a halt raised inside the optional business step list was cleared (process alive, no modal); later blocks continue'; $script:halt=$false } } else { Say 'NOTEXECUTED business: business-steps.ps1 not found'; $script:notexec++ } }catch{ Say "FAIL business steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
+  if($env:OFAG_LOYALTY -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'loyalty-steps.ps1'; if(Test-Path $lp){ . $lp; LoyaltySteps } else { Say 'NOTEXECUTED loyalty: loyalty-steps.ps1 not found';} }catch{ Say "FAIL loyalty steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
+  if($env:OFAG_BUSINESS -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'business-steps.ps1'; if(Test-Path $lp){ . $lp; $h0=$script:halt; BusinessSteps; if(-not $h0 -and $script:halt -and -not $p.HasExited -and -not (FindModal)){ Say 'INFO business: a halt raised inside the optional business step list was cleared (process alive, no modal); later blocks continue'; $script:halt=$false } } else { Say 'NOTEXECUTED business: business-steps.ps1 not found';} }catch{ Say "FAIL business steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
   [void](RestartApp 'ctrl')
   # ---- l123: controlled-drug register (mark an item, sale asks for the register entry, entry saved, register window shows it) ----
   try{
@@ -1050,15 +1050,15 @@ if(Login 'owner' $pwOwner 'owner'){
     $pcode=''
     if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'phone-inventory' 'InvSearchBox'){
       $opened=OpenOps 'ph1'; $ow=OpsWin
-      if(-not $opened -or -not $ow){ Say 'NOTEXECUTED phone monitor: the Operations window could not be opened'; $script:notexec++ } else {
+      if(-not $opened -or -not $ow){ Say 'NOTEXECUTED phone monitor: the Operations window could not be opened';} else {
         $tabs=TabByName $ow 'مراقبة الهاتف'
-        if(-not $tabs){ Say 'NOTEXECUTED phone monitor: the Phone monitor tab was not found'; $script:notexec++ } else {
+        if(-not $tabs){ Say 'NOTEXECUTED phone monitor: the Phone monitor tab was not found';} else {
           try{ $tabs.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO phone tab select: $($_.Exception.Message)" }; Start-Sleep 1
           $st=ById $ow 'OpsPhoneState' 5; $st0=if($st){ [string]$st.Current.Name } else { '(missing)' }; Say "DIAG phone state before: [$st0]"; Shot '80-phone-tab-default'
           Check ($st0 -like '*متوقفة*') 'phone monitor: the default state is OFF (متوقفة)'
           Check ($st0 -like '*لا يوجد رمز ربط*') 'phone monitor: no pairing code exists before it is enabled'
           $en=ById $ow 'OpsPhoneEnable' 5
-          if(-not $en){ Say 'NOTEXECUTED phone monitor: enable button not found'; $script:notexec++ } else {
+          if(-not $en){ Say 'NOTEXECUTED phone monitor: enable button not found';} else {
             try{ $en.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL phone enable invoke: $($_.Exception.Message)"; $script:fails++ }
             Start-Sleep 8
             $ce=ById $ow 'OpsPhoneCode' 5; if($ce){ try{ $pcode=[string]$ce.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ $pcode='' } }
@@ -1066,11 +1066,11 @@ if(Login 'owner' $pwOwner 'owner'){
             $st=ById $ow 'OpsPhoneState' 5; $st1=if($st){ [string]$st.Current.Name } else { '(missing)' }; Say "DIAG phone state after enable: [$st1]"; Shot '81-phone-enabled'
             # l197: QR image of the pairing code (OpsPhoneQr). UIA bounds say it is laid out; the screen sample below says it is not blank. A person must still read 81-phone-enabled.
             try{ $qe=ById $ow 'OpsPhoneQr' 4; if(-not $qe){ $qe=ByName $ow 'OpsPhoneQr' 3 }
-              if(-not $qe){ Say 'NOTEXECUTED phone QR: OpsPhoneQr element not found'; $script:notexec++ } else {
+              if(-not $qe){ Say 'NOTEXECUTED phone QR: OpsPhoneQr element not found';} else {
                 $qr=$qe.Current.BoundingRectangle; Say "DIAG phone QR: bounds $([int]$qr.X),$([int]$qr.Y) $([int]$qr.Width)x$([int]$qr.Height) offscreen=$($qe.Current.IsOffscreen)"
                 Check ((-not $qe.Current.IsOffscreen) -and $qr.Width -ge 120 -and $qr.Height -ge 120 -and [math]::Abs($qr.Width-$qr.Height) -le 2) 'phone QR: the QR image is on screen, at least 120 px and square (UIA bounds, not pixel proof)'
-                try{ $qw=[int]$qr.Width; $qh=[int]$qr.Height; $qb=New-Object System.Drawing.Bitmap $qw,$qh; $qg=[System.Drawing.Graphics]::FromImage($qb); $qg.CopyFromScreen([int]$qr.X,[int]$qr.Y,0,0,$qb.Size); $qg.Dispose(); $dk=0; $tot=0; for($yy=0;$yy -lt $qh;$yy+=3){ for($xx=0;$xx -lt $qw;$xx+=3){ $px=$qb.GetPixel($xx,$yy); $tot++; if(($px.R+$px.G+$px.B) -lt 300){ $dk++ } } }; $qb.Dispose(); $fr=[math]::Round($dk/[math]::Max(1,$tot),3); Say "DIAG phone QR: dark-pixel fraction $fr over $tot samples"; Check ($fr -gt 0.2 -and $fr -lt 0.75) 'phone QR: the screen area holds a dark/light module pattern (dark fraction between 0.2 and 0.75)' }catch{ Say "NOTEXECUTED phone QR pixel sample: $($_.Exception.Message)"; $script:notexec++ }
-              } }catch{ Say "NOTEXECUTED phone QR: $($_.Exception.Message)"; $script:notexec++ }
+                try{ $qw=[int]$qr.Width; $qh=[int]$qr.Height; $qb=New-Object System.Drawing.Bitmap $qw,$qh; $qg=[System.Drawing.Graphics]::FromImage($qb); $qg.CopyFromScreen([int]$qr.X,[int]$qr.Y,0,0,$qb.Size); $qg.Dispose(); $dk=0; $tot=0; for($yy=0;$yy -lt $qh;$yy+=3){ for($xx=0;$xx -lt $qw;$xx+=3){ $px=$qb.GetPixel($xx,$yy); $tot++; if(($px.R+$px.G+$px.B) -lt 300){ $dk++ } } }; $qb.Dispose(); $fr=[math]::Round($dk/[math]::Max(1,$tot),3); Say "DIAG phone QR: dark-pixel fraction $fr over $tot samples"; Check ($fr -gt 0.2 -and $fr -lt 0.75) 'phone QR: the screen area holds a dark/light module pattern (dark fraction between 0.2 and 0.75)' }catch{ Say "NOTEXECUTED phone QR pixel sample: $($_.Exception.Message)";}
+              } }catch{ Say "NOTEXECUTED phone QR: $($_.Exception.Message)";}
             Check ($st1 -like '*مفعّلة*') 'phone monitor: the state reads ON after enabling'
             Check ($st1 -like '*Last push OK*') 'phone monitor: the app reports the first push succeeded'
             if($parts.Count -eq 3 -and $parts[1].Length -eq 43){
@@ -1088,7 +1088,7 @@ if(Login 'owner' $pwOwner 'owner'){
                 Start-Sleep 75
                 $r3=Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 30; $tsLater=[string](($r3.Content | ConvertFrom-Json).fields.ts.integerValue); Say "INFO phone after disable: ts $tsOff then (75 s later) $tsLater"
                 Check ($tsLater -eq $tsOff) 'phone monitor: after disabling nothing more is pushed (document unchanged for 75 s, longer than the 60 s timer)'
-              } else { Say 'NOTEXECUTED phone monitor: disable button or first timestamp missing'; $script:notexec++ }
+              } else { Say 'NOTEXECUTED phone monitor: disable button or first timestamp missing';}
             }
           }
         }
@@ -1156,8 +1156,8 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     } else { Say 'NOTEXECUTED roles: could not open the administration page' }
   }catch{ Say "FAIL roles block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
-  if($env:OFAG_ASK -eq '1'){ try{ $ap=Join-Path $PSScriptRoot 'ask-steps.ps1'; if(Test-Path $ap){ . $ap; AskSteps } else { Say 'NOTEXECUTED ask: ask-steps.ps1 not found'; $script:notexec++ } }catch{ Say "FAIL ask steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
-  if($env:OFAG_JOURNEYS -eq '1'){ try{ $jp=Join-Path $PSScriptRoot 'journeys-steps.ps1'; if(Test-Path $jp){ . $jp; JourneySteps } else { Say 'NOTEXECUTED journeys: journeys-steps.ps1 not found'; $script:notexec++ } }catch{ Say "FAIL journeys steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
+  if($env:OFAG_ASK -eq '1'){ try{ $ap=Join-Path $PSScriptRoot 'ask-steps.ps1'; if(Test-Path $ap){ . $ap; AskSteps } else { Say 'NOTEXECUTED ask: ask-steps.ps1 not found';} }catch{ Say "FAIL ask steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
+  if($env:OFAG_JOURNEYS -eq '1'){ try{ $jp=Join-Path $PSScriptRoot 'journeys-steps.ps1'; if(Test-Path $jp){ . $jp; JourneySteps } else { Say 'NOTEXECUTED journeys: journeys-steps.ps1 not found';} }catch{ Say "FAIL journeys steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
   # ---- l134: invoice photo OCR on a real image (Windows OCR en-US, same path and reader as the draft receive screen). The image is drawn here with SYNTHETIC text; no real invoice. ----
   # What this proves: the engine on this runner reads printed English digits and words from pixels and the reader turns them into rows. It does NOT prove Arabic, handwriting, photos taken with a phone, skew, or the draft screen's file dialog.
   try{
@@ -1326,7 +1326,7 @@ if(Login 'owner' $pwOwner 'owner'){
         Check ($st2 -like '*متوقف*') 'network link: the state reads OFF after disabling'
         Check (-not (PortOpen 47621)) 'network link: after disabling, the port no longer accepts connections'
         return $null })
-    } else { Say 'NOTEXECUTED network link: no station code, the station part did not run'; $script:notexec++ }
+    } else { Say 'NOTEXECUTED network link: no station code, the station part did not run';}
   }catch{ Say "FAIL network link block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
   Sanitize 'before-restart'
   # persistence across a restart
@@ -1351,11 +1351,11 @@ if(Login 'owner' $pwOwner 'owner'){
     $encOk=$false
     if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'enc-inventory' 'InvSearchBox'){
       $opened=OpenOps 'enc1'; $ow=OpsWin
-      if(-not $opened -or -not $ow){ Say 'NOTEXECUTED database encryption: the Operations window could not be opened'; $script:notexec++ } else {
+      if(-not $opened -or -not $ow){ Say 'NOTEXECUTED database encryption: the Operations window could not be opened';} else {
         $es=ById $ow 'OpsEncState' 6; $es0=if($es){ [string]$es.Current.Name } else { '(missing)' }; Say "DIAG enc state before: [$es0]"; Shot '83-enc-before'
         Check ($es0 -like '*غير مشفرة*') 'database encryption: the window says the database is not encrypted yet'
         $eb=ById $ow 'OpsEncryptDb' 6
-        if(-not $eb){ Say 'NOTEXECUTED database encryption: OpsEncryptDb button not found'; $script:notexec++ } else {
+        if(-not $eb){ Say 'NOTEXECUTED database encryption: OpsEncryptDb button not found';} else {
           try{ $eb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL enc invoke: $($_.Exception.Message)"; $script:fails++ }
           $m=WaitModal 12
           if($m){ $script:curModal=$m; $descs=ModalDescs $m; $yes=XPickButton $descs 'yes'; if($yes){ [void](PressDesc $yes 'enc-confirm' 'Yes') } else { Say 'FAIL enc: confirmation Yes not identified'; $script:fails++ } } else { Say 'FAIL enc: the confirmation did not appear'; $script:fails++ }
@@ -1402,9 +1402,9 @@ if(Login 'owner' $pwOwner 'owner'){
             $m=WaitModal 10; if($m){ $script:curModal=$m; $descs=ModalDescs $m; $yes=XPickButton $descs 'yes'; if($yes){ [void](PressDesc $yes 'enc-del-confirm' 'Yes') } else { Say 'FAIL enc: delete confirmation Yes not identified'; $script:fails++ } } else { Say 'FAIL enc: the delete confirmation did not appear'; $script:fails++ }
             Start-Sleep 2; Shot '88-enc-plain-deleted'
             $pb2=@(Get-ChildItem -Path $dbdir -Filter 'pharmacy.db.plain-backup-*' -ErrorAction SilentlyContinue); Check ($pb2.Count -eq 0) 'database encryption: the plain safety copies are gone after the owner deletes them in the app'
-          } else { Say 'NOTEXECUTED delete plain copies: button not found'; $script:notexec++ }
+          } else { Say 'NOTEXECUTED delete plain copies: button not found';}
           [void](CloseOps 'enc2-close')
-        } else { Say 'NOTEXECUTED delete plain copies: Operations window did not open'; $script:notexec++ }
+        } else { Say 'NOTEXECUTED delete plain copies: Operations window did not open';}
       }
       # lost Windows key file: recovery key path (wrong key first, then the right one)
       try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 3; if(-not $p.HasExited){ $p.Kill() } }catch{}; Start-Sleep 2

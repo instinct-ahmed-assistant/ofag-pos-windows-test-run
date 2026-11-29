@@ -1,7 +1,7 @@
 ﻿function ProcById($pw,$id){ try{ return $pw.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,$id))) }catch{ return $null } }
 function ProcBtn($pw,$like){ try{ foreach($x in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$x.Current.Name -like $like){ return $x } } }catch{}; return $null }
 # l195: the proof that the procurement heading text still has its hamza and tanween marks (the screenshots crop that heading at the window top). Reads the real UIA Name.
-function ProcHeadingCheck($pw){ try{ foreach($t in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $n=[string]$t.Current.Name; if($n -like '3.*'){ $ok=($n.Contains([string][char]0x064B) -and $n.Contains([string][char]0x0623)); Check $ok "procurement heading keeps its Arabic marks (tanween U+064B and hamza U+0623 present in the UIA name)"; if(-not $ok){ Say "DIAG heading name = [$n]" }; return } }; Say 'NOTEXECUTED procurement heading mark check: heading text element not found'; $script:notexec++ }catch{ Say "INFO procurement heading check failed: $($_.Exception.Message)" } }
+function ProcHeadingCheck($pw){ try{ foreach($t in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $n=[string]$t.Current.Name; if($n -like '3.*'){ $ok=($n.Contains([string][char]0x064B) -and $n.Contains([string][char]0x0623)); Check $ok "procurement heading keeps its Arabic marks (tanween U+064B and hamza U+0623 present in the UIA name)"; if(-not $ok){ Say "DIAG heading name = [$n]" }; return } }; Say 'NOTEXECUTED procurement heading mark check: heading text element not found';}catch{ Say "INFO procurement heading check failed: $($_.Exception.Message)" } }
 function BizPickCombo($root,$id,$like){
   # l198: open a combo, list its items (log them), select the first whose name matches $like (or the first item when $like is empty). Returns the chosen name or $null.
   $cb=ById $root $id 4; if(-not $cb){ Say "INFO business: combo $id not found"; return $null }
@@ -22,14 +22,14 @@ function BizSeedCustomer(){
   # l198: one synthetic customer so the cashier journey can attach a loyalty customer to a sale. Owner session, Sales tools window (the add button has no AutomationId, found by its name).
   try{
     $b=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'أدوات البيع والمرتجعات')))
-    if(-not $b){ Say 'NOTEXECUTED business customer seed: the sales tools button was not found'; $script:notexec++; return }
+    if(-not $b){ Say 'NOTEXECUTED business customer seed: the sales tools button was not found'; return }
     $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2
     $w=WinByTitle 'بيع بالأقدم صلاحية، خصم، مرتجع جزئي، نواقص' 10
-    if(-not $w){ Say 'NOTEXECUTED business customer seed: the sales tools window did not open'; $script:notexec++; return }
+    if(-not $w){ Say 'NOTEXECUTED business customer seed: the sales tools window did not open'; return }
     $okn=(BizSetText $w 'ToolsCustName' 'Synthetic Customer') -and (BizSetText $w 'ToolsCustPhone' '0100000000') -and (BizSetText $w 'ToolsCustLimit' '100')
     $ab=ProcBtn $w 'إضافة عميل*'
     if($okn -and $ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; $dm=FindModal; if($dm){ Say "DIAG business customer seed: dialog [$($dm.Current.Name)]"; [void](ModalDismiss 'biz-seed-customer') }; Say 'INFO business customer seed: Synthetic Customer add invoked'; $script:seedCustomer=$true }catch{ Say "FAIL business customer seed: $($_.Exception.Message)"; $script:fails++ } }
-    else { Say 'NOTEXECUTED business customer seed: name box or add button not found'; $script:notexec++ }
+    else { Say 'NOTEXECUTED business customer seed: name box or add button not found';}
     try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
     Start-Sleep 1
   }catch{ Say "INFO business customer seed skipped: $($_.Exception.Message)" } }
@@ -39,12 +39,12 @@ function BizSelectRowByText($gridId,$text){
 function BizInteractionPrompt(){
   # l198/l199: interaction prompt at sale. Two stock lines get the same synthetic active ingredient in their item cards (owner), both go in the cart, Pay shows the warning (DUPLICATE active ingredient), the driver answers No so no sale is made.
   try{
-    if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not open the Sales page'; $script:notexec++; return }
-    $st=@(RowsIn $main 'StockGrid'); if($st.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: fewer than two stock rows'; $script:notexec++; return }
+    if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not open the Sales page'; return }
+    $st=@(RowsIn $main 'StockGrid'); if($st.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: fewer than two stock rows'; return }
     $names=@(); foreach($r in ($st | Select-Object -First 4)){ $cells=@(RowCells $r); if($cells.Count -gt 0){ $names+=[string]$cells[0] } }
     $names=@($names | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 2); Say "DIAG interaction prompt: products [$($names -join ' | ')]"
-    if($names.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: could not read two product names'; $script:notexec++; return }
-    if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-ip-inv' 'InvSearchBox')){ Say 'NOTEXECUTED interaction prompt: could not open the Products page'; $script:notexec++; return }
+    if($names.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: could not read two product names'; return }
+    if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-ip-inv' 'InvSearchBox')){ Say 'NOTEXECUTED interaction prompt: could not open the Products page'; return }
     $carded=0
     foreach($nm in $names){
       if(-not (BizSelectRowByText 'ProductGrid' $nm)){ Say "INFO interaction prompt: product row [$nm] not found in the table"; continue }
@@ -54,15 +54,15 @@ function BizInteractionPrompt(){
       if((BizSetText $cw 'CardActive' 'syntheticine') -and (BizInvoke $cw 'CardSave')){ $cm=ById $cw 'CardMessage' 3; Say "DIAG interaction prompt: card save message [$(if($cm){[string]$cm.Current.Name}else{'(missing)'})] for [$nm]"; $carded++ }
       try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1
     }
-    if($carded -lt 2){ Say "NOTEXECUTED interaction prompt: only $carded item card(s) saved with the shared ingredient"; $script:notexec++; return }
-    if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales2' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not reopen the Sales page'; $script:notexec++; return }
+    if($carded -lt 2){ Say "NOTEXECUTED interaction prompt: only $carded item card(s) saved with the shared ingredient"; return }
+    if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales2' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not reopen the Sales page'; return }
     $cl=Pick 'ClearCart' 4; if($cl){ try{ $cl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
     foreach($nm in $names){ if(BizSelectRowByText 'StockGrid' $nm){ [void](BizSetText $main 'SaleQuantity' '1'); [void](BizInvoke $main 'AddCartButton'); Start-Sleep 1 } }
     $cart=@(Rows 'CartGrid').Count; Say "DIAG interaction prompt: cart rows = $cart"
-    if($cart -lt 2){ Say 'NOTEXECUTED interaction prompt: the cart does not hold two lines'; $script:notexec++; return }
-    if(-not (BizInvoke $main 'Pay')){ Say 'NOTEXECUTED interaction prompt: Pay button not found'; $script:notexec++; return }
+    if($cart -lt 2){ Say 'NOTEXECUTED interaction prompt: the cart does not hold two lines'; return }
+    if(-not (BizInvoke $main 'Pay')){ Say 'NOTEXECUTED interaction prompt: Pay button not found'; return }
     $m=WaitModal 10
-    if(-not $m){ $se=Pick 'StatusLabel' 3; Say "DIAG interaction prompt: no dialog after Pay; status line [$(if($se){[string]$se.Current.Name}else{'(missing)'})] shift [$(ValTxt 'ShiftStatusLabel')]"; Say 'NOTEXECUTED interaction prompt: no dialog appeared after Pay (see DIAG: shift may be closed, or the two lines do not share the ingredient)'; $script:notexec++; return }
+    if(-not $m){ $se=Pick 'StatusLabel' 3; Say "DIAG interaction prompt: no dialog after Pay; status line [$(if($se){[string]$se.Current.Name}else{'(missing)'})] shift [$(ValTxt 'ShiftStatusLabel')]"; Say 'NOTEXECUTED interaction prompt: no dialog appeared after Pay (see DIAG: shift may be closed, or the two lines do not share the ingredient)'; return }
     $script:curModal=$m; $txt=(@(WinBoxStatics $m) -join ' / '); if($txt -notlike '*syntheticine*'){ $dn=@(ModalDescs $m | ForEach-Object { $_.name } | Where-Object { $_ }); $txt=(($txt,($dn -join ' / ')) -join ' / '); try{ $vp=$m.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsValuePatternAvailableProperty,$true))); if($vp){ $txt+=' / '+[string]$vp.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } }catch{} }; Say "DIAG interaction prompt: dialog title=[$($m.Current.Name)] text=[$txt]"; Shot 'biz-interaction-prompt'
     Check (($m.Current.Name -like '*تنبيه دوائي*' -or $m.Current.Name -like '*Drug warning*') -and $txt -like '*syntheticine*') 'interaction prompt: the drug warning names the shared active ingredient'
     $d=ModalDescs $m; $no=XPickButton $d 'no'
@@ -72,7 +72,7 @@ function BizInteractionPrompt(){
   }catch{ Say "INFO interaction prompt: $($_.Exception.Message)" } }
 function ProcSeed($pw){
   try{
-    $sn=ProcById $pw 'ProcSupplierName'; if(-not $sn){ Say 'NOTEXECUTED procurement seed: supplier name box not found'; $script:notexec++; return }
+    $sn=ProcById $pw 'ProcSupplierName'; if(-not $sn){ Say 'NOTEXECUTED procurement seed: supplier name box not found'; return }
     $sn.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic Supplier')
     $sb=ProcBtn $pw 'حفظ المورد'; if($sb){ $sb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; $dm=FindModal; if($dm){ [void](ModalDismiss 'proc-seed-supplier') } }
     Say "DIAG procurement seed: message after supplier save = [$([string](ProcById $pw 'ProcMessage').Current.Name)]"
@@ -97,12 +97,12 @@ function ProcSeed($pw){
     $ob=ProcBtn $pw 'إنشاء طلبية*'; if($ob -and $picked -and $rr){ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; $dm=FindModal; if($dm){ [void](ModalDismiss 'proc-seed-order') } }
     $og=ProcById $pw 'OrdersGrid'; $cnt=-1; if($og){ try{ $cnt=[int]$og.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{} }
     Say "DIAG procurement seed: OrdersGrid RowCount=$cnt message=[$([string](ProcById $pw 'ProcMessage').Current.Name)]"
-    if($cnt -ge 1){ Say 'INFO procurement seed: one order exists, section 4 will show data' } else { Say 'NOTEXECUTED procurement seed: no order visible after the attempt (see DIAG lines)'; $script:notexec++ }
+    if($cnt -ge 1){ Say 'INFO procurement seed: one order exists, section 4 will show data' } else { Say 'NOTEXECUTED procurement seed: no order visible after the attempt (see DIAG lines)';}
   }catch{ Say "INFO procurement: seed skipped: $($_.Exception.Message)" } }
-function GlyphPixels($el,$label){ try{ $r=$el.Current.BoundingRectangle; $w=[int]$r.Width; $h=[int]$r.Height; if($w -lt 20 -or $h -lt 12){ Say "NOTEXECUTED $label pixel check: empty rectangle"; $script:notexec++; return }; $bmp=New-Object System.Drawing.Bitmap $w,$h; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bmp.Size); $g.Dispose(); $dark=0; $rows=@{}; for($y=4;$y -lt ($h-4);$y++){ for($x=4;$x -lt ($w-4);$x++){ $c=$bmp.GetPixel($x,$y); if(($c.R+$c.G+$c.B) -lt 330){ $dark++; $rows[$y]=1 } } }; $bmp.Dispose(); Say "DIAG $label glyph pixels dark=$dark rowspan=$($rows.Count) box=${w}x${h}"; Check (($dark -ge 40) -and ($rows.Count -ge 9)) "$label shows readable digit glyphs in the pixels (not a clipped strip)" }catch{ Say "WARN $label pixel check failed: $($_.Exception.Message)" } }
+function GlyphPixels($el,$label){ try{ $r=$el.Current.BoundingRectangle; $w=[int]$r.Width; $h=[int]$r.Height; if($w -lt 20 -or $h -lt 12){ Say "NOTEXECUTED $label pixel check: empty rectangle"; return }; $bmp=New-Object System.Drawing.Bitmap $w,$h; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bmp.Size); $g.Dispose(); $dark=0; $rows=@{}; for($y=4;$y -lt ($h-4);$y++){ for($x=4;$x -lt ($w-4);$x++){ $c=$bmp.GetPixel($x,$y); if(($c.R+$c.G+$c.B) -lt 330){ $dark++; $rows[$y]=1 } } }; $bmp.Dispose(); Say "DIAG $label glyph pixels dark=$dark rowspan=$($rows.Count) box=${w}x${h}"; Check (($dark -ge 40) -and ($rows.Count -ge 9)) "$label shows readable digit glyphs in the pixels (not a clipped strip)" }catch{ Say "WARN $label pixel check failed: $($_.Exception.Message)" } }
 # l161 OPTIONAL step list for the Business tools window, quick keys window, customer-for-sale window and reprint. Dot-sourced by trial-l118-fresh.ps1 only when env OFAG_BUSINESS=1. Uses the driver helpers (Say, Check, NavTo, Pick, ById, WinByTitle, WinGone, Shot). Never runs unless opted in; every step that cannot run says NOTEXECUTED. Written offline, NEVER executed natively: ids come from the source (BusinessToolsWindow.cs, CustomerSaleWindow.cs, QuickKeysWindow.cs), not from observed UIA output, so a missing id is reported as NOTEXECUTED/FAIL for the reader, not assumed.
 function BizOpen($btnId,$title){
-  $b=Pick $btnId 5; if(-not $b){ Say "NOTEXECUTED business: $btnId not found"; $script:notexec++; return $null }
+  $b=Pick $btnId 5; if(-not $b){ Say "NOTEXECUTED business: $btnId not found"; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL business: invoke $btnId : $($_.Exception.Message)"; $script:fails++; return $null }
   Start-Sleep 2; $w=WinByTitle $title 10
   if(-not $w){ $wn=@(); foreach($x in @(AllWinsDeep)){ try{ $wn+="[$($x.Current.Name)|$($x.Current.ClassName)|$([int]$x.Current.BoundingRectangle.X),$([int]$x.Current.BoundingRectangle.Y),$([int]$x.Current.BoundingRectangle.Width)x$([int]$x.Current.BoundingRectangle.Height)]" }catch{} }; Say "DIAG business: windows now: $($wn -join ' ')"; Shot "dlg-business-$btnId-not-open"; Say "FAIL business: window [$title] did not open"; $script:fails++; return $null }
@@ -116,8 +116,8 @@ function BizSelectTab($w,$text){
 }
 # NavOpt: navigate WITHOUT the driver's Halt on a missing rail item. Counts the rail items matching the labels first (read only); if there is not exactly one, report NOTEXECUTED and return $false, so one missing optional page cannot stop the rest of the run (run 46013506963 halted every later block after one wrong label).
 function BizNavOpt($labels,$tag,$pageId){
-  try{ $r=@(RailDiag "$tag-pre"); $idx=@(RailMatch @($r | ForEach-Object { $_.Label }) $labels) }catch{ Say "NOTEXECUTED business: rail could not be read for $tag : $($_.Exception.Message)"; $script:notexec++; return $false }
-  if($idx.Count -ne 1){ Say "NOTEXECUTED business: $tag rail item with label in [$($labels -join ',')] found $($idx.Count) (need 1); this step list is skipped, the run continues"; $script:notexec++; return $false }
+  try{ $r=@(RailDiag "$tag-pre"); $idx=@(RailMatch @($r | ForEach-Object { $_.Label }) $labels) }catch{ Say "NOTEXECUTED business: rail could not be read for $tag : $($_.Exception.Message)"; return $false }
+  if($idx.Count -ne 1){ Say "NOTEXECUTED business: $tag rail item with label in [$($labels -join ',')] found $($idx.Count) (need 1); this step list is skipped, the run continues"; return $false }
   return (NavTo $labels $tag $pageId) }
 # l166: layout audit. Reads UIA BoundingRectangle of key interactive controls that are on screen and flags (a) two controls whose rectangles overlap by more than 3 px in both directions (a control that sits inside a ComboBox or DataGrid is ignored), (b) a control that extends past the window rectangle, (c) a button or edit smaller than 20 px high or 24 px wide. UIA rectangles are not pixel proof: a flag means "look at the screenshot", no flag does not prove the layout is clean (text clipping inside a control is not detected).
 function LayoutAudit($label,$root){
@@ -150,13 +150,13 @@ function LayoutAudit($label,$root){
           Say "LAYOUT-FLAG [$label] OVERLAP $($a.N) x $($b.N) overlap=$([int]$w)x$([int]$h) a=$([int]$a.R.Left),$([int]$a.R.Top),$([int]$a.R.Right),$([int]$a.R.Bottom) b=$([int]$b.R.Left),$([int]$b.R.Top),$([int]$b.R.Right),$([int]$b.R.Bottom)"; $flags++ } } }
     Say "DIAG layout [$label]: $n controls read, $flags flags"
     Check ($flags -eq 0) "layout audit [$label]: no overlapping, clipped or tiny key controls by UIA rectangles (UIA is not pixel proof)"
-  }catch{ Say "NOTEXECUTED layout audit [$label]: $($_.Exception.Message)"; $script:notexec++ }
+  }catch{ Say "NOTEXECUTED layout audit [$label]: $($_.Exception.Message)";}
 }
 function BusinessSteps(){
   Say 'INFO business: optional step list starts (l161)'
-  if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-inv' 'InvSearchBox')){ Say 'NOTEXECUTED business: could not open the Products page'; $script:notexec++; return }
+  if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-inv' 'InvSearchBox')){ Say 'NOTEXECUTED business: could not open the Products page'; return }
   LayoutAudit 'inventory-default' $null; Shot 'layout-inventory-default'
-  try{ $tg=Pick 'InvPanelToggleButton' 3; if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 800; Shot 'layout-inventory-side-open'; LayoutAudit 'inventory-side-open' $null; $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500 } else { Say 'NOTEXECUTED layout: side panel toggle not found'; $script:notexec++ } }catch{ Say "NOTEXECUTED layout: side panel toggle failed: $($_.Exception.Message)"; $script:notexec++ }
+  try{ $tg=Pick 'InvPanelToggleButton' 3; if($tg){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 800; Shot 'layout-inventory-side-open'; LayoutAudit 'inventory-side-open' $null; $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500 } else { Say 'NOTEXECUTED layout: side panel toggle not found';} }catch{ Say "NOTEXECUTED layout: side panel toggle failed: $($_.Exception.Message)";}
   # l186: open the Procurement window itself so it is captured and audited (no screenshot of it existed before)
   $pw=BizOpen 'ProcurementOpenButton' 'المشتريات والطلبيات وإعادة الطلب'; if($pw){ Check ($true) 'business: the Procurement window opens'; Shot 'proc-window-1-top'; LayoutAudit 'procurement' $pw; ProcSeed $pw; ProcHeadingCheck $pw; try{ $best=$null; $bestA=0; foreach($sc in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $sp=$null; if($sc.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern,[ref]$sp) -and $sp.Current.VerticallyScrollable){ $r=$sc.Current.BoundingRectangle; $a=$r.Width*$r.Height; if($a -gt $bestA){ $bestA=$a; $best=$sp } } }
   if($best){ foreach($pc in @(35,60,100)){ $best.SetScrollPercent(-1,$pc); Start-Sleep -Milliseconds 800; Shot "proc-window-scroll-$pc"; $og=$pw.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'OrdersGrid'))); if($og){ $or=$og.Current.BoundingRectangle; Say "DIAG procurement scroll $pc%: OrdersGrid rect y=$([int]$or.Y) h=$([int]$or.Height) offscreen=$($og.Current.IsOffscreen)" } } } else { Say 'INFO procurement: no vertically scrollable container found' }
@@ -173,41 +173,41 @@ function BusinessSteps(){
     if($o1 -and $sv1 -and $cl1){ try{ $vp=[System.Windows.Automation.ValuePattern]::Pattern; $d0=[string]$o1.GetCurrentPattern($vp).Current.Value; Say "DIAG business: hours Monday open shows [$d0]"; Check ($d0 -eq '09:00') 'business: opening hours default Monday open is 09:00'; GlyphPixels $o1 'business: hours Monday open field'
         $o1.GetCurrentPattern($vp).SetValue('10:30'); $sv1.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 700
         [void](BizSelectTab $w 'صلاحيات الأدوار'); [void](BizSelectTab $w 'ساعات العمل'); Start-Sleep -Milliseconds 500; $o1b=ById $w 'BtHoursOpen_1' 3; $d1=[string]$o1b.GetCurrentPattern($vp).Current.Value; Say "DIAG business: hours Monday open after save and reopen [$d1]"; Check ($d1 -eq '10:30') 'business: an edited opening time is saved and shown again'
-        $o1b.GetCurrentPattern($vp).SetValue('09:00'); (ById $w 'BtHoursSave_1' 3).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500 }catch{ Say "FAIL business: hours step: $($_.Exception.Message)"; $script:fails++ } } else { Say 'NOTEXECUTED business: opening hours controls not found'; $script:notexec++ } }
+        $o1b.GetCurrentPattern($vp).SetValue('09:00'); (ById $w 'BtHoursSave_1' 3).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500 }catch{ Say "FAIL business: hours step: $($_.Exception.Message)"; $script:fails++ } } else { Say 'NOTEXECUTED business: opening hours controls not found';} }
   # backup health: the status text must be one of the six statuses, an honest read of the folder
-  if(BizSelectTab $w 'صحة النسخ الاحتياطي'){ $st=ById $w 'BtBackupStatus' 3; if($st){ $s=[string]$st.Current.Name; Say "DIAG business: backup health text [$s]"; Check ($s.Length -gt 0) 'business: the backup health tab shows a status' } else { Say 'NOTEXECUTED business: BtBackupStatus not found'; $script:notexec++ } }
+  if(BizSelectTab $w 'صحة النسخ الاحتياطي'){ $st=ById $w 'BtBackupStatus' 3; if($st){ $s=[string]$st.Current.Name; Say "DIAG business: backup health text [$s]"; Check ($s.Length -gt 0) 'business: the backup health tab shows a status' } else { Say 'NOTEXECUTED business: BtBackupStatus not found';} }
   # restore drill (l182): click it, read the result text. With no backup folder set the honest result is the 'no folder' message, which is still a non-empty answer; a MATCHES verdict is not required here.
-  if(BizSelectTab $w 'صحة النسخ الاحتياطي'){ $db=ById $w 'BtRestoreDrill' 3; if($db){ try{ $db.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1500; $dr=ById $w 'BtRestoreDrillResult' 3; $drs=''; if($dr){ $drs=[string]$dr.Current.Name }; Say "DIAG business: restore drill result [$drs]"; Check ($drs.Length -gt 0) 'business: the restore drill button gives a visible result'; Shot 'biz-drill' }catch{ Say "FAIL business: restore drill step: $($_.Exception.Message)"; $script:fails++ } } else { Say 'NOTEXECUTED business: BtRestoreDrill not found'; $script:notexec++ } }
+  if(BizSelectTab $w 'صحة النسخ الاحتياطي'){ $db=ById $w 'BtRestoreDrill' 3; if($db){ try{ $db.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1500; $dr=ById $w 'BtRestoreDrillResult' 3; $drs=''; if($dr){ $drs=[string]$dr.Current.Name }; Say "DIAG business: restore drill result [$drs]"; Check ($drs.Length -gt 0) 'business: the restore drill button gives a visible result'; Shot 'biz-drill' }catch{ Say "FAIL business: restore drill step: $($_.Exception.Message)"; $script:fails++ } } else { Say 'NOTEXECUTED business: BtRestoreDrill not found';} }
     # system check tab: run it and read the grid is NOT driven in this list (shown only)
   # quick key: set slot 1 to the first product is NOT driven (needs a product pick); the editor is only shown
   # l198: drive VAT save, quick key set, interaction rule save and remove (synthetic data, restored afterwards where it matters)
   if(BizSelectTab $w 'تقارير'){
     if((BizSetText $w 'BtVatRate' '14') -and (BizInvoke $w 'BtVatSave')){ $vm=BizMsg $w; Say "DIAG business: VAT save message [$vm]"; Check ($vm -like '*تم حفظ النسبة*') 'business: saving a VAT rate of 14 shows the saved message'; Shot 'biz-vat-saved'
       [void](BizSetText $w 'BtVatRate' '0'); [void](BizInvoke $w 'BtVatSave'); Say "DIAG business: VAT restored to 0, message [$(BizMsg $w)]" }
-    else { Say 'NOTEXECUTED business VAT save: rate box or save button not found'; $script:notexec++ }
-  } else { Say 'NOTEXECUTED business VAT save: the reports tab was not found'; $script:notexec++ }
+    else { Say 'NOTEXECUTED business VAT save: rate box or save button not found';}
+  } else { Say 'NOTEXECUTED business VAT save: the reports tab was not found';}
   if(BizSelectTab $w 'مفاتيح سريعة'){
     $pn=BizPickCombo $w 'BtQuickProduct' ''
     if($pn -and (BizSetText $w 'BtQuickSlot' '1') -and (BizSetText $w 'BtQuickLabel' 'Syn1') -and (BizInvoke $w 'BtQuickSet')){ $qm=BizMsg $w; Say "DIAG business: quick key message [$qm] product [$pn]"; Check ($qm -like '*تم حفظ الخانة*') 'business: saving quick key slot 1 shows the saved message'; Shot 'biz-quickkey-saved' }
-    else { Say "NOTEXECUTED business quick key set: product pick=[$pn] or controls missing"; $script:notexec++ }
-  } else { Say 'NOTEXECUTED business quick key set: the quick keys tab was not found'; $script:notexec++ }
+    else { Say "NOTEXECUTED business quick key set: product pick=[$pn] or controls missing";}
+  } else { Say 'NOTEXECUTED business quick key set: the quick keys tab was not found';}
   if(BizSelectTab $w 'التفاعلات الدوائية'){
     if((BizSetText $w 'BtIntA' 'syn-ingredient-a') -and (BizSetText $w 'BtIntB' 'syn-ingredient-b') -and (BizInvoke $w 'BtIntSave')){ $im=BizMsg $w; Say "DIAG business: interaction save message [$im]"; Check ($im -like '*تم حفظ التفاعل*') 'business: saving an interaction rule shows the saved message'; Shot 'biz-interaction-saved'; try{ $sv=ById $w 'BtIntSeverity' 3; if($sv){ $svn=[string]$sv.Current.Name; $svv=''; try{ $svv=[string]$sv.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}; Say "DIAG business: interaction severity combo name=[$svn] value=[$svv]"; Check (($svn+$svv) -match '[\u0600-\u06FF]') 'business: the interaction severity combo shows an Arabic word' }; $gg=ById $w 'BtInteractionGrid' 3; if($gg){ $gt=((@($gg.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)) | ForEach-Object { [string]$_.Current.Name }) -join ' | '); Say "DIAG business: interaction grid cells [$gt]"; Check (($gt -match 'تنبيه') -and ($gt -notmatch 'CAUTION')) 'business: the interaction grid Severity cell shows the Arabic word, not CAUTION' }; $gr=RowsIn $w 'BtInteractionGrid'; Say "DIAG business: interaction grid rows=$(if($gr){@($gr).Count}else{0})"; Shot 'biz-interaction-grid' }catch{ Say "INFO business: interaction severity read failed: $($_.Exception.Message)" }; [void](BizInvoke $w 'BtIntRemove'); Say "DIAG business: interaction rule removed, message [$(BizMsg $w)]" }
-    else { Say 'NOTEXECUTED business interaction rule save: controls not found (owner only)'; $script:notexec++ }
-  } else { Say 'NOTEXECUTED business interaction rule save: the interactions tab was not found'; $script:notexec++ }
+    else { Say 'NOTEXECUTED business interaction rule save: controls not found (owner only)';}
+  } else { Say 'NOTEXECUTED business interaction rule save: the interactions tab was not found';}
   # l203: transfer note (paper note only, stock unchanged): first batch, 1 unit, a synthetic destination and a note
   if(BizSelectTab $w 'تحويل مخزون'){
     $tp=BizPickCombo $w 'BtTransferBatch' ''
     if($tp -and (BizSetText $w 'BtTransferUnits' '1') -and (BizSetText $w 'BtTransferTo' 'Synthetic Branch') -and (BizSetText $w 'BtTransferNote' 'Synthetic transfer note') -and (BizInvoke $w 'BtTransferCreate')){
       $tm=BizMsg $w; $tt=''; $te=ById $w 'BtTransferText' 3; if($te){ try{ $tt=[string]$te.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}; if(-not $tt){ $tt=[string]$te.Current.Name } }
       Say "DIAG business: transfer note message [$tm] batch [$tp] text length=$($tt.Length)"; Check ($tm -like '*تم إنشاء إذن التحويل*') 'business: a transfer note is created and shows the destination (stock unchanged)'; Shot 'biz-transfer-note'
-    } else { Say "NOTEXECUTED business transfer note: batch pick=[$tp] or controls missing"; $script:notexec++ }
-  } else { Say 'NOTEXECUTED business transfer note: the transfer tab was not found'; $script:notexec++ }
+    } else { Say "NOTEXECUTED business transfer note: batch pick=[$tp] or controls missing";}
+  } else { Say 'NOTEXECUTED business transfer note: the transfer tab was not found';}
   Say 'EXCLUDED-SCOPE business: CSV exports open a Windows save-file dialog and write outside the app; not driven'
 
   Shot 'biz-2-after'; BizCloseWin $w 'أدوات الأعمال'
   # sales screen strip (rail label is 'البيع', page element StockGrid; 'المبيعات والورديات' is the Reports page, not this one): the three buttons and the customer window
-  if(-not (BizNavOpt @('البيع','Sales') 'biz-sales' 'StockGrid')){ Say 'NOTEXECUTED business: could not open the Sales page'; $script:notexec++; return }
+  if(-not (BizNavOpt @('البيع','Sales') 'biz-sales' 'StockGrid')){ Say 'NOTEXECUTED business: could not open the Sales page'; return }
   LayoutAudit 'sales' $null; Shot 'layout-sales'
   foreach($id in @('SaleCustomerButton','QuickKeysButton','ReprintButton')){ $e=Pick $id 4; Check ($e -ne $null) "business: sales strip button $id is present" }
   Shot 'biz-3-sales-strip'

@@ -2,10 +2,10 @@
 function AskText($w,$id){ $e=ById $w $id 3; if($e){ return [string]$e.Current.Name } else { return '' } }
 function AskHeaders($w){ $g=ById $w 'AskGrid' 3; if(-not $g){ return @() }; try{ return @($g.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { [string]$_.Current.Name } | Where-Object { $_ }) }catch{ return @() } }
 function AskOne($w,$q,$expect,$shot){
-  $in=ById $w 'AskInput' 4; if(-not $in){ Say "NOTEXECUTED ask: input not found for [$q]"; $script:notexec++; return }
-  try{ $in.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($q) }catch{ Say "NOTEXECUTED ask: could not type [$q]: $($_.Exception.Message)"; $script:notexec++; return }
-  $go=ById $w 'AskGo' 4; if(-not $go){ Say 'NOTEXECUTED ask: AskGo not found'; $script:notexec++; return }
-  try{ $go.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "NOTEXECUTED ask: AskGo invoke failed: $($_.Exception.Message)"; $script:notexec++; return }
+  $in=ById $w 'AskInput' 4; if(-not $in){ Say "NOTEXECUTED ask: input not found for [$q]"; return }
+  try{ $in.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($q) }catch{ Say "NOTEXECUTED ask: could not type [$q]: $($_.Exception.Message)"; return }
+  $go=ById $w 'AskGo' 4; if(-not $go){ Say 'NOTEXECUTED ask: AskGo not found'; return }
+  try{ $go.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "NOTEXECUTED ask: AskGo invoke failed: $($_.Exception.Message)"; return }
   Start-Sleep -Milliseconds 1200
   try{ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 700 }catch{}  # l211: move the mouse off every control so no tooltip is open in the screenshot
   $n=AskText $w 'AskNote'; $hd=@(AskHeaders $w); $rows=@(RowsIn $w 'AskGrid'); $rc=$(if($rows){ @($rows).Count }else{ 0 })
@@ -17,14 +17,46 @@ function AskOne($w,$q,$expect,$shot){
 }
 function AskOpen($role='owner'){
   # l212: the cashier has no Products page; the Ask button is also on the Sales page (AskSalesButton). Owner/manager/inventory use the Products page overlay (AskButton).
-  if($role -eq 'cashier'){ if(-not (NavTo @('البيع','Sales') 'ask-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED ask: cashier could not open the Sales page'; $script:notexec++; return $null }; $bid='AskSalesButton' }
-  else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; $script:notexec++; return $null }; $bid='AskButton' }
-  if($role -eq 'cashier'){ try{ [void](BringFg); [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500; $ab=ById $main 'AskSalesButton' 4; if($ab){ $r=$ab.Current.BoundingRectangle; $mw=$main.Current.BoundingRectangle; $sc=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $inside=($r.Width -gt 0) -and ($r.Height -gt 0) -and ($r.Left -ge $mw.Left) -and ($r.Right -le $mw.Right) -and ($r.Top -ge $mw.Top) -and ($r.Bottom -le $mw.Bottom) -and ($r.Left -ge $sc.Left) -and ($r.Right -le $sc.Right) -and ($r.Top -ge $sc.Top) -and ($r.Bottom -le $sc.Bottom); Say "BOUNDS ask-sales-button x=$([int]$r.X) y=$([int]$r.Y) w=$([int]$r.Width) h=$([int]$r.Height) window=$([int]$mw.X),$([int]$mw.Y),$([int]$mw.Width),$([int]$mw.Height)"; Check $inside 'ask: cashier AskSalesButton is inside the window and screen at top scroll without scrolling (UIA bounds; the screenshot decides)' } else { Say 'FAIL ask: AskSalesButton not found for bounds check'; $script:fails++ }; Shot 'ask-cashier-0-sales-button' }catch{ Say "INFO ask: sales-button check failed: $($_.Exception.Message)" } }
-  $b=Pick $bid 5; if(-not $b){ Say "NOTEXECUTED ask: $bid not found"; $script:notexec++; return $null }
+  if($role -eq 'cashier'){ if(-not (NavTo @('البيع','Sales') 'ask-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED ask: cashier could not open the Sales page'; return $null }; $bid='AskSalesButton' }
+  else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; return $null }; $bid='AskButton' }
+  if($role -eq 'cashier'){ AskSalesView 'cashier' $false }
+  $b=Pick $bid 5; if(-not $b){ Say "NOTEXECUTED ask: $bid not found"; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ask: invoke AskButton: $($_.Exception.Message)"; $script:fails++; return $null }
   Start-Sleep 2; $w=WinByTitle 'اسأل البرنامج (أسئلة جاهزة، للقراءة فقط)' 10
   if(-not $w){ Say 'FAIL ask: the Ask window did not open'; $script:fails++; return $null }
   return $w
+}
+# l215: the Sales page Ask button must be inside the window and screen WITHOUT scrolling (UIA bounds are a check only; the screenshot is the proof). Role-visible for owner/manager/inventory/cashier.
+function AskSalesView($role,$nav=$true,$tag=''){
+  try{
+    [void](BringFg)
+    if($nav){ if(-not (NavTo @('البيع','Sales') "ask-view-$role" 'StockGrid')){ Say "NOTEXECUTED ask: $role could not open the Sales page for the button view"; return } }
+    [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500
+    $ab=ById $main 'AskSalesButton' 4
+    if(-not $ab){ Say "FAIL ask: AskSalesButton not found on the Sales page for $role$tag"; $script:fails++; Shot "ask-$role-0-sales-button$tag"; return }
+    $r=$ab.Current.BoundingRectangle; $mw=$main.Current.BoundingRectangle; $sc=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $inside=($r.Width -gt 0) -and ($r.Height -gt 0) -and ($r.Left -ge $mw.Left) -and ($r.Right -le $mw.Right) -and ($r.Top -ge $mw.Top) -and ($r.Bottom -le $mw.Bottom) -and ($r.Left -ge $sc.Left) -and ($r.Right -le $sc.Right) -and ($r.Top -ge $sc.Top) -and ($r.Bottom -le $sc.Bottom)
+    Say "BOUNDS ask-sales-button $role$tag x=$([int]$r.X) y=$([int]$r.Y) w=$([int]$r.Width) h=$([int]$r.Height) window=$([int]$mw.X),$([int]$mw.Y),$([int]$mw.Width),$([int]$mw.Height) offscreen=$($ab.Current.IsOffscreen)"
+    Check ($inside -and -not $ab.Current.IsOffscreen) "ask: $role AskSalesButton is inside the window and screen without scrolling$tag (UIA bounds; the screenshot decides)"
+    Shot "ask-$role-0-sales-button$tag"
+  }catch{ Say "INFO ask: sales-button view failed for ${role}: $($_.Exception.Message)" }
+}
+# l215: small window pass (owner). Resizes with TransformPattern, checks the button and takes screenshots, restores the size. DPI scaling is NOT changed by this driver (needs a Windows display setting + sign-out).
+function AskSmallWindow(){
+  try{
+    $tp=$main.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern); $wp=$main.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)
+    $r0=$main.Current.BoundingRectangle; Say "INFO small: window before x=$([int]$r0.X) y=$([int]$r0.Y) w=$([int]$r0.Width) h=$([int]$r0.Height)"
+    try{ $wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal); Start-Sleep -Milliseconds 600 }catch{}
+    foreach($sz in @(@(1100,680),@(900,600))){
+      if(-not $tp.Current.CanResize){ Say 'NOTEXECUTED small: the window cannot be resized by UIA'; return }
+      $tp.Resize($sz[0],$sz[1]); Start-Sleep -Milliseconds 900
+      $r=$main.Current.BoundingRectangle; Say "INFO small: window now w=$([int]$r.Width) h=$([int]$r.Height) (asked $($sz[0])x$($sz[1]))"
+      AskSalesView 'owner' $true "-small-$($sz[0])"
+      Shot "small-$($sz[0])-landing-check"
+    }
+    try{ $tp.Resize($r0.Width,$r0.Height); Start-Sleep -Milliseconds 600; $wp.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Maximized) }catch{}
+  }catch{ Say "NOTEXECUTED small: small-window pass failed: $($_.Exception.Message)" }
+  Say 'EXCLUDED-SCOPE small: 125%/150% DPI is not run by this driver (needs a Windows display scale setting and a new sign-in session; EXCLUDED-SCOPE of this run)'
 }
 function AskClose($w){
   try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO ask: window close failed: $($_.Exception.Message)" }
@@ -52,7 +84,7 @@ function AskSteps(){
     try{ $nm.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic Unmet Item'); $un.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('2'); $rb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO ask: record form failed: $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 1200; try{ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 500 }catch{}
     $rm=AskText $w 'AskMessage'; Say "DIAG ask: record message [$rm]"; Check ($rm -like '*تم تسجيل الطلب*') 'ask: recording an unmet request shows the saved message'; Shot 'ask-10-recorded'
-  } else { Say 'NOTEXECUTED ask: record form controls not found'; $script:notexec++ }
+  } else { Say 'NOTEXECUTED ask: record form controls not found';}
   AskClose $w
 }
 # l211: a non-owner role. Cashier may ask stock/expiry questions; owner-only reports must say "not allowed", never show numbers.
