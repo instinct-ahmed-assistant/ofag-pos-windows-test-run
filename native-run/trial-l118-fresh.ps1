@@ -108,15 +108,17 @@ function StateFind($id){ for($i=0;$i -lt 14;$i++){ $s=StateCtl $id; if(-not $s -
   return $null }
 function StateClick($id){ $f=StateFind $id; if(-not $f){ Say "INFO state-click ${id}: not visible in the in-app state"; return $false }
   try{ [void][M.U]::SetCursorPos($f.X,$f.Y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1500; Say "INFO state-click ${id}: one real mouse click at ($($f.X),$($f.Y)) via in-app state (not UI Automation)"; try{ Neutral }catch{}; return $true }catch{ Say "INFO state-click ${id} failed: $($_.Exception.Message)"; return $false } }
+function StateCmd($verb,$id){ try{ $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }; $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue; Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding ASCII; for($i=0;$i -lt 20;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r] (the app ran the automation pattern in-process; not out-of-process UI Automation)"; Start-Sleep -Milliseconds 1200; return $r } }; Say "INFO state-cmd ${verb} ${id}: no answer from the app in 6 s"; return '' }catch{ return '' } }
+function StateInvoke($id){ $r=StateCmd 'invoke' $id; if($r -like '*=invoked' -or $r -like '*=toggled'){ return $true }; return (StateClick $id) }
 function StateShim($id){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible){ return $null }
   $o=New-Object PSObject; $o | Add-Member NoteProperty Id $id; $o | Add-Member NoteProperty IsShim $true
   $o | Add-Member NoteProperty Current ([pscustomobject]@{ IsOffscreen=$false; IsEnabled=$true; Name=''; AutomationId=$id; BoundingRectangle=(New-Object System.Windows.Rect($s.C.screen[0],$s.C.screen[1],$s.C.screen[2],$s.C.screen[3])) })
   $o | Add-Member ScriptMethod SetFocus { }
   $o | Add-Member ScriptMethod GetCurrentPattern { param($pt) $sid=$this.Id; $pp=New-Object PSObject; $pp | Add-Member NoteProperty Sid $sid
-    $pp | Add-Member ScriptMethod Invoke { [void](StateClick $this.Sid) }
-    $pp | Add-Member ScriptMethod Toggle { [void](StateClick $this.Sid) }
-    $pp | Add-Member ScriptMethod Select { [void](StateClick $this.Sid) }
-    $pp | Add-Member ScriptMethod Expand { $c=StateCtl $this.Sid; if($c -and $c.C.PSObject.Properties['expanded'] -and -not $c.C.expanded){ [void](StateClick $this.Sid) } }
+    $pp | Add-Member ScriptMethod Invoke { [void](StateInvoke $this.Sid) }
+    $pp | Add-Member ScriptMethod Toggle { [void](StateInvoke $this.Sid) }
+    $pp | Add-Member ScriptMethod Select { [void](StateInvoke $this.Sid) }
+    $pp | Add-Member ScriptMethod Expand { $c=StateCtl $this.Sid; if($c -and $c.C.PSObject.Properties['expanded'] -and -not $c.C.expanded){ $r=StateCmd 'expand' $this.Sid; if($r -notlike '*=expanded'){ [void](StateClick $this.Sid) } } }
     $pp | Add-Member ScriptProperty Current { $c=StateCtl $this.Sid; $ex=$false; if($c -and $c.C.PSObject.Properties['expanded']){ $ex=[bool]$c.C.expanded }; [pscustomobject]@{ ExpandCollapseState=$(if($ex){'Expanded'}else{'Collapsed'}); ToggleState='Off' } }
     return $pp }
   Say "INFO shim for ${id}: UI Automation did not find it; the in-app state lists it at [$($s.C.screen -join ',')]"; return $o }
