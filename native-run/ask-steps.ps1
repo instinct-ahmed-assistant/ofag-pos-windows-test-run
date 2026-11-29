@@ -107,3 +107,53 @@ function AskRoleInner($role){
   }
   AskClose $w
 }
+# l217: product picture. Picks a synthetic PNG for the first stock item through the item card (real file dialog), saves, then screenshots the Sales stock grid (thumbnail column), the card's first tab (picture) and the inventory grid.
+function ImageSteps(){
+  Say 'INFO image: optional picture steps start (l217)'
+  try{
+    Add-Type -AssemblyName System.Drawing
+    $png=Join-Path $OutDir 'synthetic-item.png'
+    $bmp=New-Object System.Drawing.Bitmap 240,240; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::FromArgb(255,34,139,94)); $br=New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White); $g.FillEllipse($br,50,50,140,140); $br2=New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255,200,40,40)); $g.FillRectangle($br2,100,80,40,80); $g.FillRectangle($br2,80,100,80,40); $g.Dispose(); $bmp.Save($png,[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    Say "INFO image: synthetic picture written ($((Get-Item $png).Length) bytes)"
+    if(-not (NavTo @('البيع','Sales') 'img-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED image: could not open the Sales page'; return }
+    [void](BringFg); $rows=@(Rows 'StockGrid'); Say "DIAG image: StockGrid rows=$($rows.Count)"
+    Shot 'img-0-sales-before'
+    if($rows.Count -eq 0){ Say 'NOTEXECUTED image: no stock row to select'; return }
+    try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "NOTEXECUTED image: could not select the first stock row: $($_.Exception.Message)"; return }
+    $cb=@(ByName 'بطاقة الصنف المحدد' ([System.Windows.Automation.ControlType]::Button)); if($cb.Count -lt 1){ Say 'NOTEXECUTED image: the selected-item card button was not found'; return }
+    try{ $cb[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: card button invoke: $($_.Exception.Message)"; $script:fails++; return }
+    $cw=$null; for($k=0;$k -lt 20 -and -not $cw;$k++){ Start-Sleep -Milliseconds 500; foreach($w in (TopWins $p.Id)){ if(([string]$w.Current.Name).StartsWith('بطاقة الصنف |')){ $cw=$w; break } } }
+    if(-not $cw){ Say 'NOTEXECUTED image: the product card window did not open'; return }
+    Shot 'img-1-card-before'
+    $tab=$null; foreach($t in @($cw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem))))){ if([string]$t.Current.Name -like '*تحرير*'){ $tab=$t } }
+    if(-not $tab){ Say 'NOTEXECUTED image: edit tab not found'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    try{ $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "INFO image: edit tab select: $($_.Exception.Message)" }
+    $pick=@(ByNameIn $cw 'اختيار صورة محلية PNG أو JPEG'); if($pick.Count -lt 1){ Say 'NOTEXECUTED image: the pick-picture button was not found'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    try{ $pick[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: pick button invoke: $($_.Exception.Message)"; $script:fails++; return }
+    $dlg=$null; for($k=0;$k -lt 20 -and -not $dlg;$k++){ Start-Sleep -Milliseconds 500; $dlg=FindModal }
+    if(-not $dlg){ Say 'NOTEXECUTED image: the file dialog did not open'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    $ed=$null; foreach($e in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ if(-not $e.Current.IsOffscreen -and $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)){ $ed=$e; break } }catch{} }
+    if(-not $ed){ Say 'NOTEXECUTED image: file-name box not found in the dialog'; Shot 'img-2-dialog'; return }
+    try{ $ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($png) }catch{ Say "NOTEXECUTED image: could not type the file name: $($_.Exception.Message)"; return }
+    Start-Sleep -Milliseconds 500; Shot 'img-2-dialog'
+    $open=$null; foreach($bt in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$bt.Current.AutomationId -eq '1'){ $open=$bt } }
+    if(-not $open){ Say 'NOTEXECUTED image: dialog Open button not found'; return }
+    try{ $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: dialog Open: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 2; $m=FindModal; if($m){ Say 'INFO image: a dialog is still open after Open (message or file dialog); leaving it to the modal handler' }
+    $sv=@(ByNameIn $cw 'حفظ البطاقة محليًا'); if($sv.Count -lt 1){ $sv=@(ByNameIn $cw 'حفظ البطاقة محلي') }
+    if($sv.Count -lt 1){ foreach($bt in @($cw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$bt.Current.Name -like 'حفظ البطاقة*'){ $sv=@($bt) } } }
+    if($sv.Count -lt 1){ Say 'NOTEXECUTED image: save-card button not found'; return }
+    try{ $sv[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: save invoke: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 2
+    $mm=FindModal; if($mm){ Shot 'img-3-saved-message'; $ok=$null; foreach($bt in @($mm.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if(-not $ok){ $ok=$bt } }; if($ok){ try{ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }; Start-Sleep 2 }
+    $still=$null; foreach($w in (TopWins $p.Id)){ if(([string]$w.Current.Name).StartsWith('بطاقة الصنف |')){ $still=$w } }
+    Check (-not $still) 'image: the product card closed after saving the picture'
+    if($still){ try{ $still.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1 }
+    [void](BringFg); [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 800
+    $hdr=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'صورة')))).Count
+    Say "DIAG image: elements named 'صورة' in the main window=$hdr"
+    Shot 'img-4-sales-after'
+    if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'img-nav-inv' 'InvSearchBox'){ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 600; Shot 'img-5-inventory-after' } else { Say 'NOTEXECUTED image: could not open the Products page for the inventory screenshot' }
+    Say 'INFO image: screenshots img-1 (card before), img-2 (file dialog), img-4 (Sales grid with thumbnail column), img-5 (inventory grid) must be read by a person; nothing here proves the picture is drawn'
+  }catch{ Say "FAIL image: pass threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
