@@ -35,6 +35,9 @@ function BizSeedCustomer(){
   }catch{ Say "INFO business customer seed skipped: $($_.Exception.Message)" } }
 function BizSelectRowByText($gridId,$text){
   $rows=@(RowsIn $main $gridId); foreach($r in $rows){ $c=(RowCells $r) -join ' | '; if($c -like "*$text*"){ $ok=$false; try{ $r.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $ok=$true }catch{}; if(-not $ok){ [void](ClickRow $r $false) }; Start-Sleep -Milliseconds 700; return $true } }
+  if($gridId -eq 'ProductGrid'){ # l246: not in the (virtualized) rows: narrow the table with the search box and look again; log what was seen
+    $seen=@(@(RowsIn $main $gridId) | Select-Object -First 6 | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG row lookup [$text] in ${gridId}: not found among $(@(RowsIn $main $gridId).Count) rows; first rows: [$($seen -join ' ;; ')]; retrying through the search box"
+    if(BizSetText $main 'InvSearchBox' $text){ Start-Sleep -Milliseconds 1800; foreach($r in @(RowsIn $main $gridId)){ $c=(RowCells $r) -join ' | '; if($c -like "*$text*"){ $ok=$false; try{ $r.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $ok=$true }catch{}; if(-not $ok){ [void](ClickRow $r $false) }; Start-Sleep -Milliseconds 700; return $true } }; Say "DIAG row lookup [$text]: still not found after the search box" } }
   return $false }
 function BizInteractionPrompt(){
   # l198/l199: interaction prompt at sale. Two stock lines get the same synthetic active ingredient in their item cards (owner), both go in the cart, Pay shows the warning (DUPLICATE active ingredient), the driver answers No so no sale is made.
