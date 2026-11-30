@@ -165,8 +165,10 @@ function ImageSteps(){
     [void](BringFg); [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 800
     $hdr=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'صورة')))).Count
     Say "DIAG image: elements named 'صورة' in the main window=$hdr"
+    try{ $sg=Pick 'StockGrid' 4; if($sg){ [void](EnsureGridVisible $sg 'img-sales-stock') } }catch{}
+    Start-Sleep -Milliseconds 1500; $ts=StateRead; if($ts -and $ts.PSObject.Properties['thumbs']){ Say "DIAG image: in-app picture state after saving: $($ts.thumbs | ConvertTo-Json -Compress)"; Check ([int]$ts.thumbs.mapped -ge 1) 'image: the app has at least one saved product picture mapped (in-app state, not pixels)'; if($ts.thumbs.PSObject.Properties['StockGrid_drawn']){ Check ([int]$ts.thumbs.StockGrid_drawn -ge 1) 'image: the sale-page stock table draws a picture (in-app count of drawn Image elements; the screenshot img-4 decides)' } }
     Shot 'img-4-sales-after'
-    if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'img-nav-inv' 'InvSearchBox'){ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 600; Shot 'img-5-inventory-after' } else { Say 'NOTEXECUTED image: could not open the Products page for the inventory screenshot' }
+    if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'img-nav-inv' 'InvSearchBox'){ [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 600; try{ $pg=Pick 'ProductGrid' 4; if($pg){ [void](EnsureGridVisible $pg 'img-products') } }catch{}; Start-Sleep -Milliseconds 1500; $ts2=StateRead; if($ts2 -and $ts2.PSObject.Properties['thumbs'] -and $ts2.thumbs.PSObject.Properties['ProductGrid_drawn']){ Say "DIAG image: product table pictures drawn=$($ts2.thumbs.ProductGrid_drawn)"; Check ([int]$ts2.thumbs.ProductGrid_drawn -ge 1) 'image: the products table draws a picture (in-app count; the screenshot img-5 decides)' }; Shot 'img-5-inventory-after' } else { Say 'NOTEXECUTED image: could not open the Products page for the inventory screenshot' }
     Say 'INFO image: screenshots img-1 (card before), img-2 (file dialog), img-4 (Sales grid with thumbnail column), img-5 (inventory grid) must be read by a person; nothing here proves the picture is drawn'
   }catch{ Say "FAIL image: pass threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
