@@ -18,7 +18,7 @@ function AskOne($w,$q,$expect,$shot){
 function AskOpen($role='owner'){
   # l212: the cashier has no Products page; the Ask button is also on the Sales page (AskSalesButton). Owner/manager/inventory use the Products page overlay (AskButton).
   if($role -eq 'cashier'){ if(-not (NavTo @('البيع','Sales') 'ask-nav-sales' 'StockGrid')){ Say 'NOTEXECUTED ask: cashier could not open the Sales page'; return $null }; $bid='AskSalesButton' }
-  else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page (the Ask button is in its more-actions overlay; Pick expands it)'; return $null }; $bid='AskButton' }
+  else { if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'ask-nav' 'InvSearchBox')){ Say 'NOTEXECUTED ask: could not open the Products page'; return $null }; $bid='AskSalesButton'; Say 'INFO ask: l239+ the Ask button AskSalesButton sits in the always-visible top strip; it is used for every role. The in-page AskButton inside the More expander is NOT exercised here.' }
   if($role -eq 'cashier'){ AskSalesView 'cashier' $false }
   $b=Pick $bid 5; if(-not $b){ Say "NOTEXECUTED ask: $bid not found"; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ask: invoke AskButton: $($_.Exception.Message)"; $script:fails++; return $null }
@@ -140,7 +140,7 @@ function ImageSteps(){
     $cb=@(ByName 'بطاقة الصنف المحدد' ([System.Windows.Automation.ControlType]::Button)); if($cb.Count -lt 1){ Say 'NOTEXECUTED image: the selected-item card button was not found'; return }
     try{ $cb[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: card button invoke: $($_.Exception.Message)"; $script:fails++; return }
     $cw=$null; for($k=0;$k -lt 20 -and -not $cw;$k++){ Start-Sleep -Milliseconds 500; foreach($w in (TopWins $p.Id)){ if(([string]$w.Current.Name).StartsWith('بطاقة الصنف |')){ $cw=$w; break } } }
-    if(-not $cw){ Say 'NOTEXECUTED image: the product card window did not open'; return }
+    if(-not $cw){ $wn=@(TopWins $p.Id | ForEach-Object { [string]$_.Current.Name }); Say "DIAG image: top-level window names after the card button was invoked: [$($wn -join ' | ')]"; Shot 'img-0-card-not-open'; Say 'NOTEXECUTED image: the product card window did not open'; return }
     Shot 'img-1-card-before'
     $tab=$null; foreach($t in @($cw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem))))){ if([string]$t.Current.Name -like '*تحرير*'){ $tab=$t } }
     if(-not $tab){ Say 'NOTEXECUTED image: edit tab not found'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
