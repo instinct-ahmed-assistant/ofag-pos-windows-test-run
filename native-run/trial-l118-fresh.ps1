@@ -734,6 +734,7 @@ function StkGone($sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (FindStkWi
 # l242: cell text clipping check from the app's own measurement (in-app state "clipped": cell text wider than its cell, inside the visible part of a table). It is app-reported evidence, not UI Automation and not pixels; the screenshot decides. Needs the state file (the app rewrites it every 0.7 s).
 function ClipCheck($gridId,$tag){ try{ Start-Sleep -Milliseconds 1300; $js=StateRead; if(-not $js -or -not $js.PSObject.Properties['clipped']){ Say "INFO clip ${tag}: no in-app clipped-cell data"; return }
     $mine=@(@($js.clipped) | Where-Object { $_ -like "$gridId|*" })
+    if($mine.Count -gt 0 -and $js.PSObject.Properties['settle']){ foreach($sl in @($js.settle | Where-Object { $_ -like "$gridId *" } | Select-Object -Last 4)){ Say "DIAG settle: $sl" }; if(-not @($js.settle | Where-Object { $_ -like "$gridId *" })){ Say "DIAG settle: no Settle round logged for $gridId (the feedback pass did not run or the log is empty)" } }
     Check ($mine.Count -eq 0) "clip: no cell text is cut inside table $gridId ($tag; in-app measurement, not pixels)$(if($mine.Count){': ' + (($mine | Select-Object -First 6) -join ' ;; ')})" }catch{ Say "INFO clip ${tag} failed: $($_.Exception.Message)" } }
 function HdrCheck($gridId,$tag){
   $g=Pick $gridId 4; if(-not $g){ Say "INFO $tag grid $gridId not present on this page"; return }
