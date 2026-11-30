@@ -521,6 +521,13 @@ function RowCells($row){ return @(CellNames $row | ForEach-Object { NormTxt $_ }
 function RowIs($cells,$bc,$lot){ return (@($cells) -ccontains $bc -and @($cells) -ccontains $lot) }
 function FindRow($root,$gridId,$lot,$bc){ $m=@(); foreach($r in @(RowsIn $root $gridId)){ $c=@(RowCells $r); if(@($c) -ccontains $lot -and ($bc -eq '' -or @($c) -ccontains $bc)){ $m+=$r } }; if($m.Count -eq 1){ return $m[0] }; return $null }
 function IsSel($row){ try{ return [bool]$row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{ return $null } }
+function StockRowByCode($code){
+  # l259: the sale-page stock list at 125% hides the barcode column (it moves to the details line), and the table can sit below the fold. Scroll it to the top of the view, wait up to 8 s for rows, look for the code in the visible cells; if absent, select the row in the app by its full values (hidden columns included) and return a stand-in row whose Select does nothing because the row is already selected. Logged.
+  [void](StateCmd 'gridtop' 'StockGrid'); Start-Sleep -Milliseconds 700
+  for($t=0;$t -lt 8;$t++){ $sr=@(RowsIn $main 'StockGrid'); if($sr.Count -gt 0){ foreach($r in $sr){ if(@(RowCells $r) -ccontains $code){ return $r } }; break }; Start-Sleep 1 }
+  $res=StateCmd 'selectrow' ("StockGrid={0}" -f $code); Say "DIAG stock lookup [$code]: not among the visible cells ($(@(RowsIn $main 'StockGrid').Count) rows read); in-app select result [$res]"
+  if($res -like '*=selected'){ $o=New-Object PSObject; $o | Add-Member NoteProperty InApp $true; $o | Add-Member ScriptMethod GetCurrentPattern { param($pt) $p=New-Object PSObject; $p | Add-Member ScriptMethod Select { }; return $p }; return $o }
+  return $null }
 function GridDump($root,$gridId,$tag){ $o=@(); foreach($r in @(RowsIn $root $gridId)){ $o+=('['+((RowCells $r) -join ' | ')+'] sel='+(IsSel $r)) }; Say "GRID $tag $gridId rows=$($o.Count): $($o -join ' ;; ')" }
 function Sanitize($tag){ # stray runner dialogs and Task View must not steal focus or keys (v15 evidence)
   try{ $c=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window); foreach($w in @($AE::RootElement.FindAll($TS::Children,$c))){ $n=[string]$w.Current.Name; if([int]$w.Current.ProcessId -ne [int]$p.Id -and ($n -eq 'System Properties' -or $n -eq 'Task View')){ Say "DIAG Sanitize $tag stray window [$n] class=[$($w.Current.ClassName)] pid=$($w.Current.ProcessId)"; if($n -eq 'System Properties'){ try{ $bc=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'OK'); $ok=$w.FindFirst($TS::Descendants,$bc); if($ok){ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "DIAG Sanitize $tag clicked OK" } }catch{ Say "DIAG Sanitize $tag OK failed: $($_.Exception.Message)" } } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Say "DIAG Sanitize $tag sent Escape for Task View" } } } }catch{ Say "DIAG Sanitize $tag error: $($_.Exception.Message)" }
@@ -757,6 +764,8 @@ function LayoutSweep($lt){
       Add-Type -AssemblyName System.Drawing
       $hd2=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'; New-Item -ItemType Directory -Force -Path $hd2 | Out-Null
       $pimg=Join-Path $OutDir 'sweep-photo-page2.png'
+      $fx=Join-Path $PSScriptRoot 'ocr-fixtures\photo-page2.png'
+      if(Test-Path $fx){ Copy-Item $fx $pimg -Force; Say "DIAG layout ${lt}: photo page is the fixed fixture file (same bytes at every scale), sha256 $((Get-FileHash $pimg -Algorithm SHA256).Hash.ToLower().Substring(0,12))" } else {
       $bm=New-Object System.Drawing.Bitmap 1500,620; $gg=[System.Drawing.Graphics]::FromImage($bm); $gg.Clear([System.Drawing.Color]::White); $gg.TextRenderingHint=[System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
       $ff=New-Object System.Drawing.Font('Arial',26); $bb=[System.Drawing.Brushes]::Black
       $hx=@(40,470,600,740,860,1010,1190); $hh=@('Item','Qty','Price','Disc','Net','Lot','Expiry'); for($i=0;$i -lt 7;$i++){ $gg.DrawString($hh[$i],$ff,$bb,$hx[$i],40) }
@@ -765,6 +774,7 @@ function LayoutSweep($lt){
       $sfm=New-Object System.Drawing.StringFormat; $sfm.FormatFlags=[System.Drawing.StringFormatFlags]::DirectionRightToLeft
       $gg.DrawString([string]::Join('',[char[]](0x0641,0x0627,0x062A,0x0648,0x0631,0x0629,0x20,0x0645,0x0634,0x062A,0x0631,0x064A,0x0627,0x062A,0x20,0x0635,0x064A,0x062F,0x0644,0x064A,0x0629)),$ff,$bb,(New-Object System.Drawing.RectangleF(40,400,1420,60)),$sfm)
       $gg.Dispose(); $bm.Save($pimg,[System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose()
+      }
       Set-Content -Path (Join-Path $hd2 'sweep-page2-source.txt') -Value $pimg -Encoding UTF8
       $langs=''; try{ [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]; $langs=(@([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }) -join ',') }catch{ $langs='query failed: '+$_.Exception.Message }
       Say "DIAG layout ${lt}: Windows OCR recognizer languages on this runner: [$langs]"
@@ -773,6 +783,7 @@ function LayoutSweep($lt){
     $end=(Get-Date).AddSeconds(150); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
     if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 150 s"; return }
     $js=Get-Content $lf -Raw | ConvertFrom-Json
+    if($js.PSObject.Properties['sales_stock'] -and $js.sales_stock){ $ss=$js.sales_stock; Say "DIAG layout ${lt}: sale page stock list: top $($ss.top) px, view height $($ss.viewport) px, visible $($ss.visible_px) px of $($ss.grid_height) without scrolling"; Check ([int]$ss.visible_px -ge 100) "layout ${lt}: the sale page shows at least 100 px of the stock list without scrolling (in-app measure; page-sales-stock-visible picture decides)" } else { Say "NOTEXECUTED layout ${lt}: sale page stock visibility not measured" }
     if($js.PSObject.Properties['payroll_seed']){ Say "DIAG layout ${lt}: synthetic payroll seed [$($js.payroll_seed)]" }
     $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
@@ -990,7 +1001,7 @@ if(Login 'owner' $pwOwner 'owner'){
             try{ $cw2.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 2
             if(NavTo @('البيع','Sales') 'packsale-sales' 'StockGrid'){
               $sr=@(RowsIn $main 'StockGrid'); Say "INFO strip sale: stock rows $($sr.Count)"
-              $slow=$null; foreach($r in $sr){ if(@(RowCells $r) -ccontains 'SR-NOSALE'){ $slow=$r; break } }
+              $slow=StockRowByCode 'SR-NOSALE'
               if(-not $slow){ Say 'NOTEXECUTED strip sale: no stock lot of SR-NOSALE on the sale page'; GridDump $main 'StockGrid' 'packsale-stock' } else {
                 $before=@(Rows 'CartGrid').Count
                 $sel=$false; try{ $slow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "DIAG strip sale: SelectionItem failed: $($_.Exception.Message)" }; if(-not $sel){ [void](ClickRow $slow $false) }; Start-Sleep 1; Say "INFO strip sale: stock row selected=$(IsSel $slow)"
@@ -1013,7 +1024,7 @@ if(Login 'owner' $pwOwner 'owner'){
   # ---- l122: per-line discount on the sale screen (10% on one SR-EDGE unit at 15.00 should show a line total of 13.50) ----
   try{
     if(NavTo @('البيع','Sales') 'linedisc-sales' 'StockGrid'){
-      $sr=@(RowsIn $main 'StockGrid'); $edge=$null; foreach($r in $sr){ if(@(RowCells $r) -ccontains 'SR-EDGE'){ $edge=$r; break } }
+      $sr=@(RowsIn $main 'StockGrid'); $edge=StockRowByCode 'SR-EDGE'
       if(-not $edge){ Say 'NOTEXECUTED line discount: no SR-EDGE lot on the sale page'; GridDump $main 'StockGrid' 'linedisc-stock' } else {
         $sel=$false; try{ $edge.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $edge $false) }; Start-Sleep 1
         $qe=Pick 'SaleQuantity' 4; if($qe){ try{ $qe.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('1') }catch{} }
@@ -1039,7 +1050,7 @@ if(Login 'owner' $pwOwner 'owner'){
     $closeW={ param($w) try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO controlled: close window: $($_.Exception.Message)" }; Start-Sleep 1 }
     # name of the SR-EDGE product, read from the sale page stock row
     $prodName=$null
-    if(NavTo @('البيع','Sales') 'ctrl-sales0' 'StockGrid'){ foreach($r in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $r); if($cc -ccontains 'SR-EDGE' -or @($cc | Where-Object { $_ -like '*SR-EDGE*' }).Count -gt 0){ $prodName=@($cc | Where-Object { $_ -like 'Synthetic*' } | Select-Object -First 1)[0]; break } } }
+    if(NavTo @('البيع','Sales') 'ctrl-sales0' 'StockGrid'){ [void](StateCmd 'gridtop' 'StockGrid'); Start-Sleep -Milliseconds 700; foreach($r in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $r); if($cc -ccontains 'SR-EDGE' -or @($cc | Where-Object { $_ -like '*SR-EDGE*' -or $_ -like 'Synthetic Edge*' }).Count -gt 0){ $prodName=@($cc | Where-Object { $_ -like 'Synthetic*' } | Select-Object -First 1)[0]; break } } }
     if(-not $prodName){ Say 'NOTEXECUTED controlled register: could not read the SR-EDGE product name from the stock grid' }
     else {
       Say "INFO controlled: product=[$prodName]"
@@ -1059,7 +1070,7 @@ if(Login 'owner' $pwOwner 'owner'){
         # 2. sale of that product must ask for the register entry
         if(NavTo @('البيع','Sales') 'ctrl-sales' 'StockGrid'){
           $cl=Pick 'ClearCart' 4; if($cl){ [void](& $invoke $cl 'clear cart'); Start-Sleep 1 }
-          $edge=$null; foreach($r in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $r); if($cc -ccontains 'SR-EDGE' -or @($cc | Where-Object { $_ -like '*SR-EDGE*' }).Count -gt 0){ $edge=$r; break } }
+          $edge=StockRowByCode 'SR-EDGE'
           if(-not $edge){ Say 'NOTEXECUTED controlled sale: SR-EDGE lot not on the sale page'; GridDump $main 'StockGrid' 'ctrl-stock' } else {
             $sel=$false; try{ $edge.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $edge $false) }; Start-Sleep 1
             $qe=Pick 'SaleQuantity' 4; if($qe){ [void](& $setv $qe '1' 'quantity') }
