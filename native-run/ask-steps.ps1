@@ -165,6 +165,7 @@ function ImageSteps(){
     [void](BringFg); [void][M.U]::SetCursorPos(5,5); Start-Sleep -Milliseconds 800
     $hdr=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'صورة')))).Count
     Say "DIAG image: elements named 'صورة' in the main window=$hdr"
+    $sp0=StateCmd 'seedpic' 'x'; Say "DIAG image: in-app synthetic picture seed result [$sp0] (normal profile save; the screenshots decide)"
     try{ $sg=Pick 'StockGrid' 4; if($sg){ [void](EnsureGridVisible $sg 'img-sales-stock') } }catch{}
     Start-Sleep -Milliseconds 1500; $thm=StateRead; if($thm -and $thm.PSObject.Properties['thumbs']){ Say "DIAG image: in-app picture state after saving: $($thm.thumbs | ConvertTo-Json -Compress)"; Check ([int]$thm.thumbs.mapped -ge 1) 'image: the app has at least one saved product picture mapped (in-app state, not pixels)'; if($thm.thumbs.PSObject.Properties['StockGrid_drawn']){ Check ([int]$thm.thumbs.StockGrid_drawn -ge 1) 'image: the sale-page stock table draws a picture (in-app count of drawn Image elements; the screenshot img-4 decides)' } }
     Shot 'img-4-sales-after'
