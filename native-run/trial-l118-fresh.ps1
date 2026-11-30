@@ -762,6 +762,7 @@ function LayoutSweep($lt){
     Say "DIAG layout sweep ${lt}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent)"
     foreach($pg in @($js.pages)){
       $c=@($pg.clipped)
+      if($pg.PSObject.Properties['scrolling'] -and @($pg.scrolling).Count -gt 0){ Say "INFO layout ${lt}: page [$($pg.title)] tables that scroll sideways at this width (not cut, but not fully in view): $((@($pg.scrolling)) -join ', ')" }
       Check ($c.Count -eq 0) "layout ${lt}: page [$($pg.title)] no cut text (in-app measurement; picture $($pg.picture))$(if($c.Count){': ' + (($c | Select-Object -First 5) -join ' ;; ')})"
     }
     if($js.PSObject.Properties['settle']){ }
