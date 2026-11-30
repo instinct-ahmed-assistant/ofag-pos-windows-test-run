@@ -773,6 +773,7 @@ function LayoutSweep($lt){
     $end=(Get-Date).AddSeconds(150); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
     if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 150 s"; return }
     $js=Get-Content $lf -Raw | ConvertFrom-Json
+    if($js.PSObject.Properties['payroll_seed']){ Say "DIAG layout ${lt}: synthetic payroll seed [$($js.payroll_seed)]" }
     $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
     Copy-Item -Path $lf -Destination (Join-Path $dest 'layout-sweep.json') -ErrorAction SilentlyContinue
