@@ -50,7 +50,7 @@ function BizInteractionPrompt(){
       if(-not (BizSelectRowByText 'ProductGrid' $nm)){ Say "INFO interaction prompt: product row [$nm] not found in the table"; continue }
       $cb=Pick 'ItemCardButton' 5; if(-not $cb){ Say 'INFO interaction prompt: ItemCardButton not found'; continue }
       try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO interaction prompt: card invoke failed: $($_.Exception.Message)"; continue }
-      Start-Sleep 2; $cw=WinByTitle 'بطاقة الصنف' 10; if(-not $cw){ Say 'INFO interaction prompt: item card window did not open'; continue }
+      Start-Sleep 2; $cw=FindWinStarts 'بطاقة الصنف' 10;  # l243: the title is 'بطاقة الصنف | name', the exact-title lookup could never match if(-not $cw){ Say 'INFO interaction prompt: item card window did not open'; continue }
       if((BizSetText $cw 'CardActive' 'syntheticine') -and (BizInvoke $cw 'CardSave')){ $cm=ById $cw 'CardMessage' 3; Say "DIAG interaction prompt: card save message [$(if($cm){[string]$cm.Current.Name}else{'(missing)'})] for [$nm]"; $carded++ }
       try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1
     }
