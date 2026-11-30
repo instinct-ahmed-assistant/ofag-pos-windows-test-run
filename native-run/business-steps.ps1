@@ -28,7 +28,8 @@ function BizSeedCustomer(){
     if(-not $w){ Say 'NOTEXECUTED business customer seed: the sales tools window did not open'; return }
     $okn=(BizSetText $w 'ToolsCustName' 'Synthetic Customer') -and (BizSetText $w 'ToolsCustPhone' '0100000000') -and (BizSetText $w 'ToolsCustLimit' '100')
     $ab=ProcBtn $w 'إضافة عميل*'
-    if($okn -and $ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; $dm=FindModal; if($dm){ Say "DIAG business customer seed: dialog [$($dm.Current.Name)]"; [void](ModalDismiss 'biz-seed-customer') }; Say 'INFO business customer seed: Synthetic Customer add invoked'; $script:seedCustomer=$true }catch{ Say "FAIL business customer seed: $($_.Exception.Message)"; $script:fails++ } }
+    if($script:seedCustomer){ Say 'INFO business customer seed: Synthetic Customer was already added earlier in this run, not added twice (l278: the name is unique)' }
+    elseif($okn -and $ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; $dm=FindModal; if($dm){ Say "DIAG business customer seed: dialog [$($dm.Current.Name)]"; [void](ModalDismiss 'biz-seed-customer') }; Say 'INFO business customer seed: Synthetic Customer add invoked'; $script:seedCustomer=$true }catch{ Say "FAIL business customer seed: $($_.Exception.Message)"; $script:fails++ } }
     else { Say 'NOTEXECUTED business customer seed: name box or add button not found';}
     try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
     Start-Sleep 1
