@@ -747,8 +747,32 @@ function HdrCheck($gridId,$tag){
     Say "DIAG $tag header [$($h.Current.Name)] x=$((SafeI $r.X)) w=$((SafeI $r.Width)) h=$((SafeI $r.Height)) insideGrid=$inside overlapsScrollbar=$hit"
     if(-not $inside -or $hit){ Say "FAIL $tag header [$($h.Current.Name)] is cut off (outside the grid edge or under the scrollbar; UIA bounds, confirm in the screenshot)"; $script:fails++ } }
 }
+# l248: fast layout sweep. The app opens every page itself and reports the cut text of each page plus a window picture (in-app measurement; the pictures decide). With POS_LAYOUT_ONLY=1 the run ends right after the sweep, so a layout cycle takes minutes.
+function LayoutSweep($lt){
+  try{
+    $sf=$env:POS_UI_STATE; if(-not $sf){ Say "INFO layout sweep ${lt}: no state file"; return }
+    $lf="$sf.layout.json"; Remove-Item $lf -ErrorAction SilentlyContinue
+    $r=StateCmd 'layout' 'sweep'
+    $end=(Get-Date).AddSeconds(150); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
+    if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 150 s"; return }
+    $js=Get-Content $lf -Raw | ConvertFrom-Json
+    $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
+    Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
+    Copy-Item -Path $lf -Destination (Join-Path $dest 'layout-sweep.json') -ErrorAction SilentlyContinue
+    Say "DIAG layout sweep ${lt}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent)"
+    foreach($pg in @($js.pages)){
+      $c=@($pg.clipped)
+      Check ($c.Count -eq 0) "layout ${lt}: page [$($pg.title)] no cut text (in-app measurement; picture $($pg.picture))$(if($c.Count){': ' + (($c | Select-Object -First 5) -join ' ;; ')})"
+    }
+    if($js.PSObject.Properties['settle']){ }
+    $st=StateRead
+    if($st -and $st.PSObject.Properties['settle']){ foreach($sl in @($st.settle | Select-Object -Last 25)){ Say "DIAG tablefit: $sl" } }
+  }catch{ Say "INFO layout sweep ${lt} failed: $($_.Exception.Message)" }
+}
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
+  LayoutSweep 'after-login'
+  if($env:POS_LAYOUT_ONLY -eq '1'){ if((Verdict) -ne 0){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec)"; exit 1 } else { Say 'RESULT PASSED layout-only'; exit 0 } }
   Shot '01-default-after-login'
   $r=@(RailDiag 'default-layout')
   Check ($r.Count -ge 8) "default layout: the navigation rail is present right after the first owner login with no setting touched ($($r.Count) rail items)"
