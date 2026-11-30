@@ -108,7 +108,7 @@ function StateFind($id){ for($i=0;$i -lt 14;$i++){ $s=StateCtl $id; if(-not $s -
   return $null }
 function StateClick($id){ $f=StateFind $id; if(-not $f){ Say "INFO state-click ${id}: not visible in the in-app state"; return $false }
   try{ [void][M.U]::SetCursorPos($f.X,$f.Y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1500; Say "INFO state-click ${id}: one real mouse click at ($($f.X),$($f.Y)) via in-app state (not UI Automation)"; try{ Neutral }catch{}; return $true }catch{ Say "INFO state-click ${id} failed: $($_.Exception.Message)"; return $false } }
-function StateCmd($verb,$id){ try{ $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }; $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue; Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding ASCII; for($i=0;$i -lt 20;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r] (the app ran the automation pattern in-process; not out-of-process UI Automation)"; Start-Sleep -Milliseconds 1200; return $r } }; Say "INFO state-cmd ${verb} ${id}: no answer from the app in 6 s"; return '' }catch{ return '' } }
+function StateCmd($verb,$id){ try{ $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }; $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue; Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding UTF8; for($i=0;$i -lt 20;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r] (the app ran the automation pattern in-process; not out-of-process UI Automation)"; Start-Sleep -Milliseconds 1200; return $r } }; Say "INFO state-cmd ${verb} ${id}: no answer from the app in 6 s"; return '' }catch{ return '' } }
 function StateInvoke($id){ $r=StateCmd 'invoke' $id; if($r -like '*=invoked' -or $r -like '*=toggled'){ return $true }; return (StateClick $id) }
 function StateShim($id){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible){ return $null }
   $o=New-Object PSObject; $o | Add-Member NoteProperty Id $id; $o | Add-Member NoteProperty IsShim $true
@@ -118,11 +118,22 @@ function StateShim($id){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible){ ret
     $pp | Add-Member ScriptMethod Invoke { [void](StateInvoke $this.Sid) }
     $pp | Add-Member ScriptMethod Toggle { [void](StateInvoke $this.Sid) }
     $pp | Add-Member ScriptMethod Select { [void](StateInvoke $this.Sid) }
+    $pp | Add-Member ScriptMethod SetValue { param($v) $r=StateCmd 'set' ("{0}={1}" -f $this.Sid,$v); if($r -notlike '*=set'){ if(StateClick $this.Sid){ try{ [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 200; $esc=[regex]::Replace([string]$v,'([+^%~(){}\[\]])','{$1}'); if($esc -eq ''){ [System.Windows.Forms.SendKeys]::SendWait('{DEL}') } else { [System.Windows.Forms.SendKeys]::SendWait($esc) }; Say "INFO state-set $($this.Sid): select all + typed via real keyboard after a rect click (driver evidence, not UIA)" }catch{ throw } } else { throw "state-set $($this.Sid) failed (control not visible in the in-app state)" } } else { Say "INFO state-set $($this.Sid): text set in the app (driver evidence via in-app command, not UIA ValuePattern)" } }
     $pp | Add-Member ScriptMethod Expand { $c=StateCtl $this.Sid; if($c -and $c.C.PSObject.Properties['expanded'] -and -not $c.C.expanded){ $r=StateCmd 'expand' $this.Sid; if($r -notlike '*=expanded'){ [void](StateClick $this.Sid) } } }
-    $pp | Add-Member ScriptProperty Current { $c=StateCtl $this.Sid; $ex=$false; if($c -and $c.C.PSObject.Properties['expanded']){ $ex=[bool]$c.C.expanded }; [pscustomobject]@{ ExpandCollapseState=$(if($ex){'Expanded'}else{'Collapsed'}); ToggleState='Off' } }
+    $pp | Add-Member ScriptProperty Current { $c=StateCtl $this.Sid; $ex=$false; if($c -and $c.C.PSObject.Properties['expanded']){ $ex=[bool]$c.C.expanded }; [pscustomobject]@{ ExpandCollapseState=$(if($ex){'Expanded'}else{'Collapsed'}); ToggleState='Off'; Value=''; IsReadOnly=$false } }
     return $pp }
   Say "INFO shim for ${id}: UI Automation did not find it; the in-app state lists it at [$($s.C.screen -join ',')]"; return $o }
-function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; if(-not $e){ $e=StateShim $id }; return $e }
+function StateReveal($id){
+  $sh=StateShim $id; if($sh){ return $sh }
+  # l241: the control lives in the collapsed side panel / More expander (hidden controls are not in the state). Open them the way a user would (toggle button, then the expander header), then look again.
+  try{
+    $pn=StateCtl 'ProductName'; $tg=StateCtl 'InvPanelToggleButton'
+    if((-not $pn -or -not $pn.C.visible) -and $tg -and $tg.C.visible){ Say "INFO reveal ${id}: opening the side panel with InvPanelToggleButton (in-app state)"; [void](StateInvoke 'InvPanelToggleButton'); Start-Sleep -Milliseconds 1500 }
+    $ex=StateCtl 'InvMoreExpander'
+    if($ex -and $ex.C.visible -and $ex.C.PSObject.Properties['expanded'] -and -not $ex.C.expanded){ Say "INFO reveal ${id}: expanding InvMoreExpander (in-app state)"; [void](StateCmd 'expand' 'InvMoreExpander'); Start-Sleep -Milliseconds 1500 }
+  }catch{ Say "INFO reveal ${id} failed: $($_.Exception.Message)" }
+  return (StateShim $id) }
+function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; if(-not $e){ $e=StateReveal $id }; return $e }
 function Sel($id,$tag){ if(-not (Guard $tag)){ Halt "$tag failed"; return $false }; $e=Pick $id 8; if(-not $e){ Say "NOTEXECUTED tab $tag"; Halt "$tag failed"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; Say "TAB $tag"; return $true }catch{ Say "NOTEXECUTED tab $tag select failed"; Halt "$tag failed"; return $false } }
 function Check($ok,$msg){ if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
 function TxtOf($id){ $e=Pick $id 3; if($e){ return $e.Current.Name } else { return '(missing)' } }
