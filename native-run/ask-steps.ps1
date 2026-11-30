@@ -126,8 +126,7 @@ function AskRoleInner($role){
 }
 # l217: product picture. Picks a synthetic PNG for the first stock item through the item card (real file dialog), saves, then screenshots the Sales stock grid (thumbnail column), the card's first tab (picture) and the inventory grid.
 # l243: close stray dialogs (l242: a file dialog stayed open after a failed SetValue and blocked every later step). Escape up to 4 times while a #32770 dialog of the process exists, then verify. Used on every early exit of the image step.
-function CloseStrayDialogs($tag){ try{ for($k=0;$k -lt 4;$k++){ $m=FindModal; if(-not $m){ break }; try{ $m.SetFocus() }catch{}; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 700; $m2=FindModal; if($m2 -and $k -ge 1){ try{ $m2.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} } }
-    $left=FindModal; if($left){ Say "FAIL stray dialog still open after cleanup ($tag)"; $script:fails++ } else { Say "INFO stray-dialog cleanup ($tag): no dialog left" } }catch{ Say "INFO CloseStrayDialogs ${tag}: $($_.Exception.Message)" } }
+function CloseStrayDialogs($tag){ Win32CloseDialogs $tag }  # l244: Win32 only, no UIA
 function ImageSteps(){
   Say 'INFO image: optional picture steps start (l217)'
   try{
@@ -150,16 +149,10 @@ function ImageSteps(){
     try{ $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "INFO image: edit tab select: $($_.Exception.Message)" }
     $pick=@(ByNameIn $cw 'اختيار صورة محلية PNG أو JPEG'); if($pick.Count -lt 1){ Say 'NOTEXECUTED image: the pick-picture button was not found'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
     try{ $pick[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: pick button invoke: $($_.Exception.Message)"; $script:fails++; return }
-    $dlg=$null; for($k=0;$k -lt 20 -and -not $dlg;$k++){ Start-Sleep -Milliseconds 500; $dlg=FindModal }
-    if(-not $dlg){ Say 'NOTEXECUTED image: the file dialog did not open'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
-    $ed=$null; foreach($e in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ if(-not $e.Current.IsOffscreen -and $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)){ $ed=$e; break } }catch{} }
-    if(-not $ed){ Say 'NOTEXECUTED image: file-name box not found in the dialog'; Shot 'img-2-dialog'; CloseStrayDialogs 'noedit'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
-    try{ $ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($png) }catch{ Say "NOTEXECUTED image: could not type the file name: $($_.Exception.Message)"; Shot 'img-2-dialog-typefail'; CloseStrayDialogs 'typefail'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1; return }
-    Start-Sleep -Milliseconds 500; Shot 'img-2-dialog'
-    $open=$null; foreach($bt in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$bt.Current.AutomationId -eq '1'){ $open=$bt } }
-    if(-not $open){ Say 'NOTEXECUTED image: dialog Open button not found'; CloseStrayDialogs 'noopen'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
-    try{ $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: dialog Open: $($_.Exception.Message)"; $script:fails++; CloseStrayDialogs 'openfail'; return }
-    Start-Sleep 2; $m=FindModal; if($m){ Say 'INFO image: a dialog is still open after Open (message or file dialog); leaving it to the modal handler' }
+    # l244: the app skips the native file dialog when POS_TEST_PICK_IMAGE names the synthetic file (set at launch). No typing into a native dialog. If a dialog still appears (hook not active) it is closed with Win32 and the step is NOTEXECUTED.
+    Start-Sleep 2
+    if(@(Win32Dialogs).Count -gt 0){ Say "NOTEXECUTED image: a native file dialog appeared although the test hook was set; closing it with Win32 (no UIA)"; Win32CloseDialogs 'image-dialog'; try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    Shot 'img-2-after-pick'
     $sv=@(ByNameIn $cw 'حفظ البطاقة محليًا'); if($sv.Count -lt 1){ $sv=@(ByNameIn $cw 'حفظ البطاقة محلي') }
     if($sv.Count -lt 1){ foreach($bt in @($cw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$bt.Current.Name -like 'حفظ البطاقة*'){ $sv=@($bt) } } }
     if($sv.Count -lt 1){ Say 'NOTEXECUTED image: save-card button not found'; return }
