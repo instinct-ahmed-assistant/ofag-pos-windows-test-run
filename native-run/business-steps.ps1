@@ -49,10 +49,25 @@ function BizInteractionPrompt(){
     $names=@($names | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 2); Say "DIAG interaction prompt: products [$($names -join ' | ')]"
     if($names.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: could not read two product names'; return }
     if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-ip-inv' 'InvSearchBox')){ Say 'NOTEXECUTED interaction prompt: could not open the Products page'; return }
-    # l252: the item-card dialog could not be driven by UI Automation (l198 to l247: 0 cards saved). The in-app hook saves the shared ingredient through the normal profile save instead; the sale-time warning below is still driven through the real Pay button.
+    # l253: the item-card dialog DID work in the l248 full run (two cards saved, warning shown, answered No). l252 had replaced it with an in-app hook; it is restored as the first path and the hook is only the fallback when fewer than two cards are saved.
+    $carded=0
+    foreach($nm in $names){
+      if(-not (BizSelectRowByText 'ProductGrid' $nm)){ Say "INFO interaction prompt: product row [$nm] not found in the table"; continue }
+      $cb=Pick 'ItemCardButton' 5; if(-not $cb){ Say 'INFO interaction prompt: ItemCardButton not found'; continue }
+      try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO interaction prompt: card invoke failed: $($_.Exception.Message)"; continue }
+      Start-Sleep 2; $cw=FindWinStarts 'بطاقة الصنف' 10; if(-not $cw){ Say 'INFO interaction prompt: item card window did not open'; continue }
+      $okSet=BizSetText $cw 'CardActive' 'syntheticine'; $okSave=$false; if($okSet){ $okSave=BizInvoke $cw 'CardSave' }
+      Say "DIAG interaction prompt: card window [$([string]$cw.Current.Name)] for [$nm]: CardActive set=$okSet, CardSave invoked=$okSave"
+      if(-not $okSet -or -not $okSave){ Shot ('ip-card-fail-'+$carded) }
+      if($okSet -and $okSave){ $cm=ById $cw 'CardMessage' 3; Say "DIAG interaction prompt: card save message [$(if($cm){[string]$cm.Current.Name}else{'(missing)'})] for [$nm]"; $carded++ }
+      try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1
+    }
+    if($carded -lt 2){
+      Say "INFO interaction prompt: only $carded item card(s) saved through the dialog; using the in-app ingredient hook as fallback (disclosed, not the dialog)"
     $sd=StateCmd 'seedingredient' '2=syntheticine'; Say "DIAG interaction prompt: in-app ingredient seed result [$sd]"
     if($sd -notlike 'seeded:*|*'){ Say "NOTEXECUTED interaction prompt: in-app ingredient seed did not return two products [$sd]"; return }
     $names=@(($sd.Substring(7)) -split '\|' | Where-Object { $_ } | Select-Object -First 2); $carded=$names.Count
+    }
     if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales2' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not reopen the Sales page'; return }
     $cl=Pick 'ClearCart' 4; if($cl){ try{ $cl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
     foreach($nm in $names){ if(BizSelectRowByText 'StockGrid' $nm){ [void](BizSetText $main 'SaleQuantity' '1'); [void](BizInvoke $main 'AddCartButton'); Start-Sleep 1 } }
