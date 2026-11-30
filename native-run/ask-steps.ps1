@@ -139,7 +139,7 @@ function ImageSteps(){
     try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "NOTEXECUTED image: could not select the first stock row: $($_.Exception.Message)"; return }
     $cb=@(ByName 'بطاقة الصنف المحدد' ([System.Windows.Automation.ControlType]::Button)); if($cb.Count -lt 1){ Say 'NOTEXECUTED image: the selected-item card button was not found'; return }
     try{ $cb[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL image: card button invoke: $($_.Exception.Message)"; $script:fails++; return }
-    $cw=$null; for($k=0;$k -lt 20 -and -not $cw;$k++){ Start-Sleep -Milliseconds 500; foreach($w in (TopWins $p.Id)){ if(([string]$w.Current.Name).StartsWith('بطاقة الصنف |')){ $cw=$w; break } } }
+    Start-Sleep -Milliseconds 800; $cw=FindWinStarts 'بطاقة الصنف |' 12
     if(-not $cw){ $wn=@(TopWins $p.Id | ForEach-Object { [string]$_.Current.Name }); Say "DIAG image: top-level window names after the card button was invoked: [$($wn -join ' | ')]"; Shot 'img-0-card-not-open'; Say 'NOTEXECUTED image: the product card window did not open'; return }
     Shot 'img-1-card-before'
     $tab=$null; foreach($t in @($cw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem))))){ if([string]$t.Current.Name -like '*تحرير*'){ $tab=$t } }

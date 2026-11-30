@@ -41,7 +41,7 @@ function BizInteractionPrompt(){
   try{
     if(-not (BizNavOpt @('البيع','Sales') 'biz-ip-sales' 'StockGrid')){ Say 'NOTEXECUTED interaction prompt: could not open the Sales page'; return }
     $st=@(RowsIn $main 'StockGrid'); if($st.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: fewer than two stock rows'; return }
-    $names=@(); foreach($r in ($st | Select-Object -First 4)){ $cells=@(RowCells $r); if($cells.Count -gt 0){ $names+=[string]$cells[0] } }
+    $names=@(); foreach($r in ($st | Select-Object -First 4)){ $cells=@(RowCells $r); $nm0=@($cells | Where-Object { $_ -like 'Synthetic*' } | Select-Object -First 1); if($nm0.Count -gt 0){ $names+=[string]$nm0[0] } elseif($cells.Count -gt 0){ $names+=[string]($cells | Where-Object { $_ } | Select-Object -First 1) } }
     $names=@($names | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 2); Say "DIAG interaction prompt: products [$($names -join ' | ')]"
     if($names.Count -lt 2){ Say 'NOTEXECUTED interaction prompt: could not read two product names'; return }
     if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-ip-inv' 'InvSearchBox')){ Say 'NOTEXECUTED interaction prompt: could not open the Products page'; return }
