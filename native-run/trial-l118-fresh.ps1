@@ -521,6 +521,7 @@ function RowCells($row){ return @(CellNames $row | ForEach-Object { NormTxt $_ }
 function RowIs($cells,$bc,$lot){ return (@($cells) -ccontains $bc -and @($cells) -ccontains $lot) }
 function FindRow($root,$gridId,$lot,$bc){ $m=@(); foreach($r in @(RowsIn $root $gridId)){ $c=@(RowCells $r); if(@($c) -ccontains $lot -and ($bc -eq '' -or @($c) -ccontains $bc)){ $m+=$r } }; if($m.Count -eq 1){ return $m[0] }; return $null }
 function IsSel($row){ try{ return [bool]$row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{ return $null } }
+function NormDigits($t){ $sb=New-Object System.Text.StringBuilder; foreach($ch in $t.ToCharArray()){ $n=[int]$ch; if($n -ge 1632 -and $n -le 1641){ [void]$sb.Append([char](48+$n-1632)) } elseif($n -eq 1643 -or $n -eq 1644){ [void]$sb.Append('.') } else { [void]$sb.Append($ch) } }; return $sb.ToString() }
 function StockRowByCode($code){
   # l259: the sale-page stock list at 125% hides the barcode column (it moves to the details line), and the table can sit below the fold. Scroll it to the top of the view, wait up to 8 s for rows, look for the code in the visible cells; if absent, select the row in the app by its full values (hidden columns included) and return a stand-in row whose Select does nothing because the row is already selected. Logged.
   [void](StateCmd 'gridtop' 'StockGrid'); Start-Sleep -Milliseconds 700
@@ -1033,7 +1034,8 @@ if(Login 'owner' $pwOwner 'owner'){
           try{ $de.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('10') }catch{ Say "FAIL line discount: set value: $($_.Exception.Message)"; $script:fails++ }
           $b4=@(Rows 'CartGrid').Count; $ab=Pick 'AddCartButton' 4; if($ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL line discount: add: $($_.Exception.Message)"; $script:fails++ } }
           Start-Sleep 2; Shot '67-linedisc-cart'; $cr3=@(Rows 'CartGrid'); GridDump $main 'CartGrid' 'linedisc-cart'
-          $has=$false; foreach($r in $cr3){ $cells=@(RowCells $r); if(($cells -ccontains 'SR-EDGE' -or ($cells | Where-Object { $_ -like 'L-SR-EDGE*' })) -and @($cells | Where-Object { $_ -match '^13[.,]5' }).Count -ge 1){ $has=$true } }
+          $has=$false; foreach($r in $cr3){ $cells=@(RowCells $r); if(($cells -ccontains 'SR-EDGE' -or ($cells | Where-Object { $_ -like 'L-SR-EDGE*' })) -and @($cells | Where-Object { (NormDigits ([string]$_)) -match '^13[.,]5' }).Count -ge 1){ $has=$true } }
+          if(-not $has){ $cdump=@(); foreach($r in $cr3){ $cdump+=('['+((RowCells $r) -join ' | ')+']') }; $dv2=''; try{ $dv2=[string]$de.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}; Say "DIAG line discount: cart rows now [$($cdump -join ' ;; ')]; discount box reads [$dv2] (l267: the l265 full did not print the cart cells, so the cause of the FAIL is not known from the log)" }
           Check ($cr3.Count -gt $b4 -and $has) "line discount: 10% on one SR-EDGE unit gives a cart line total of 13.50 (cart rows $b4 -> $($cr3.Count))"
         }
       }
