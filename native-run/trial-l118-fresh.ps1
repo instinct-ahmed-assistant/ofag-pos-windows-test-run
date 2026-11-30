@@ -133,6 +133,12 @@ function StateReveal($id){
     if($ex -and $ex.C.visible -and $ex.C.PSObject.Properties['expanded'] -and -not $ex.C.expanded){ Say "INFO reveal ${id}: expanding InvMoreExpander (in-app state)"; [void](StateCmd 'expand' 'InvMoreExpander'); Start-Sleep -Milliseconds 1500 }
   }catch{ Say "INFO reveal ${id} failed: $($_.Exception.Message)" }
   return (StateShim $id) }
+# l242: window lookup that does not depend on the process window list of UI Automation (l241: the product card window was open on screen but TopWins listed only the main window). Tries AllWinsDeep, then the desktop children by title, then the in-app state (title + native handle) with AutomationElement.FromHandle. Title match is "starts with".
+function FindWinStarts($prefix,$sec){ $end=(Get-Date).AddSeconds($sec); do{
+    try{ foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -like "$prefix*" -and -not [object]::ReferenceEquals($w,$main) -and [string]$w.Current.Name -cne [string]$script:main.Current.Name){ return $w } }catch{} } }catch{}
+    try{ foreach($w in @($AE::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ try{ if([string]$w.Current.Name -like "$prefix*" -and $w.Current.ProcessId -eq $p.Id){ Say "INFO FindWinStarts: [$prefix] found under the desktop root"; return $w } }catch{} } }catch{}
+    try{ $js=StateRead; if($js -and $js.PSObject.Properties['windows']){ foreach($sw in @($js.windows)){ if(([string]$sw.title) -like "$prefix*" -and [int64]$sw.hwnd -ne 0 -and [int64]$sw.hwnd -ne [int64]$script:mainHwnd){ $el=[System.Windows.Automation.AutomationElement]::FromHandle([System.IntPtr][int64]$sw.hwnd); if($el){ Say "INFO FindWinStarts: [$prefix] attached by native handle $($sw.hwnd) from the in-app state (UIA process window list did not show it)"; return $el } } } } }catch{}
+    Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; if(-not $e){ $e=StateReveal $id }; return $e }
 function Sel($id,$tag){ if(-not (Guard $tag)){ Halt "$tag failed"; return $false }; $e=Pick $id 8; if(-not $e){ Say "NOTEXECUTED tab $tag"; Halt "$tag failed"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; Say "TAB $tag"; return $true }catch{ Say "NOTEXECUTED tab $tag select failed"; Halt "$tag failed"; return $false } }
 function Check($ok,$msg){ if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
@@ -719,8 +725,13 @@ function StatusEl($root,$prefix){ $m=@(); foreach($x in @($root.FindAll($TS::Des
 $script:StkWin='الجرد الفعلي المحلي'
 function FindStkWin($sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -ceq $script:StkWin -and $w.Current.ClassName -ne '#32770' -and (ById $w 'StocktakeBatches' 0)){ return $w } }catch{} }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function StkGone($sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (FindStkWin 0)){ return $true }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $false }
+# l242: cell text clipping check from the app's own measurement (in-app state "clipped": cell text wider than its cell, inside the visible part of a table). It is app-reported evidence, not UI Automation and not pixels; the screenshot decides. Needs the state file (the app rewrites it every 0.7 s).
+function ClipCheck($gridId,$tag){ try{ Start-Sleep -Milliseconds 1300; $js=StateRead; if(-not $js -or -not $js.PSObject.Properties['clipped']){ Say "INFO clip ${tag}: no in-app clipped-cell data"; return }
+    $mine=@(@($js.clipped) | Where-Object { $_ -like "$gridId|*" })
+    Check ($mine.Count -eq 0) "clip: no cell text is cut inside table $gridId ($tag; in-app measurement, not pixels)$(if($mine.Count){': ' + (($mine | Select-Object -First 6) -join ' ;; ')})" }catch{ Say "INFO clip ${tag} failed: $($_.Exception.Message)" } }
 function HdrCheck($gridId,$tag){
   $g=Pick $gridId 4; if(-not $g){ Say "INFO $tag grid $gridId not present on this page"; return }
+  ClipCheck $gridId $tag
   $gr=$g.Current.BoundingRectangle
   $hs=@($g.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))
   $sbs=@($g.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ScrollBar)))) | Where-Object { $o=$_.Current.Orientation; -not $_.Current.IsOffscreen -and $_.Current.BoundingRectangle.Width -gt 0 -and "$o" -eq 'Vertical' }
@@ -913,7 +924,7 @@ if(Login 'owner' $pwOwner 'owner'){
   try{
     $ok2=NavTo @('الأصناف والمشتريات','Items') 'packsale-items' 'ProductGrid'
     if(-not $ok2){ Say 'NOTEXECUTED strip sale: could not open the items page'  } else {
-      $row=$null; foreach($r in @(RowsIn $main 'ProductGrid')){ if(@(RowCells $r) -ccontains 'SR-NOSALE'){ $row=$r; break } }
+      $row=$null; foreach($r in @(RowsIn $main 'ProductGrid')){ $rc=@(RowCells $r); if(($rc -ccontains 'SR-NOSALE') -or (($rc -join ' ') -like '*NoSale D*')){ $row=$r; break } }  # l242: ProductGrid has no barcode column; match the seeded name 'Synthetic NoSale D' as well
       if(-not $row){ Say 'NOTEXECUTED strip sale: seeded product row SR-NOSALE not found in ProductGrid'; GridDump $main 'ProductGrid' 'packsale' } else {
         [void](ClickRow $row $false); Start-Sleep 1
         $cb2=Pick 'ItemCardButton' 4
@@ -1320,6 +1331,7 @@ if(Login 'owner' $pwOwner 'owner'){
                 $se=ById $dw2 'DraftSupplier' 3; $sv=''; if($se){ try{ $sv=[string]$se.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{} }
                 $ie=ById $dw2 'DraftInvoiceNo' 3; $iv=''; if($ie){ try{ $iv=[string]$ie.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{} }
                 Say "DIAG ocr draft fields: supplier=[$sv] invoiceNo=[$iv]"; GridDump $dw2 'DraftGrid' 'ocr-draft-grid'
+                ClipCheck 'DraftGrid' 'ocr-draft'
                 Check ($mt -like '*قُرئ 3 سطر*') 'ocr draft screen: the screen read 3 rows from the image through its own button'
                 Check ($iv -eq '12345') 'ocr draft screen: the invoice number field was filled with 12345'
                 Check ($sv -eq 'Synthetic Pharma Supplies') 'ocr draft screen: the supplier field holds only the supplier line (not the invoice line)'
