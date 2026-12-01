@@ -768,15 +768,7 @@ function XlsxFacts($file,$headers){ $r=@{ ok=$false; headers=0; numeric=0; why='
     foreach($sh in $sheets){ foreach($m in [regex]::Matches($sh,'<(?:\w+:)?c ([^>]*)>\s*<(?:\w+:)?v>')){ if($m.Groups[1].Value -notmatch ' t="'){ $r.numeric++ } } }
     $r.ok=$true }catch{ $r.why=$_.Exception.Message }
   return $r }
-function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
-  if(-not (Guard $tag)){ return }
-  if(Test-Path $file){ Remove-Item $file -Force }
-  $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
-  Say "INFO $tag hook answer [$res]"
-  if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
-  $btn=$null; $end=(Get-Date).AddSeconds(12); do{ foreach($w in @(AllWinsDeep)){ try{ $b=ById $w $btnId 0; if($b){ $btn=$b; break } }catch{} }; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
-  if(-not $btn){ Check $false "$tag the export button $btnId was not found in the open window"; FailDiag "$tag-nobutton"; [void](StateCmd 'exportwin' 'close'); return }
-  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed on $btnId : $($_.Exception.Message)"; [void](StateCmd 'exportwin' 'close'); return }
+function NativeSaveFlow($file,$headers,$minNumeric,$tag){
   $dl=@(WaitOpenDialog 15 $tag @('Save As')); if($dl.Count -ne 1){ Check $false "$tag exactly one Save As dialog opened (found $($dl.Count))"; [void](StateCmd 'exportwin' 'close'); return }
   Check $true "$tag the real Save As dialog opened from the real button"
   $h=[int64]$dl[0].Current.NativeWindowHandle; $fg=FgOurs; if(-not $fg){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$h); Start-Sleep -Milliseconds 500 }catch{}; $fg=FgOurs }
@@ -788,8 +780,26 @@ function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   if($ex){ $f=XlsxFacts $file $headers; Say "INFO $tag bytes=$((Get-Item $file).Length) headers=$($f.headers)/$($headers.Count) numeric_cells=$($f.numeric) read_error=[$($f.why)]"
     Check ($f.ok -and $f.headers -eq $headers.Count) "$tag the saved file opens as xlsx and has all $($headers.Count) Arabic headers (read from the file)"
     Check ($f.ok -and $f.numeric -ge $minNumeric) "$tag the saved file has at least $minNumeric real number cells (found $($f.numeric); counted from the xlsx XML)" }
-  Shot "$tag-after"; [void](StateCmd 'exportwin' 'close') }
+  Shot "$tag-after" }
+function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
+  if(-not (Guard $tag)){ return }
+  if(Test-Path $file){ Remove-Item $file -Force }
+  $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
+  Say "INFO $tag hook answer [$res]"
+  if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
+  $btn=$null; $end=(Get-Date).AddSeconds(12); do{ foreach($w in @(AllWinsDeep)){ try{ $b=ById $w $btnId 0; if($b){ $btn=$b; break } }catch{} }; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
+  if(-not $btn){ Check $false "$tag the export button $btnId was not found in the open window"; FailDiag "$tag-nobutton"; [void](StateCmd 'exportwin' 'close'); return }
+  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed on $btnId : $($_.Exception.Message)"; [void](StateCmd 'exportwin' 'close'); return }
+  NativeSaveFlow $file $headers $minNumeric $tag
+  [void](StateCmd 'exportwin' 'close') }
+function NativeSalesExportClick(){
+  $tag='native-export-sales'; $file=(Join-Path $OutDir 'native-sales.xlsx'); if(Test-Path $file){ Remove-Item $file -Force }
+  if(-not (NavTo @('المبيعات والورديات','Sales and shifts') $tag 'SalesGrid')){ return }
+  $btn=ById $main 'SalesExportButton' 8; if(-not $btn){ Check $false "$tag the sales export button SalesExportButton was not found on the sales page"; FailDiag "$tag-nobutton"; return }
+  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed SalesExportButton" }catch{ Check $false "$tag Invoke failed: $($_.Exception.Message)"; return }
+  NativeSaveFlow $file @('رقم البيع','الإجمالي ج.م','رقم الوردية','المعدود ج.م') 0 $tag }
 function NativeExportClicks(){
+  NativeSalesExportClick
   NativeExportClick 'loyalty' 'LoyaltyExport' (Join-Path $OutDir 'native-loyalty.xlsx') @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
   NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
   NativeExportClick 'register' 'CtrlRegExport' (Join-Path $OutDir 'native-register.xlsx') @('الدواء','الكمية','الهوية') 1 'native-export-register'
@@ -853,6 +863,7 @@ function LayoutSweep($lt){
         Check ((-not $sd.error) -and ([int]$sd.rows -ge 1)) "layout ${lt}: the seeded $($sd.key) export was written with real rows and read back (rows $($sd.rows))"
         Check (([string]$sd.notes_title).Length -gt 0 -and ([string]$sd.notes_title) -notmatch 'ONE FOR ALL GOOD') "layout ${lt}: the seeded $($sd.key) export has the Arabic notes title"
         if($sd.key -eq 'loyalty'){ Check (($ty -match 'النقاط=Number( |$)') -and ($ty -match ([regex]::Escape('القيمة ج.م')+'=Number( |$)'))) "layout ${lt}: loyalty export: points and value cells are real numbers (types read back)" }
+        if($sd.key -eq 'sales and shifts'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('الإجمالي ج.م')+'=Number ')) -and ($ty -match 'رقم البيع=Text ') -and ($ty -match ([regex]::Escape('المبيعات ج.م')+'=Number')) -and ($ty -match ([regex]::Escape('رصيد الافتتاح ج.م')+'=Number')) -and ($ty -match 'رقم الوردية=Text')) "layout ${lt}: sales and shifts export: totals, opening and sales amounts are real numbers, sale and shift ids stay text (types read back from both sheets)" }
         if($sd.key -eq 'price tiers'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('السعر ج.م')+'=Number( |$)')) -and ($ty -match 'الباركود=Text( |$)')) "layout ${lt}: price tier export: price cells are real numbers, barcode text (types read back)" }
         if($sd.key -eq 'controlled register'){ Check (($ty -match 'الكمية=Number( |$)') -and ($ty -match 'الهوية=Text( |$)') -and ($ty -match 'الروشتة=Text( |$)')) "layout ${lt}: controlled register export: quantity cells are real numbers, patient ID and prescription number stay text (types read back)" } }
       if($pg.PSObject.Properties['error'] -and $pg.error){ Check $false "layout ${lt}: page [$($pg.title)] could not be opened or measured: $($pg.error)" }
