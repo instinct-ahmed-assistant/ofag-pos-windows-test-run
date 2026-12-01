@@ -787,6 +787,8 @@ function LayoutSweep($lt){
     $end=(Get-Date).AddSeconds(300); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
     if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 300 s"; return }
     $js=Get-Content $lf -Raw | ConvertFrom-Json
+    if($js.PSObject.Properties['json_invalid']){ Check $false "layout ${lt}: the app wrote a sweep file that is not valid JSON: $($js.json_invalid)" }
+    Check ([int]$js.pages_checked -ge 25) "layout ${lt}: the sweep measured at least 25 pages (measured $($js.pages_checked)); fewer means the sweep was dropped"
     if($js.PSObject.Properties['sales_stock'] -and $js.sales_stock){ $ss=$js.sales_stock; Say "DIAG layout ${lt}: sale page stock list: top $($ss.top) px, view height $($ss.viewport) px, visible $($ss.visible_px) px of $($ss.grid_height) without scrolling"; Check ([int]$ss.visible_px -ge 100) "layout ${lt}: the sale page shows at least 100 px of the stock list without scrolling (in-app measure; page-sales-stock-visible picture decides)" } else { Say "NOTEXECUTED layout ${lt}: sale page stock visibility not measured" }
     if($js.PSObject.Properties['payroll_seed']){ Say "DIAG layout ${lt}: synthetic payroll seed [$($js.payroll_seed)]" }
     $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
@@ -808,7 +810,7 @@ function LayoutSweep($lt){
     if($js.PSObject.Properties['settle']){ }
     $st=StateRead
     if($st -and $st.PSObject.Properties['settle']){ foreach($sl in @($st.settle | Select-Object -Last 25)){ Say "DIAG tablefit: $sl" } }
-  }catch{ Say "INFO layout sweep ${lt} failed: $($_.Exception.Message)" }
+  }catch{ Check $false "layout sweep ${lt} could not be read or evaluated (a sweep that fails is a FAIL, never INFO): $($_.Exception.Message)" }
 }
 # l280: duplicate-name refusals in the running app. The app adds a synthetic record to each unique-name table through the same Core calls the add buttons use, adds the same again, and writes the message plus the Arabic text the dialog would show (in-app evidence of the text, not a picture of the dialog).
 function DupCheck($lt){
