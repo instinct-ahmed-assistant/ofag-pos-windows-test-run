@@ -807,9 +807,28 @@ function LayoutSweep($lt){
     if($st -and $st.PSObject.Properties['settle']){ foreach($sl in @($st.settle | Select-Object -Last 25)){ Say "DIAG tablefit: $sl" } }
   }catch{ Say "INFO layout sweep ${lt} failed: $($_.Exception.Message)" }
 }
+# l280: duplicate-name refusals in the running app. The app adds a synthetic record to each unique-name table through the same Core calls the add buttons use, adds the same again, and writes the message plus the Arabic text the dialog would show (in-app evidence of the text, not a picture of the dialog).
+function DupCheck($lt){
+  try{
+    $sf=$env:POS_UI_STATE; if(-not $sf){ Say "NOTEXECUTED dup check ${lt}: no state file"; return }
+    $df="$sf.dups.json"; Remove-Item $df -ErrorAction SilentlyContinue
+    $r=StateCmd 'dups' 'run'
+    $end=(Get-Date).AddSeconds(90); while(-not (Test-Path $df) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
+    if(-not (Test-Path $df)){ Say "NOTEXECUTED dup check ${lt}: the app wrote no result in 90 s"; return }
+    Start-Sleep -Milliseconds 500
+    $js=Get-Content $df -Raw | ConvertFrom-Json
+    Copy-Item -Path $df -Destination (Join-Path $OutDir "dups-$lt.json") -ErrorAction SilentlyContinue
+    foreach($it in @($js.items)){
+      Say "DIAG dup check ${lt}: [$($it.path)] exception=$($it.exception) core=[$($it.core_message)] shown=[$($it.shown)] arabic=[$($it.arabic_text)] ui_arabic=$($it.ui_language_arabic)"
+      Check (($it.exception -eq 'InvalidOperationException') -and $it.message_matches) "dup check ${lt}: [$($it.path)] the second add is refused with the clear message (not a raw database error)"
+      Check ([bool]$it.arabic_ok) "dup check ${lt}: [$($it.path)] the message has an Arabic text for the dialog"
+    }
+  }catch{ Say "INFO dup check ${lt} failed: $($_.Exception.Message)" }
+}
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
   LayoutSweep 'after-login'
+  DupCheck 'after-login'
   if($env:POS_LAYOUT_ONLY -eq '1'){ if((Verdict) -ne 0){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec)"; exit 1 } else { Say 'RESULT PASSED layout-only'; exit 0 } }
   Shot '01-default-after-login'
   $r=@(RailDiag 'default-layout')
