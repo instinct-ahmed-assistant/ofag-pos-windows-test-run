@@ -814,6 +814,12 @@ function LayoutSweep($lt){
         Check (([string]$sk.cell_types) -match 'الباركود=Text') "layout ${lt}: the barcode cell stays text on purpose (cell types read back)"
         Check ((([string]$sk.notes_title).Length -gt 0) -and (([string]$sk.notes_title) -notmatch 'ONE FOR ALL GOOD')) "layout ${lt}: the notes sheet title is Arabic, without the English brand line (read back: $($sk.notes_title))"
         Check ((@('الصنف','الباركود','التشغيلة','الصلاحية','المتوقع','المعدود','الفرق','العدّاد','السبب') | Where-Object { ([string]$sk.headers) -notmatch [regex]::Escape($_) }).Count -eq 0) "layout ${lt}: the exported stocktake file has all 9 Arabic headers (read back with the importer reader)" }
+      if($pg.PSObject.Properties['seeded'] -and $pg.seeded){ $sd=$pg.seeded; $ty=[string]$sd.cell_types; Say "DIAG layout ${lt}: seeded export [$($sd.key)] rows=$($sd.rows) error=[$($sd.error)] cell_types=[$ty] notes=[$($sd.notes_title)]"
+        Check ((-not $sd.error) -and ([int]$sd.rows -ge 1)) "layout ${lt}: the seeded $($sd.key) export was written with real rows and read back (rows $($sd.rows))"
+        Check (([string]$sd.notes_title).Length -gt 0 -and ([string]$sd.notes_title) -notmatch 'ONE FOR ALL GOOD') "layout ${lt}: the seeded $($sd.key) export has the Arabic notes title"
+        if($sd.key -eq 'loyalty'){ Check (($ty -match 'النقاط=Number( |$)') -and ($ty -match ([regex]::Escape('القيمة ج.م')+'=Number( |$)'))) "layout ${lt}: loyalty export: points and value cells are real numbers (types read back)" }
+        if($sd.key -eq 'price tiers'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('السعر ج.م')+'=Number( |$)')) -and ($ty -match 'الباركود=Text( |$)')) "layout ${lt}: price tier export: price cells are real numbers, barcode text (types read back)" }
+        if($sd.key -eq 'controlled register'){ Check (($ty -match 'الكمية=Number( |$)') -and ($ty -match 'الهوية=Text( |$)') -and ($ty -match 'الروشتة=Text( |$)')) "layout ${lt}: controlled register export: quantity cells are real numbers, patient ID and prescription number stay text (types read back)" } }
       if($pg.PSObject.Properties['error'] -and $pg.error){ Check $false "layout ${lt}: page [$($pg.title)] could not be opened or measured: $($pg.error)" }
       Check ($c.Count -eq 0) "layout ${lt}: page [$($pg.title)] no cut text (in-app measurement; picture $($pg.picture))$(if($c.Count){': ' + (($c | Select-Object -First 5) -join ' ;; ')})"
     }
