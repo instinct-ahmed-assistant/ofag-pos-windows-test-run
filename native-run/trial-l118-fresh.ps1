@@ -798,7 +798,15 @@ function NativeSalesExportClick(){
   $btn=ById $main 'SalesExportButton' 8; if(-not $btn){ Check $false "$tag the sales export button SalesExportButton was not found on the sales page"; FailDiag "$tag-nobutton"; return }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed SalesExportButton" }catch{ Check $false "$tag Invoke failed: $($_.Exception.Message)"; return }
   NativeSaveFlow $file @('رقم البيع','الإجمالي ج.م','رقم الوردية','المعدود ج.م') 0 $tag }
+function NativePartyExportClick($labels,$pageId,$gridId,$btnId,$file,$headers,$tag){
+  if(Test-Path $file){ Remove-Item $file -Force }
+  if(-not (NavTo $labels $tag $gridId)){ return }
+  $btn=ById $main $btnId 8; if(-not $btn){ Check $false "$tag the export button $btnId was not found on the page"; FailDiag "$tag-nobutton"; return }
+  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed: $($_.Exception.Message)"; return }
+  NativeSaveFlow $file $headers 0 $tag }
 function NativeExportClicks(){
+  NativePartyExportClick @('العملاء','Customers') 'customers' 'CustomersGrid' 'CustExportButton' (Join-Path $OutDir 'native-customers.xlsx') @('العميل','حد الائتمان ج.م','الحالة') 'native-export-customers'
+  NativePartyExportClick @('الموردون','Suppliers') 'suppliers' 'SuppliersGrid' 'SupExportButton' (Join-Path $OutDir 'native-suppliers.xlsx') @('المورد','المشتريات ج.م','الرصيد المستحق ج.م') 'native-export-suppliers'
   NativeSalesExportClick
   NativeExportClick 'loyalty' 'LoyaltyExport' (Join-Path $OutDir 'native-loyalty.xlsx') @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
   NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
@@ -863,7 +871,9 @@ function LayoutSweep($lt){
         Check ((-not $sd.error) -and ([int]$sd.rows -ge 1)) "layout ${lt}: the seeded $($sd.key) export was written with real rows and read back (rows $($sd.rows))"
         Check (([string]$sd.notes_title).Length -gt 0 -and ([string]$sd.notes_title) -notmatch 'ONE FOR ALL GOOD') "layout ${lt}: the seeded $($sd.key) export has the Arabic notes title"
         if($sd.key -eq 'loyalty'){ Check (($ty -match 'النقاط=Number( |$)') -and ($ty -match ([regex]::Escape('القيمة ج.م')+'=Number( |$)'))) "layout ${lt}: loyalty export: points and value cells are real numbers (types read back)" }
-        if($sd.key -eq 'sales and shifts'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('الإجمالي ج.م')+'=Number ')) -and ($ty -match 'رقم البيع=Text ') -and ($ty -match ([regex]::Escape('المبيعات ج.م')+'=Number')) -and ($ty -match ([regex]::Escape('رصيد الافتتاح ج.م')+'=Number')) -and ($ty -match 'رقم الوردية=Text')) "layout ${lt}: sales and shifts export: totals, opening and sales amounts are real numbers, sale and shift ids stay text (types read back from both sheets)" }
+        if($sd.key -eq 'sales and shifts'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('الإجمالي ج.م')+'=Number ')) -and ($ty -match 'رقم البيع=Text ') -and ($ty -match ([regex]::Escape('المبيعات ج.م')+'=Number')) -and ($ty -match ([regex]::Escape('رصيد الافتتاح ج.م')+'=Number')) -and ($ty -match 'رقم الوردية=Text') -and ($ty -match ([regex]::Escape('المعدود ج.م')+'=empty')) -and ($ty -match 'الإغلاق=empty')) "layout ${lt}: sales and shifts export: totals, opening and sales amounts are real numbers, sale and shift ids stay text, the open shift's counted and closing cells are truly blank (types read back from both sheets; empty = no cell written)" }
+        if($sd.key -eq 'customers'){ Check (([int]$sd.rows -ge 1) -and ($ty -match ([regex]::Escape('حد الائتمان ج.م')+'=Number')) -and ($ty -match ([regex]::Escape('عليه ج.م')+'=Number')) -and ($ty -match 'الهاتف=Text') -and ($ty -match 'العميل=Text')) "layout ${lt}: customers export: limit and owed amounts are real numbers, phone and name stay text (types read back)" }
+        if($sd.key -eq 'suppliers'){ Check (([int]$sd.rows -ge 1) -and ($ty -match 'الهاتف=Text') -and ($ty -match 'المورد=Text')) "layout ${lt}: suppliers export: phone and name stay text, at least one supplier row (types read back: $ty)" }
         if($sd.key -eq 'price tiers'){ Check (([int]$sd.rows -ge 2) -and ($ty -match ([regex]::Escape('السعر ج.م')+'=Number( |$)')) -and ($ty -match 'الباركود=Text( |$)')) "layout ${lt}: price tier export: price cells are real numbers, barcode text (types read back)" }
         if($sd.key -eq 'controlled register'){ Check (($ty -match 'الكمية=Number( |$)') -and ($ty -match 'الهوية=Text( |$)') -and ($ty -match 'الروشتة=Text( |$)')) "layout ${lt}: controlled register export: quantity cells are real numbers, patient ID and prescription number stay text (types read back)" } }
       if($pg.PSObject.Properties['error'] -and $pg.error){ Check $false "layout ${lt}: page [$($pg.title)] could not be opened or measured: $($pg.error)" }
