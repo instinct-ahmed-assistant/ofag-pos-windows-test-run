@@ -743,7 +743,8 @@ $script:StkWin='الجرد الفعلي المحلي'
 function FindStkWin($sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -ceq $script:StkWin -and $w.Current.ClassName -ne '#32770' -and (ById $w 'StocktakeBatches' 0)){ return $w } }catch{} }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function StkGone($sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (FindStkWin 0)){ return $true }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $false }
 # l242: cell text clipping check from the app's own measurement (in-app state "clipped": cell text wider than its cell, inside the visible part of a table). It is app-reported evidence, not UI Automation and not pixels; the screenshot decides. Needs the state file (the app rewrites it every 0.7 s).
-function ClipCheck($gridId,$tag){ try{ Start-Sleep -Milliseconds 1300; $js=StateRead; if(-not $js -or -not $js.PSObject.Properties['clipped']){ Say "INFO clip ${tag}: no in-app clipped-cell data"; return }
+function ClipCheck($gridId,$tag){ try{ Start-Sleep -Milliseconds 1300; $js=$null; for($try=0;$try -lt 8;$try++){ $js=StateRead; if($js -and $js.PSObject.Properties['clipped']){ break }; $js=$null; Start-Sleep -Milliseconds 700 }
+    if(-not $js){ Check $false "clip: the in-app clipped-cell data could not be read after 8 tries, so table $gridId ($tag) was NOT measured (l297: this used to be only an INFO line)"; return }
     $mine=@(@($js.clipped) | Where-Object { $_ -like "$gridId|*" })
     if($mine.Count -gt 0 -and $js.PSObject.Properties['settle']){ foreach($sl in @($js.settle | Where-Object { $_ -like "$gridId *" } | Select-Object -Last 4)){ Say "DIAG settle: $sl" }; if(-not @($js.settle | Where-Object { $_ -like "$gridId *" })){ Say "DIAG settle: no Settle round logged for $gridId (the feedback pass did not run or the log is empty)" } }
     Check ($mine.Count -eq 0) "clip: no cell text is cut inside table $gridId ($tag; in-app measurement, not pixels)$(if($mine.Count){': ' + (($mine | Select-Object -First 6) -join ' ;; ')})" }catch{ Say "INFO clip ${tag} failed: $($_.Exception.Message)" } }
@@ -759,6 +760,38 @@ function HdrCheck($gridId,$tag){
     if(-not $inside -or $hit){ Say "FAIL $tag header [$($h.Current.Name)] is cut off (outside the grid edge or under the scrollbar; UIA bounds, confirm in the screenshot)"; $script:fails++ } }
 }
 # l248: fast layout sweep. The app opens every page itself and reports the cut text of each page plus a window picture (in-app measurement; the pictures decide). With POS_LAYOUT_ONLY=1 the run ends right after the sweep, so a layout cycle takes minutes.
+# l297: real export buttons of the loyalty, price-tier, register and stocktake windows, pressed through UI Automation, with the REAL Save As dialog (file name typed the same way the Excel-page export is, the proven route), then the file checked. The windows are opened by the in-app hook on a temporary synthetic database. File-level evidence only: headers present and numeric cells counted from the xlsx XML.
+function XlsxFacts($file,$headers){ $r=@{ ok=$false; headers=0; numeric=0; why='' }
+  try{ Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[System.IO.Compression.ZipFile]::OpenRead($file); $all=''; $sheets=@()
+    foreach($en in $z.Entries){ if($en.FullName -eq 'xl/sharedStrings.xml' -or $en.FullName -like 'xl/worksheets/*.xml'){ $sr=New-Object System.IO.StreamReader($en.Open()); $t=$sr.ReadToEnd(); $sr.Dispose(); $all+=$t; if($en.FullName -like 'xl/worksheets/*.xml'){ $sheets+=$t } } }
+    $z.Dispose(); foreach($h in $headers){ if($all.Contains($h)){ $r.headers++ } }
+    foreach($sh in $sheets){ foreach($m in [regex]::Matches($sh,'<(?:\w+:)?c ([^>]*)>\s*<(?:\w+:)?v>')){ if($m.Groups[1].Value -notmatch ' t="'){ $r.numeric++ } } }
+    $r.ok=$true }catch{ $r.why=$_.Exception.Message }
+  return $r }
+function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
+  if(-not (Guard $tag)){ return }
+  if(Test-Path $file){ Remove-Item $file -Force }
+  $res=StateCmd 'exportwin' $key; if($res -ne "exportwin=opened"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
+  $btn=$null; $end=(Get-Date).AddSeconds(12); do{ foreach($w in @(AllWinsDeep)){ try{ $b=ById $w $btnId 0; if($b){ $btn=$b; break } }catch{} }; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
+  if(-not $btn){ Check $false "$tag the export button $btnId was not found in the open window"; FailDiag "$tag-nobutton"; [void](StateCmd 'exportwin' 'close'); return }
+  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed on $btnId : $($_.Exception.Message)"; [void](StateCmd 'exportwin' 'close'); return }
+  $dl=@(WaitOpenDialog 15 $tag @('Save As')); if($dl.Count -ne 1){ Check $false "$tag exactly one Save As dialog opened (found $($dl.Count))"; [void](StateCmd 'exportwin' 'close'); return }
+  Check $true "$tag the real Save As dialog opened from the real button"
+  $h=[int64]$dl[0].Current.NativeWindowHandle; $fg=FgOurs; if(-not $fg){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$h); Start-Sleep -Milliseconds 500 }catch{}; $fg=FgOurs }
+  if(-not $fg){ Check $false "$tag app not foreground for typing the file name"; return }
+  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 300; foreach($ch in $file.ToCharArray()){ if(-not (FgOurs)){ Check $false "$tag foreground lost while typing"; return }; [System.Windows.Forms.SendKeys]::SendWait((EscKey $ch)); Start-Sleep -Milliseconds 15 }
+  Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $end=(Get-Date).AddSeconds(25); do{ Start-Sleep -Milliseconds 700 }while(-not (Test-Path $file) -and (Get-Date) -lt $end); Start-Sleep 2
+  $ex=Test-Path $file; Check $ex "$tag the file exists at the typed path after the real save dialog"
+  if(FindModal){ [void](ModalDismiss "$tag-done") }
+  if($ex){ $f=XlsxFacts $file $headers; Say "INFO $tag bytes=$((Get-Item $file).Length) headers=$($f.headers)/$($headers.Count) numeric_cells=$($f.numeric) read_error=[$($f.why)]"
+    Check ($f.ok -and $f.headers -eq $headers.Count) "$tag the saved file opens as xlsx and has all $($headers.Count) Arabic headers (read from the file)"
+    Check ($f.ok -and $f.numeric -ge $minNumeric) "$tag the saved file has at least $minNumeric real number cells (found $($f.numeric); counted from the xlsx XML)" }
+  Shot "$tag-after"; [void](StateCmd 'exportwin' 'close') }
+function NativeExportClicks(){
+  NativeExportClick 'loyalty' 'LoyaltyExport' (Join-Path $OutDir 'native-loyalty.xlsx') @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
+  NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
+  NativeExportClick 'register' 'CtrlRegExport' (Join-Path $OutDir 'native-register.xlsx') @('الدواء','الكمية','الهوية') 1 'native-export-register'
+  NativeExportClick 'stocktake' 'StocktakeExport' (Join-Path $OutDir 'native-stocktake.xlsx') @('الصنف','المتوقع','المعدود') 0 'native-export-stocktake' }
 function LayoutSweep($lt){
   try{
     $sf=$env:POS_UI_STATE; if(-not $sf){ Say "INFO layout sweep ${lt}: no state file"; return }
@@ -850,6 +883,7 @@ if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
   LayoutSweep 'after-login'
   DupCheck 'after-login'
+  NativeExportClicks
   if($env:POS_LAYOUT_ONLY -eq '1'){ if((Verdict) -ne 0){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec)"; exit 1 } else { Say 'RESULT PASSED layout-only'; exit 0 } }
   Shot '01-default-after-login'
   $r=@(RailDiag 'default-layout')
