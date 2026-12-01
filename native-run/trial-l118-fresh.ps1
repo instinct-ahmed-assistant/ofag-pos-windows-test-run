@@ -791,7 +791,7 @@ function NativeExportClicks(){
   NativeExportClick 'loyalty' 'LoyaltyExport' (Join-Path $OutDir 'native-loyalty.xlsx') @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
   NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
   NativeExportClick 'register' 'CtrlRegExport' (Join-Path $OutDir 'native-register.xlsx') @('الدواء','الكمية','الهوية') 1 'native-export-register'
-  NativeExportClick 'stocktake' 'StocktakeExport' (Join-Path $OutDir 'native-stocktake.xlsx') @('الصنف','المتوقع','المعدود') 0 'native-export-stocktake' }
+  NativeExportClick 'stocktake' 'StocktakeExport' (Join-Path $OutDir 'native-stocktake.xlsx') @('الصنف','المتوقع','المعدود') 4 'native-export-stocktake' }
 function LayoutSweep($lt){
   try{
     $sf=$env:POS_UI_STATE; if(-not $sf){ Say "INFO layout sweep ${lt}: no state file"; return }
