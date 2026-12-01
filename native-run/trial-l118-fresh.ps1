@@ -771,7 +771,9 @@ function XlsxFacts($file,$headers){ $r=@{ ok=$false; headers=0; numeric=0; why='
 function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   if(-not (Guard $tag)){ return }
   if(Test-Path $file){ Remove-Item $file -Force }
-  $res=StateCmd 'exportwin' $key; if($res -ne "exportwin=opened"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
+  $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
+  Say "INFO $tag hook answer [$res]"
+  if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
   $btn=$null; $end=(Get-Date).AddSeconds(12); do{ foreach($w in @(AllWinsDeep)){ try{ $b=ById $w $btnId 0; if($b){ $btn=$b; break } }catch{} }; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
   if(-not $btn){ Check $false "$tag the export button $btnId was not found in the open window"; FailDiag "$tag-nobutton"; [void](StateCmd 'exportwin' 'close'); return }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed on $btnId : $($_.Exception.Message)"; [void](StateCmd 'exportwin' 'close'); return }
