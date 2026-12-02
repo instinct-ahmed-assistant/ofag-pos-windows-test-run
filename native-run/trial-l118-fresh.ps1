@@ -787,6 +787,12 @@ function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
   Say "INFO $tag hook answer [$res]"
   if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
+  if($key -eq 'dayreview'){
+    # l313: WPF builds only the selected tab, so DrExport (on the expiry tab) does not exist until that tab is selected. Select DrTabExpiry through UI Automation first (l312 run 46825354262: no Button controls at all with DrTabToday selected).
+    $tabSel=$false; $tabEnd=(Get-Date).AddSeconds(12)
+    do{ foreach($w in @(AllWinsDeep)){ try{ $tb=ById $w 'DrTabExpiry' 0; if($tb){ try{ $tb.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $tabSel=$true; Say "STEP $tag selected the expiry tab DrTabExpiry" }catch{ Say "INFO $tag select on DrTabExpiry failed: $($_.Exception.Message)" }; break } }catch{} }; if(-not $tabSel){ Start-Sleep -Milliseconds 500 } }while(-not $tabSel -and (Get-Date) -lt $tabEnd)
+    Check $tabSel "$tag the expiry tab DrTabExpiry was found and selected before looking for DrExport"
+    Start-Sleep -Milliseconds 1200 }
   $btn=$null; $end=(Get-Date).AddSeconds(12); do{ foreach($w in @(AllWinsDeep)){ try{ $b=ById $w $btnId 0; if($b){ $btn=$b; break } }catch{} }; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
   if(-not $btn){ Check $false "$tag the export button $btnId was not found in the open window"; FailDiag "$tag-nobutton"; [void](StateCmd 'exportwin' 'close'); return }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed on $btnId : $($_.Exception.Message)"; [void](StateCmd 'exportwin' 'close'); return }
@@ -858,7 +864,7 @@ function LayoutSweep($lt){
     Copy-Item -Path $lf -Destination (Join-Path $dest 'layout-sweep.json') -ErrorAction SilentlyContinue
     Say "DIAG layout sweep ${lt}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent)"
     # l310: the Reports window pages 122 to 128 (refill and six report tables) must all be present in the sweep, so a missing page is a FAIL, not silence. ReportGrid is now a main table for the sideways-scroll rule (policy tightening, disclosed: before l310 a sideways scroll there was only an INFO line).
-    $rp=@(@($js.pages) | Where-Object { $_.index -ge 122 -and $_.index -le 129 }); Check ($rp.Count -ge 8) "layout ${lt}: the Reports window pages 122 to 129 are all in the sweep (found $($rp.Count) of 8)"
+    $rp=@(@($js.pages) | Where-Object { $_.index -ge 122 -and $_.index -le 130 }); Check ($rp.Count -ge 9) "layout ${lt}: the Reports window pages 122 to 130 are all in the sweep (found $($rp.Count) of 9)"
     foreach($pg in @($js.pages)){
       $c=@($pg.clipped)
       if($pg.PSObject.Properties['scrolling']){ $mainT=@('StockGrid','CustomersGrid','ShiftsGrid','DraftGrid','SalesGrid','CartGrid','ProductGrid','ExpiryGrid','SupUnassignedGrid','SuppliersGrid','ReportGrid'); $sc=@(@($pg.scrolling)); Check ($sc.Count -eq 0) "layout ${lt}: page [$($pg.title)] no table scrolls sideways (l282: every table now, not only the main work tables; hidden low-priority columns show under the row)$(if($sc.Count){': ' + ($sc -join ', ')})" }
