@@ -66,6 +66,7 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   Check ($ui -match "report_center_button=$bv" -and $ui -match "reports_window_button=$bv" -and $ui -match "area_reports=$bt") "staff: $tag in-app state: report center and reports buttons $bv, reports area $bt"
   Check ($ui -match "controlled_register_button=$bv" -and $ui -match "controlled_toggle_button=$bv" -and $ui -match "area_controlled=$bt") "staff: $tag in-app state: controlled register buttons $bv, controlled area $bt"
   Check ($ui -match "stock_rate_button=$bv" -and $ui -match "area_stock_reports=$bt") "staff: $tag in-app state: stock-rate button $bv, stock reports area $bt"
+  $sx=$(if($wantRep){ 'Visible' } else { 'Collapsed' }); Check ($ui -match "sales_export_button=$sx") "staff: $tag in-app state: sales and shifts export button $sx (needs sales and cash)"
   Check ($ui -match 'item_card_button=Visible') "staff: $tag in-app state: the item card button stays visible (items not denied)"
   [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
   $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
