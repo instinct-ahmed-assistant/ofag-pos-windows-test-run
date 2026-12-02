@@ -1,0 +1,121 @@
+﻿# l321 step list for per-person permissions, the staff accounts window and the forced first password. Dot-sourced by trial-l118-fresh.ps1 after the roles block (default on; env OFAG_STAFF=0 turns it off). Uses the driver's helpers. Synthetic accounts and passwords only; passwords are never logged.
+function StVal($w,$id,$text){ $e=ById $w $id 5; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text); return $true }catch{ Say "INFO staff: set $id failed: $($_.Exception.Message)"; return $false } }
+function StClick($w,$id){ $e=ById $w $id 5; if(-not $e){ Say "INFO staff: $id not found"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: invoke $id failed: $($_.Exception.Message)"; return $false } }
+function StText($w,$id){ $e=ById $w $id 3; if($e){ return [string]$e.Current.Name } else { return '(missing)' } }
+function StFg($w){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]([int]$w.Current.NativeWindowHandle)) }catch{}; Start-Sleep -Milliseconds 500; return (FgOurs) }
+function StTypePw($w,$id,$text){ $e=ById $w $id 5; if(-not $e){ return $false }; [void](StFg $w); try{ $e.SetFocus() }catch{}; Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
+  $tr=TypeSecret $text { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }; return [bool]$tr.ok }
+function StCombo($w,$id,$idx){ $c=ById $w $id 5; if(-not $c){ return $false }
+  try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 600
+    $items=@($c.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
+    if($items.Count -le $idx){ Say "INFO staff: combo $id has $($items.Count) items, wanted index $idx"; try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}; return $false }
+    $items[$idx].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500
+    try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}; Start-Sleep -Milliseconds 300; return $true
+  }catch{ Say "INFO staff: combo $id failed: $($_.Exception.Message)"; return $false } }
+function StRow($w,$user){ $g=ById $w 'StaffGrid' 5; if(-not $g){ return @() }
+  foreach($r in @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))){ $cells=@(CellNames $r); if($cells -contains $user){ return @{ row=$r; cells=$cells } } }
+  return @() }
+function StPick($w,$user){ $r=StRow $w $user; if(-not $r.row){ return $false }; try{ $r.row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: pick $user failed: $($_.Exception.Message)"; return $false } }
+function StForced(){ return (WinByTitle 'كلمة المرور المؤقتة' 6) }
+function StLoginTry($user,$pw,$tag){
+  $u=ById $main 'LoginUsername' 15; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
+  if(-not ($u -and $pb -and $lb)){ Say "INFO staff: $tag login ids not found"; return 'noids' }
+  [void](BringFg); try{ $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user) }catch{}
+  $pb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
+  $tr=TypeSecret $pw { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }
+  if(-not $tr.ok){ Say "INFO staff: $tag typing incomplete $($tr.typed)/$($tr.expected)"; return 'typing' }
+  try{ $lb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ return 'noinvoke' }
+  Start-Sleep 3
+  $fw=StForced; if($fw){ return 'forced' }
+  $md=FindModal; if($md){ Shot "dlg-staff-$tag-rejected"; try{ $md.SetFocus() }catch{}; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800; return 'rejected' }
+  $t=ById $main 'Tabs' 8; if($t -and -not $t.Current.IsOffscreen){ return 'tabs' }
+  return 'unknown' }
+function StChangeForced($newPw,$tag){
+  $fw=StForced; if(-not $fw){ return $false }
+  if(-not (StTypePw $fw 'PwNew' $newPw)){ return $false }
+  if(-not (StTypePw $fw 'PwConfirm' $newPw)){ return $false }
+  Shot "staff-$tag-forced-filled"
+  if(-not (StClick $fw 'PwSave')){ return $false }
+  Start-Sleep 3
+  $t=ById $main 'Tabs' 10; return [bool]($t -and -not $t.Current.IsOffscreen) }
+function StProbe($tag){ $r=StateCmd 'permprobe' 'x'; Say "INFO staff: $tag in-app probe [$r]"; return [string]$r }
+function StRecover(){
+  try{ $fw=StForced; if($fw){ [void](StClick $fw 'PwCancel') } }catch{}
+  try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
+  try{ $lo=ById $main 'LogoutButton' 3; if($lo -and -not $lo.Current.IsOffscreen){ [void](Logout) } }catch{}
+  [void](Login 'owner' $pwOwner 'owner-after-staff') }
+function StaffSteps(){
+  Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
+  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $ownC2='Fv4-Native-Own-C4'
+  $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
+  if(-not (StClick $main 'StaffAccountsButton')){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
+  $sw=WinByTitle 'حسابات الموظفين' 12
+  if(-not $sw){ Say 'FAIL staff: the staff accounts window did not open'; $script:fails++; StRecover; return }
+  Check ($true) 'staff: the staff accounts window opens from the top strip'; Shot 'staff-1-open'
+  # account 1: a cashier with one personal permission (purchasing: allowed)
+  $okA=(StVal $sw 'StaffUser' 'natcash1') -and (StTypePw $sw 'StaffTempPassword' $tmpC) -and (StCombo $sw 'StaffArea_purchasing' 2)
+  if(-not $okA){ Say 'NOTEXECUTED staff: could not fill the cashier form'; Shot 'staff-fill-cashier-failed'; StRecover; return }
+  Shot 'staff-2-cashier-form'
+  [void](StClick $sw 'StaffCreate'); $m1=StText $sw 'StaffMessage'; Say "INFO staff: message after create cashier [$m1]"
+  Check ($m1 -like '*تم إنشاء الحساب*natcash1*') 'staff: creating the cashier shows the success message'
+  $r1=StRow $sw 'natcash1'; Check (($r1.row) -and (@($r1.cells) -contains '1 بند') -and (@($r1.cells) -contains 'نشط')) "staff: the list shows natcash1 active with 1 personal item (cells: $((@($r1.cells)) -join ' | '))"
+  # account 2: a manager with one personal denial (purchasing: denied)
+  $okB=(StVal $sw 'StaffUser' 'natmgr1') -and (StTypePw $sw 'StaffTempPassword' $tmpM) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_purchasing' 1)
+  if(-not $okB){ Say 'NOTEXECUTED staff: could not fill the manager form'; Shot 'staff-fill-manager-failed'; StRecover; return }
+  Shot 'staff-3-manager-form'
+  [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
+  Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
+  $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
+  Shot 'staff-4-both-created'
+  if(-not (Logout)){ return }
+  # cashier: temporary password forces a change
+  $s1=StLoginTry 'natcash1' $tmpC 'cashier-temp'; Check ($s1 -eq 'forced') "staff: the cashier's temporary password opens the forced change window instead of the app (state $s1)"
+  if($s1 -ne 'forced'){ StRecover; return }
+  Shot 'staff-5-forced-window'
+  $fw=StForced; [void](StClick $fw 'PwCancel'); Start-Sleep 2
+  $lb=ById $main 'LoginUsername' 5; $t0=ById $main 'Tabs' 2; Check (($lb -ne $null) -and -not ($t0 -and -not $t0.Current.IsOffscreen)) 'staff: leaving the forced window keeps the person signed out'
+  $s1b=StLoginTry 'natcash1' $tmpC 'cashier-temp2'; if($s1b -ne 'forced'){ Say "FAIL staff: second sign-in with the temporary password (state $s1b)"; $script:fails++; StRecover; return }
+  $fw=StForced; $shortOk=(StTypePw $fw 'PwNew' 'short1') -and (StTypePw $fw 'PwConfirm' 'short1'); [void](StClick $fw 'PwSave'); $pm=StText $fw 'PwMessage'; Say "INFO staff: message after a too-short new password [$pm]"
+  Check ($shortOk -and $pm -ne '' -and $pm -ne '(missing)' -and (StForced)) 'staff: a too-short new password is refused and the window stays open'
+  Shot 'staff-6-short-refused'
+  $chg=StChangeForced $ownC 'cashier'; Check $chg 'staff: choosing a proper new password signs the cashier in'
+  if(-not $chg){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-7-cashier-in'
+  $cr=@(RailItemsEnglish); $cl=@($cr | ForEach-Object { if($_.Label){ $_.Label } else { $_.Raw } }); Say "INFO staff: cashier with a personal purchasing permission sees $($cl.Count) rail items: $($cl -join ' | ') (screens are still chosen by the role; see the report)"
+  $pc=StProbe 'cashier'
+  Check ($pc -match 'natcash1/Cashier' -and $pc -match 'purchasing=allowed' -and $pc -match 'items=allowed') 'staff: Core allows the cashier the purchasing area through the personal permission'
+  Check ($pc -match 'reports=refused') 'staff: Core still refuses the cashier the financial reports (not granted)'
+  if(-not (Logout)){ return }
+  # manager: a personal denial
+  $s2=StLoginTry 'natmgr1' $tmpM 'manager-temp'; Check ($s2 -eq 'forced') "staff: the manager's temporary password opens the forced change window (state $s2)"
+  if($s2 -ne 'forced'){ StRecover; return }
+  $chg2=StChangeForced $ownM 'manager'; Check $chg2 'staff: choosing a proper new password signs the manager in'
+  if(-not $chg2){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-8-manager-in'
+  $pm2=StProbe 'manager'
+  Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
+  if(-not (Logout)){ return }
+  # the temporary password no longer works after the change
+  $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
+  if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
+  if(-not (Login 'owner' $pwOwner 'owner-staff2')){ return }
+  # owner: reset the cashier, disable the manager
+  [void](StClick $main 'StaffAccountsButton'); $sw=WinByTitle 'حسابات الموظفين' 12
+  if(-not $sw){ Say 'FAIL staff: the staff accounts window did not reopen'; $script:fails++; StRecover; return }
+  $pk=StPick $sw 'natcash1'; Check $pk 'staff: the owner can pick natcash1 in the list'
+  if($pk){ Shot 'staff-9-cashier-picked'
+    $okR=StTypePw $sw 'StaffTempPassword' $rstC; [void](StClick $sw 'StaffReset'); $m3=StText $sw 'StaffMessage'; Say "INFO staff: message after reset [$m3]"
+    Check ($okR -and $m3 -like '*تم تعيين كلمة مرور مؤقتة*natcash1*') 'staff: the owner sets a new temporary password for the cashier' }
+  $pk2=StPick $sw 'natmgr1'; Check $pk2 'staff: the owner can pick natmgr1 in the list'
+  if($pk2){ [void](StClick $sw 'StaffToggleActive'); $m4=StText $sw 'StaffMessage'; Say "INFO staff: message after disable [$m4]"
+    $r4=StRow $sw 'natmgr1'; Check (($m4 -like '*تم تعطيل*natmgr1*') -and ($r4.row) -and (@($r4.cells) -contains 'معطّل')) "staff: the owner disables the manager and the list shows it (cells: $((@($r4.cells)) -join ' | '))"; Shot 'staff-10-manager-disabled' }
+  if(-not (Logout)){ return }
+  $s4=StLoginTry 'natcash1' $rstC 'cashier-reset'; Check ($s4 -eq 'forced') "staff: after the owner's reset the cashier is forced to choose a new password again (state $s4)"
+  if($s4 -eq 'forced'){ $chg3=StChangeForced $ownC2 'cashier2'; Check $chg3 'staff: the cashier signs in after choosing the new password'
+    if($chg3){ $pc2=StProbe 'cashier-after-reset'; Check ($pc2 -match 'purchasing=allowed') 'staff: the cashier keeps the personal permission after the reset'; [void](Logout) } else { StRecover; return } }
+  elseif($s4 -eq 'tabs'){ StRecover; return }
+  $s5=StLoginTry 'natmgr1' $ownM 'manager-disabled'; Check ($s5 -eq 'rejected') "staff: the disabled manager cannot sign in (state $s5)"
+  if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }
+  [void](Login 'owner' $pwOwner 'owner-after-staff')
+  Say 'INFO staff: step list ends; the owner is signed in again' }

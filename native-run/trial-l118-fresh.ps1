@@ -1473,6 +1473,7 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     } else { Say 'NOTEXECUTED roles: could not open the administration page' }
   }catch{ Say "FAIL roles block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
+  if($env:OFAG_STAFF -ne '0'){ try{ $sp3=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $sp3){ . $sp3; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
   if($env:OFAG_ASK -eq '1'){ try{ $ap=Join-Path $PSScriptRoot 'ask-steps.ps1'; if(Test-Path $ap){ . $ap; AskSteps } else { Say 'NOTEXECUTED ask: ask-steps.ps1 not found';} }catch{ Say "FAIL ask steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
   if($env:OFAG_JOURNEYS -eq '1'){ try{ $jp=Join-Path $PSScriptRoot 'journeys-steps.ps1'; if(Test-Path $jp){ . $jp; JourneySteps } else { Say 'NOTEXECUTED journeys: journeys-steps.ps1 not found';} }catch{ Say "FAIL journeys steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
   # ---- l134: invoice photo OCR on a real image (Windows OCR en-US, same path and reader as the draft receive screen). The image is drawn here with SYNTHETIC text; no real invoice. ----
