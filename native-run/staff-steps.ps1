@@ -56,6 +56,15 @@ function StScreens($tag,$wantProcurement){
   else {
     Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
     Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
+function StAreas($tag,$wantRefund,$wantPricing){
+  $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
+  $rv=$(if($wantRefund){ 'Visible' } else { 'Collapsed' }); $pv=$(if($wantPricing){ 'Visible' } else { 'Collapsed' })
+  Check ($ui -match "refund_button=$rv" -and $ui -match "area_refunds=$(if($wantRefund){'True'}else{'False'})") "staff: $tag in-app state: refund button $rv, refunds area $(if($wantRefund){'allowed'}else{'denied'})"
+  Check ($ui -match "price_tiers_button=$pv" -and $ui -match "area_pricing=$(if($wantPricing){'True'}else{'False'})") "staff: $tag in-app state: price tiers button $pv, pricing area $(if($wantPricing){'allowed'}else{'denied'})"
+  [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
+  $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
+  if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
+  else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" } }
 function StRecover(){
   try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
@@ -72,7 +81,7 @@ function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحت
   $r=StateCmd 'invoke' 'StaffAccountsButton'; Say "INFO staff: StaffAccountsButton opened by the in-app invoke (not out-of-process UI Automation): [$r]"; return ($r -like '*=invoked') }
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
-  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $ownC2='Fv4-Native-Own-C4'
+  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $tmpM2='Gx3-Native-Temp-M3'; $ownM2='Hw2-Native-Own-M4'; $ownC2='Fv4-Native-Own-C4'
   $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
   if(-not (StOpenStaff)){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
   $sw=WinByTitle 'حسابات الموظفين' 12
@@ -92,6 +101,11 @@ function StaffSteps(){
   [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
   Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
   $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
+  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1)
+  if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
+  Shot 'staff-3b-manager2-form'
+  [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
+  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '2 بند')) "staff: the second manager (refunds and pricing denied) is created and the list shows 2 personal items (cells: $((@($r5.cells)) -join ' | '))"
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -121,7 +135,15 @@ function StaffSteps(){
   $pm2=StProbe 'manager'
   Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
   StScreens 'manager' $false
+  StAreas 'manager-control' $true $true
   if(-not (Logout)){ return }
+  # manager 2: personal refunds and pricing denials (already signed out above)
+  $s6=StLoginTry 'natmgr2' $tmpM2 'manager2-temp'; Check ($s6 -eq 'forced') "staff: the second manager's temporary password opens the forced change window (state $s6)"
+  if($s6 -ne 'forced'){ StRecover; return }
+  $chg6=StChangeForced $ownM2 'manager2'; Check $chg6 'staff: choosing a proper new password signs the second manager in'
+  if(-not $chg6){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-8b-manager2-in'
+  StAreas 'manager2' $false $false
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
   if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
