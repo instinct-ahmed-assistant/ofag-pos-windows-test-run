@@ -40,6 +40,20 @@ function StChangeForced($newPw,$tag){
   Start-Sleep 3
   $t=ById $main 'Tabs' 10; return [bool]($t -and -not $t.Current.IsOffscreen) }
 function StProbe($tag){ $r=StateCmd 'permprobe' 'x'; Say "INFO staff: $tag in-app probe [$r]"; return [string]$r }
+function StScreens($tag,$wantProcurement){
+  $rail=@(RailItemsEnglish); $labels=@($rail | ForEach-Object { if($_.Label){ $_.Label } else { $_.Raw } }); Say "INFO staff: $tag rail has $($labels.Count) items: $($labels -join ' | ')"
+  $hasPage=(@($labels | Where-Object { $_ -match 'Products|الأصناف والمشتريات' }).Count -ge 1)
+  $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
+  $nav=NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'
+  $btn=ById $main 'ProcurementOpenButton' 2; if(-not $btn){ $btn=ExpandMoreQuiet 'ProcurementOpenButton' }
+  Shot "staff-$tag-inventory-page"
+  Check ($hasPage -and $nav) "staff: $tag has the Products and Purchasing page in the rail and can open it (rail $hasPage, opened $nav)"
+  if($wantProcurement){
+    Check ($btn -ne $null) "staff: $tag (personal purchasing GRANT) sees the Procurement button on that page (UI Automation)"
+    Check ($ui -match 'procurement_button=Visible') "staff: $tag in-app state agrees: Procurement button Visible" }
+  else {
+    Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
+    Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
 function StRecover(){
   try{ $fw=StForced; if($fw){ [void](StClick $fw 'PwCancel') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
@@ -82,7 +96,7 @@ function StaffSteps(){
   $chg=StChangeForced $ownC 'cashier'; Check $chg 'staff: choosing a proper new password signs the cashier in'
   if(-not $chg){ StRecover; return }
   Start-Sleep 2; Shot 'staff-7-cashier-in'
-  $cr=@(RailItemsEnglish); $cl=@($cr | ForEach-Object { if($_.Label){ $_.Label } else { $_.Raw } }); Say "INFO staff: cashier with a personal purchasing permission sees $($cl.Count) rail items: $($cl -join ' | ') (screens are still chosen by the role; see the report)"
+  StScreens 'cashier' $true
   $pc=StProbe 'cashier'
   Check ($pc -match 'natcash1/Cashier' -and $pc -match 'purchasing=allowed' -and $pc -match 'items=allowed') 'staff: Core allows the cashier the purchasing area through the personal permission'
   Check ($pc -match 'reports=refused') 'staff: Core still refuses the cashier the financial reports (not granted)'
@@ -95,6 +109,7 @@ function StaffSteps(){
   Start-Sleep 2; Shot 'staff-8-manager-in'
   $pm2=StProbe 'manager'
   Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
+  StScreens 'manager' $false
   if(-not (Logout)){ return }
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
