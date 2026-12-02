@@ -107,11 +107,11 @@ function StaffSteps(){
   [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
   Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
   $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
-  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1)
+  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1) -and (StCombo $sw 'StaffArea_cash' 1) -and (StCombo $sw 'StaffArea_stock_control' 1)
   if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
-  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '5 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports denied) is created and the list shows 5 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '7 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake denied) is created and the list shows 7 personal items (cells: $((@($r5.cells)) -join ' | '))"
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -149,7 +149,7 @@ function StaffSteps(){
   $chg6=StChangeForced $ownM2 'manager2'; Check $chg6 'staff: choosing a proper new password signs the second manager in'
   if(-not $chg6){ StRecover; return }
   Start-Sleep 2; Shot 'staff-8b-manager2-in'
-  $md2=$null; try{ $md2=FindModal }catch{}; Check (-not $md2) 'staff: signing in as the second manager (personal reports, controlled and stock-report denials) opens no error dialog'
+  $md2=$null; try{ $md2=FindModal }catch{}; Check (-not $md2) 'staff: signing in as the second manager (personal reports, controlled, stock-report, cash and stocktake denials) opens no error dialog'
   if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
   StAreas 'manager2' $false $false $false
   if(-not (Logout)){ return }
