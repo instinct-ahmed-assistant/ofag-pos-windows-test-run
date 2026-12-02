@@ -815,6 +815,7 @@ function NativeExportClicks(){
   NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
   NativeExportClick 'register' 'CtrlRegExport' (Join-Path $OutDir 'native-register.xlsx') @('الدواء','الكمية','الهوية') 1 'native-export-register'
   NativeExportClick 'stocktake' 'StocktakeExport' (Join-Path $OutDir 'native-stocktake.xlsx') @('الصنف','المتوقع','المعدود') 4 'native-export-stocktake'
+  NativeExportClick 'heldpurchases' 'HpExport' (Join-Path $OutDir 'native-heldpurchases.xlsx') @('رقم الفاتورة','المورد','التكلفة ج.م') 4 'native-export-heldpurchases'
   # l302: the customers, suppliers and sales exports navigate away from the sale page; the fast-sale step after this block reads ScanCode and StockGrid WITHOUT navigating (it relied on the app still being on the sale page, as after login). Go back to the sale page on purpose and say so; a failed return is a FAIL from NavTo itself.
   Say 'INFO native-export-return: returning to the sale page (BEFORE this was missing: l300 dpi125 failed with StockGrid not found)'
   if(NavTo @('البيع','Sales') 'native-export-return-to-sale' 'StockGrid'){ Check ($null -ne (Pick 'ScanCode' 6)) 'native exports: the sale page is showing again (ScanCode present) before the fast-sale step' } }
