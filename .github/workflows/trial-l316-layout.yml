@@ -1,4 +1,4 @@
-name: "POS l315 LAYOUT-ONLY sweep (100 and 125 percent) (manual run, synthetic data only)"
+name: "POS l316 LAYOUT-ONLY sweep (100 and 125 percent) (manual run, synthetic data only)"
 on: workflow_dispatch
 permissions:
   contents: read
@@ -17,8 +17,8 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l315-TRIAL-candidate-win-x64.zip'
-          $pinZip='e10bc842014f9f0d765d6a3e3725b41e5aa66a5834855653266fc6be29f71234'
+          $zip='./POS-l316-TRIAL-candidate-win-x64.zip'
+          $pinZip='a087998459c32843d8dfdab23186049add3c848003b907e44f5f866bd18f9db7'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -44,11 +44,11 @@ jobs:
           OFAG_BUSINESS: '1'
           OFAG_JOURNEYS: '1'
           OFAG_ASK: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l315-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-layout') -ExpectZipSha e10bc842014f9f0d765d6a3e3725b41e5aa66a5834855653266fc6be29f71234 -ExpectExeSha e3554cfc5809b81ca04dfc46da4c36ad1c2a4bf64265ba93f17c54f903255c92 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l316-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-layout') -ExpectZipSha a087998459c32843d8dfdab23186049add3c848003b907e44f5f866bd18f9db7 -ExpectExeSha dfb41d16a080cb04010a82233ae21171242ca5e2f653c8d6d1547430da0ef54a -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pos-l315-layout${{ matrix.scale }}-evidence
+          name: pos-l316-layout${{ matrix.scale }}-evidence
           path: ${{ runner.temp }}/evidence-layout
           retention-days: 1
           if-no-files-found: warn
