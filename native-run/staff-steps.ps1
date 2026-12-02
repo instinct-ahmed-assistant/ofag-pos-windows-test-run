@@ -149,6 +149,8 @@ function StaffSteps(){
   $chg6=StChangeForced $ownM2 'manager2'; Check $chg6 'staff: choosing a proper new password signs the second manager in'
   if(-not $chg6){ StRecover; return }
   Start-Sleep 2; Shot 'staff-8b-manager2-in'
+  $md2=$null; try{ $md2=FindModal }catch{}; Check (-not $md2) 'staff: signing in as the second manager (personal reports, controlled and stock-report denials) opens no error dialog'
+  if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
   StAreas 'manager2' $false $false $false
   if(-not (Logout)){ return }
   # the temporary password no longer works after the change
