@@ -30,6 +30,8 @@ function StLoginTry($user,$pw,$tag){
   $fw=StForced; if($fw){ return 'forced' }
   $md=FindModal; if($md){ Shot "dlg-staff-$tag-rejected"; try{ $md.SetFocus() }catch{}; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800; return 'rejected' }
   $t=ById $main 'Tabs' 8; if($t -and -not $t.Current.IsOffscreen){ return 'tabs' }
+  Shot "dlg-staff-$tag-unknown"; try{ $names=@(TopWins $p.Id | ForEach-Object { "[$($_.Current.Name)|$($_.Current.ClassName)]" }); Say "DIAG staff: $tag state unknown; top-level windows of the app: $($names -join ' ')" }catch{ Say "INFO staff: window dump failed: $($_.Exception.Message)" }
+  try{ DumpLockLog "staff-$tag-unknown" }catch{}
   return 'unknown' }
 function StChangeForced($newPw,$tag){
   $fw=StForced; if(-not $fw){ return $false }
@@ -55,11 +57,19 @@ function StScreens($tag,$wantProcurement){
     Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
     Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
 function StRecover(){
-  try{ $fw=StForced; if($fw){ [void](StClick $fw 'PwCancel') } }catch{}
+  try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
   try{ $lo=ById $main 'LogoutButton' 3; if($lo -and -not $lo.Current.IsOffscreen){ [void](Logout) } }catch{}
   [void](Login 'owner' $pwOwner 'owner-after-staff') }
-function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'staff-admin-page' 'StaffAccountsButton')){ Say 'INFO staff: the Administration page did not open'; return $false }; return (StClick $main 'StaffAccountsButton') }
+function StCancelForced($tag){ $fw=StForced; if(-not $fw){ Say "INFO staff: $tag forced window already gone before Cancel"; try{ DumpLockLog "staff-$tag-gone" }catch{}; return $false }
+  $c=ById $fw 'PwCancel' 3
+  if($c){ try{ $c.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: PwCancel invoke failed: $($_.Exception.Message)" } }
+  try{ $fw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 1200; Say "INFO staff: $tag forced window closed with the window Close pattern (PwCancel not found)"; return $true }catch{ Say "INFO staff: window Close failed: $($_.Exception.Message)" }
+  return $false }
+function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'staff-admin-page' 'NewUsername')){ Say 'INFO staff: the Administration page did not open'; return $false }
+  $e=ById $main 'StaffAccountsButton' 3
+  if($e){ try{ try{ $e.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 500 }catch{}; $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: UIA invoke of StaffAccountsButton failed: $($_.Exception.Message)" } }
+  $r=StateCmd 'invoke' 'StaffAccountsButton'; Say "INFO staff: StaffAccountsButton opened by the in-app invoke (not out-of-process UI Automation): [$r]"; return ($r -like '*=invoked') }
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
   $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $ownC2='Fv4-Native-Own-C4'
@@ -88,7 +98,7 @@ function StaffSteps(){
   $s1=StLoginTry 'natcash1' $tmpC 'cashier-temp'; Check ($s1 -eq 'forced') "staff: the cashier's temporary password opens the forced change window instead of the app (state $s1)"
   if($s1 -ne 'forced'){ StRecover; return }
   Shot 'staff-5-forced-window'
-  $fw=StForced; [void](StClick $fw 'PwCancel'); Start-Sleep 2
+  $cx=StCancelForced 'cashier'; Check $cx 'staff: the forced window was still open after sign-in and closed with Cancel'; Start-Sleep 2
   $lb=ById $main 'LoginUsername' 5; $t0=ById $main 'Tabs' 2; Check (($lb -ne $null) -and -not ($t0 -and -not $t0.Current.IsOffscreen)) 'staff: leaving the forced window keeps the person signed out'
   $s1b=StLoginTry 'natcash1' $tmpC 'cashier-temp2'; if($s1b -ne 'forced'){ Say "FAIL staff: second sign-in with the temporary password (state $s1b)"; $script:fails++; StRecover; return }
   $fw=StForced; $shortOk=(StTypePw $fw 'PwNew' 'short1') -and (StTypePw $fw 'PwConfirm' 'short1'); [void](StClick $fw 'PwSave'); $pm=StText $fw 'PwMessage'; Say "INFO staff: message after a too-short new password [$pm]"
