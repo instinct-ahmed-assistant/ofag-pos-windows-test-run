@@ -56,11 +56,17 @@ function StScreens($tag,$wantProcurement){
   else {
     Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
     Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
-function StAreas($tag,$wantRefund,$wantPricing){
+function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
   $rv=$(if($wantRefund){ 'Visible' } else { 'Collapsed' }); $pv=$(if($wantPricing){ 'Visible' } else { 'Collapsed' })
   Check ($ui -match "refund_button=$rv" -and $ui -match "area_refunds=$(if($wantRefund){'True'}else{'False'})") "staff: $tag in-app state: refund button $rv, refunds area $(if($wantRefund){'allowed'}else{'denied'})"
   Check ($ui -match "price_tiers_button=$pv" -and $ui -match "area_pricing=$(if($wantPricing){'True'}else{'False'})") "staff: $tag in-app state: price tiers button $pv, pricing area $(if($wantPricing){'allowed'}else{'denied'})"
+  # l326: report, stock-report and controlled-register buttons follow the personal rules (in-app state; not UI Automation)
+  $bv=$(if($wantRep){ 'Visible' } else { 'Collapsed' }); $bt=$(if($wantRep){'True'}else{'False'})
+  Check ($ui -match "report_center_button=$bv" -and $ui -match "reports_window_button=$bv" -and $ui -match "area_reports=$bt") "staff: $tag in-app state: report center and reports buttons $bv, reports area $bt"
+  Check ($ui -match "controlled_register_button=$bv" -and $ui -match "controlled_toggle_button=$bv" -and $ui -match "area_controlled=$bt") "staff: $tag in-app state: controlled register buttons $bv, controlled area $bt"
+  Check ($ui -match "stock_rate_button=$bv" -and $ui -match "area_stock_reports=$bt") "staff: $tag in-app state: stock-rate button $bv, stock reports area $bt"
+  Check ($ui -match 'item_card_button=Visible') "staff: $tag in-app state: the item card button stays visible (items not denied)"
   [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
   $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
   if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
@@ -101,11 +107,11 @@ function StaffSteps(){
   [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
   Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
   $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
-  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1)
+  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1)
   if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
-  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '2 بند')) "staff: the second manager (refunds and pricing denied) is created and the list shows 2 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '5 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports denied) is created and the list shows 5 personal items (cells: $((@($r5.cells)) -join ' | '))"
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -135,7 +141,7 @@ function StaffSteps(){
   $pm2=StProbe 'manager'
   Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
   StScreens 'manager' $false
-  StAreas 'manager-control' $true $true
+  StAreas 'manager-control' $true $true $true
   if(-not (Logout)){ return }
   # manager 2: personal refunds and pricing denials (already signed out above)
   $s6=StLoginTry 'natmgr2' $tmpM2 'manager2-temp'; Check ($s6 -eq 'forced') "staff: the second manager's temporary password opens the forced change window (state $s6)"
@@ -143,7 +149,8 @@ function StaffSteps(){
   $chg6=StChangeForced $ownM2 'manager2'; Check $chg6 'staff: choosing a proper new password signs the second manager in'
   if(-not $chg6){ StRecover; return }
   Start-Sleep 2; Shot 'staff-8b-manager2-in'
-  StAreas 'manager2' $false $false
+  StAreas 'manager2' $false $false $false
+  if(-not (Logout)){ return }
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
   if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
