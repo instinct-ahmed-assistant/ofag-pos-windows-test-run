@@ -59,14 +59,15 @@ function StRecover(){
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
   try{ $lo=ById $main 'LogoutButton' 3; if($lo -and -not $lo.Current.IsOffscreen){ [void](Logout) } }catch{}
   [void](Login 'owner' $pwOwner 'owner-after-staff') }
+function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'staff-admin-page' 'StaffAccountsButton')){ Say 'INFO staff: the Administration page did not open'; return $false }; return (StClick $main 'StaffAccountsButton') }
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
   $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $ownC2='Fv4-Native-Own-C4'
   $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
-  if(-not (StClick $main 'StaffAccountsButton')){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
+  if(-not (StOpenStaff)){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
   $sw=WinByTitle 'حسابات الموظفين' 12
   if(-not $sw){ Say 'FAIL staff: the staff accounts window did not open'; $script:fails++; StRecover; return }
-  Check ($true) 'staff: the staff accounts window opens from the top strip'; Shot 'staff-1-open'
+  Check ($true) 'staff: the staff accounts window opens from the Administration page'; Shot 'staff-1-open'
   # account 1: a cashier with one personal permission (purchasing: allowed)
   $okA=(StVal $sw 'StaffUser' 'natcash1') -and (StTypePw $sw 'StaffTempPassword' $tmpC) -and (StCombo $sw 'StaffArea_purchasing' 2)
   if(-not $okA){ Say 'NOTEXECUTED staff: could not fill the cashier form'; Shot 'staff-fill-cashier-failed'; StRecover; return }
@@ -116,7 +117,7 @@ function StaffSteps(){
   if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
   if(-not (Login 'owner' $pwOwner 'owner-staff2')){ return }
   # owner: reset the cashier, disable the manager
-  [void](StClick $main 'StaffAccountsButton'); $sw=WinByTitle 'حسابات الموظفين' 12
+  [void](StOpenStaff); $sw=WinByTitle 'حسابات الموظفين' 12
   if(-not $sw){ Say 'FAIL staff: the staff accounts window did not reopen'; $script:fails++; StRecover; return }
   $pk=StPick $sw 'natcash1'; Check $pk 'staff: the owner can pick natcash1 in the list'
   if($pk){ Shot 'staff-9-cashier-picked'
