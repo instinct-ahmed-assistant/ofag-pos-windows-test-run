@@ -71,7 +71,18 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
   $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
   if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
-  else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" } }
+  else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" }
+  # l332: the Inventory page as a picture, and the denied buttons absent from the UI Automation tree (collapsed controls are not in the tree)
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"
+    foreach($bn in @('ReportCenterButton','ReportsWindowButton','StockRateButton','ControlledRegisterButton','ControlledToggleButton')){ $be=ById $main $bn 2
+      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } } }
+  else { Say "INFO staff: $tag could not open the Inventory page for the picture" } }
+# l332: open a window from the Inventory page by its button, take a picture, close it with the Window pattern. Pictures only; failures are INFO, not FAIL.
+function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "INFO staff: $btnId not found for the $tag picture"; return }
+    try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}
+    $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Shot $tag
+    foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -eq '#32770'){ continue }; if([object]::ReferenceEquals($w,$main)){ continue }; if([string]$w.Current.NativeWindowHandle -eq [string]$main.Current.NativeWindowHandle){ continue }; $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 800 }catch{} }
+  }catch{ Say "INFO staff: $tag picture step error $($_.Exception.Message)" } }
 function StRecover(){
   try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
@@ -176,4 +187,6 @@ function StaffSteps(){
   $s5=StLoginTry 'natmgr1' $ownM 'manager-disabled'; Check ($s5 -eq 'rejected') "staff: the disabled manager cannot sign in (state $s5)"
   if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }
   [void](Login 'owner' $pwOwner 'owner-after-staff')
+  # l332: owner pictures of three windows that had none (day review, report center, stock rate)
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
   Say 'INFO staff: step list ends; the owner is signed in again' }
