@@ -1,4 +1,4 @@
-name: "POS l343 native Windows probe (manual run, synthetic data only)"
+name: "POS l344 native Windows probe (manual run, synthetic data only)"
 on: workflow_dispatch
 permissions:
   contents: read
@@ -13,8 +13,8 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l343-TRIAL-candidate-win-x64.zip'
-          $pinZip='75130d83fcc6b8b86076b51bf1d81ea9c12136d8ca5bc6ba87b8362fdf3687f3'
+          $zip='./POS-l344-TRIAL-candidate-win-x64.zip'
+          $pinZip='7ab033d3fd77670b2380370208871f1f41ebc190ba55f9c69834dbcc708c8c0d'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -35,7 +35,7 @@ jobs:
           OFAG_BUSINESS: '1'
           OFAG_JOURNEYS: '1'
           OFAG_ASK: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l343-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence') -ExpectZipSha 75130d83fcc6b8b86076b51bf1d81ea9c12136d8ca5bc6ba87b8362fdf3687f3 -ExpectExeSha 4d25f5290be05483c5eee87e8add894bd77592a49913172b4a9c7964b5a87149 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l344-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence') -ExpectZipSha 7ab033d3fd77670b2380370208871f1f41ebc190ba55f9c69834dbcc708c8c0d -ExpectExeSha 201ae2887ed3e49354d568a666f6b80772d45ad485af212d5ede3eae622ac2e9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'Phone monitor: decrypt the document fetched back from the server with Node (independent implementation)'
         if: always()
         shell: pwsh
@@ -66,8 +66,8 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l343-TRIAL-candidate-win-x64.zip'
-          $pinZip='75130d83fcc6b8b86076b51bf1d81ea9c12136d8ca5bc6ba87b8362fdf3687f3'
+          $zip='./POS-l344-TRIAL-candidate-win-x64.zip'
+          $pinZip='7ab033d3fd77670b2380370208871f1f41ebc190ba55f9c69834dbcc708c8c0d'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -91,7 +91,7 @@ jobs:
           OFAG_BUSINESS: '1'
           OFAG_JOURNEYS: '1'
           OFAG_ASK: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l343-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 75130d83fcc6b8b86076b51bf1d81ea9c12136d8ca5bc6ba87b8362fdf3687f3 -ExpectExeSha 4d25f5290be05483c5eee87e8add894bd77592a49913172b4a9c7964b5a87149 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l344-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 7ab033d3fd77670b2380370208871f1f41ebc190ba55f9c69834dbcc708c8c0d -ExpectExeSha 201ae2887ed3e49354d568a666f6b80772d45ad485af212d5ede3eae622ac2e9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
