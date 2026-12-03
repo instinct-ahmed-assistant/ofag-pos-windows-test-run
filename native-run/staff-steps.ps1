@@ -73,9 +73,9 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
   else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" }
   # l332: the Inventory page as a picture, and the denied buttons absent from the UI Automation tree (collapsed controls are not in the tree)
-  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"; StInvPictures "staff-$tag"
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"; StInvPictures "staff-$tag"; StMore $true  # l334: the action buttons are collapsed (absent from UIA) until InvMoreExpander is expanded, so the absence checks below only mean something while it is open
     foreach($bn in @('ReportCenterButton','ReportsWindowButton','StockRateButton','ControlledRegisterButton','ControlledToggleButton')){ $be=ById $main $bn 2
-      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } } }
+      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } }; StMore $false }
   else { Say "INFO staff: $tag could not open the Inventory page for the picture" } }
 # l332: open a window from the Inventory page by its button, take a picture, close it with the Window pattern. Pictures only; failures are INFO, not FAIL.
 function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "INFO staff: $btnId not found for the $tag picture"; return }
@@ -84,16 +84,22 @@ function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "
     foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -eq '#32770'){ continue }; if([object]::ReferenceEquals($w,$main)){ continue }; if([string]$w.Current.NativeWindowHandle -eq [string]$main.Current.NativeWindowHandle){ continue }; $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 800 }catch{} }
   }catch{ Say "INFO staff: $tag picture step error $($_.Exception.Message)" } }
 # l332b: scroll the Inventory page so the report/controlled button group is on screen, then take pictures (top of the scroller, then the group). Denied buttons are collapsed, so an always-shown neighbour is the anchor.
-function StInvPictures($tag){ try{ $anchor=$null; foreach($an in @('AskButton','ItemToolsButton','BusinessToolsButton','LoyaltyButton')){ $anchor=ById $main $an 2; if($anchor){ break } }
-    if(-not $anchor){ Say "INFO staff: $tag no anchor button found for the Inventory picture"; Shot "$tag-inventory-noanchor"; return }
-    $walker=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $par=$walker.GetParent($anchor); $tops=0
-    while($par -and $tops -lt 40){ $tops++; $sp=$null; try{ $sp=$par.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{}
-      if($sp -and $sp.Current.VerticallyScrollable){ try{ $sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,0) }catch{} }
-      $par=$walker.GetParent($par) }
-    Start-Sleep -Milliseconds 700; Shot "$tag-inventory-top"
-    try{ $anchor.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 700 }catch{}
-    Shot "$tag-inventory-buttons"
-  }catch{ Say "INFO staff: $tag inventory picture error $($_.Exception.Message)" } }
+function StInvPictures($tag){ $ec=$null; try{
+    # l334: the action buttons live in InvMoreOverlay/InvMoreScroll (200 px high, own scroll bar), which is Collapsed until the InvMoreExpander (header: كل الإجراءات) is expanded, so they are absent from UIA until then. l333 looked for them without expanding it.
+    $x=ById $main 'InvMoreExpander' 3
+    if(-not $x){ Say "INFO staff: $tag InvMoreExpander not found for the Inventory picture"; Shot "$tag-inventory-noexpander"; return }
+    $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if([string]$ec.Current.ExpandCollapseState -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 1200 }
+    $sc=ById $main 'InvMoreScroll' 3; $sp=$null
+    if($sc){ try{ $sp=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{} }
+    Say "INFO staff: $tag InvMoreScroll found=$([bool]$sc) scrollable=$(if($sp){ $sp.Current.VerticallyScrollable } else { 'n/a' })"
+    foreach($pct in @(0,50,100)){ if($sp -and $sp.Current.VerticallyScrollable){ try{ $sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$pct); Start-Sleep -Milliseconds 700 }catch{ Say "INFO staff: $tag scroll $pct failed $($_.Exception.Message)" } }
+      Shot "$tag-inventory-more-$pct"; if(-not ($sp -and $sp.Current.VerticallyScrollable)){ break } }
+    $seen=@(); foreach($bn in @('DayReviewButton','ReportCenterButton','AskButton','ReportsWindowButton','ItemToolsButton','BusinessToolsButton','LoyaltyButton')){ if(ById $main $bn 1){ $seen+=$bn } }
+    Say "INFO staff: $tag buttons found by UI Automation after expanding: $($seen -join ',')"
+  }catch{ Say "INFO staff: $tag inventory picture error $($_.Exception.Message)" }
+  }
+function StMore($open){ try{ $x=ById $main 'InvMoreExpander' 2; if($x){ $e=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $st=[string]$e.Current.ExpandCollapseState; if($open -and $st -ne 'Expanded'){ $e.Expand(); Start-Sleep -Milliseconds 1000 } elseif((-not $open) -and $st -eq 'Expanded'){ $e.Collapse(); Start-Sleep -Milliseconds 700 } } }catch{ Say "INFO staff: StMore error $($_.Exception.Message)" } }
 function StRecover(){
   try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
