@@ -73,7 +73,7 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
   else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" }
   # l332: the Inventory page as a picture, and the denied buttons absent from the UI Automation tree (collapsed controls are not in the tree)
-  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"; StInvPictures "staff-$tag"
     foreach($bn in @('ReportCenterButton','ReportsWindowButton','StockRateButton','ControlledRegisterButton','ControlledToggleButton')){ $be=ById $main $bn 2
       if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } } }
   else { Say "INFO staff: $tag could not open the Inventory page for the picture" } }
@@ -83,6 +83,17 @@ function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "
     $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Shot $tag
     foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -eq '#32770'){ continue }; if([object]::ReferenceEquals($w,$main)){ continue }; if([string]$w.Current.NativeWindowHandle -eq [string]$main.Current.NativeWindowHandle){ continue }; $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 800 }catch{} }
   }catch{ Say "INFO staff: $tag picture step error $($_.Exception.Message)" } }
+# l332b: scroll the Inventory page so the report/controlled button group is on screen, then take pictures (top of the scroller, then the group). Denied buttons are collapsed, so an always-shown neighbour is the anchor.
+function StInvPictures($tag){ try{ $anchor=$null; foreach($an in @('AskButton','ItemToolsButton','BusinessToolsButton','LoyaltyButton')){ $anchor=ById $main $an 2; if($anchor){ break } }
+    if(-not $anchor){ Say "INFO staff: $tag no anchor button found for the Inventory picture"; Shot "$tag-inventory-noanchor"; return }
+    $walker=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $par=$walker.GetParent($anchor); $tops=0
+    while($par -and $tops -lt 40){ $tops++; $sp=$null; try{ $sp=$par.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{}
+      if($sp -and $sp.Current.VerticallyScrollable){ try{ $sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,0) }catch{} }
+      $par=$walker.GetParent($par) }
+    Start-Sleep -Milliseconds 700; Shot "$tag-inventory-top"
+    try{ $anchor.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 700 }catch{}
+    Shot "$tag-inventory-buttons"
+  }catch{ Say "INFO staff: $tag inventory picture error $($_.Exception.Message)" } }
 function StRecover(){
   try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
   try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
@@ -188,5 +199,5 @@ function StaffSteps(){
   if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }
   [void](Login 'owner' $pwOwner 'owner-after-staff')
   # l332: owner pictures of three windows that had none (day review, report center, stock rate)
-  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StInvPictures 'staff-owner'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
   Say 'INFO staff: step list ends; the owner is signed in again' }
