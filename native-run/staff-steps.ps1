@@ -56,7 +56,7 @@ function StScreens($tag,$wantProcurement){
   else {
     Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
     Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
-function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
+function StAreas($tag,$wantRefund,$wantPricing,$wantRep,$wantAlt=$true){
   $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
   $rv=$(if($wantRefund){ 'Visible' } else { 'Collapsed' }); $pv=$(if($wantPricing){ 'Visible' } else { 'Collapsed' })
   Check ($ui -match "refund_button=$rv" -and $ui -match "area_refunds=$(if($wantRefund){'True'}else{'False'})") "staff: $tag in-app state: refund button $rv, refunds area $(if($wantRefund){'allowed'}else{'denied'})"
@@ -67,6 +67,7 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   Check ($ui -match "controlled_register_button=$bv" -and $ui -match "controlled_toggle_button=$bv" -and $ui -match "area_controlled=$bt") "staff: $tag in-app state: controlled register buttons $bv, controlled area $bt"
   Check ($ui -match "stock_rate_button=$bv" -and $ui -match "area_stock_reports=$bt") "staff: $tag in-app state: stock-rate button $bv, stock reports area $bt"
   $sx=$(if($wantRep){ 'Visible' } else { 'Collapsed' }); Check ($ui -match "sales_export_button=$sx") "staff: $tag in-app state: sales and shifts export button $sx (needs sales and cash)"
+  $av=$(if($wantAlt){ 'Visible' } else { 'Collapsed' }); Check ($ui -match "alternatives_button=$av" -and $ui -match "area_alternatives=$(if($wantAlt){'True'}else{'False'})") "staff: $tag in-app state: alternatives button $av, alternatives area $(if($wantAlt){'allowed'}else{'denied'})"
   Check ($ui -match 'item_card_button=Visible') "staff: $tag in-app state: the item card button stays visible (items not denied)"
   [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
   $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
@@ -75,8 +76,15 @@ function StAreas($tag,$wantRefund,$wantPricing,$wantRep){
   # l332: the Inventory page as a picture, and the denied buttons absent from the UI Automation tree (collapsed controls are not in the tree)
   if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"; StInvPictures "staff-$tag"; StMore $true  # l334: the action buttons are collapsed (absent from UIA) until InvMoreExpander is expanded, so the absence checks below only mean something while it is open
     foreach($bn in @('ReportCenterButton','ReportsWindowButton','StockRateButton','ControlledRegisterButton','ControlledToggleButton')){ $be=ById $main $bn 2
-      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } }; StMore $false }
+      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } }; StMore $false; StSidePanel $tag $wantAlt }
   else { Say "INFO staff: $tag could not open the Inventory page for the picture" } }
+# l344: open the Inventory side panel (it starts collapsed and is absent from UIA), take a picture, and check the alternatives button against the item card button, which proves the panel is open. UIA presence only; the in-app state check in StAreas is the other evidence.
+function StSidePanel($tag,$wantAlt){ try{ $tg=ById $main 'InvPanelToggleButton' 2; if(-not $tg){ Say "INFO staff: $tag InvPanelToggleButton not found for the side panel picture"; return }
+    $ic=ById $main 'ItemCardButton' 2; $opened=$false; if(-not $ic){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; $opened=$true; $ic=ById $main 'ItemCardButton' 2 }
+    if($ic){ $ab=ById $main 'AlternativesButton' 2; Shot "staff-$tag-inventory-sidepanel"; if($wantAlt){ Check ($ab -ne $null) "staff: $tag sees the alternatives button in the open Inventory side panel (UI Automation; the item card button is present, so the panel is open)" } else { Check ($ab -eq $null) "staff: $tag (personal alternatives DENY) does not see the alternatives button in the open Inventory side panel while the item card button is present (UI Automation)" } }
+    else { Say "NOTEXECUTED staff: $tag side panel did not open, so the alternatives button check was not made" }
+    if($opened){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 600 }
+  }catch{ Say "INFO staff: $tag side panel step: $($_.Exception.Message)" } }
 # l332: open a window from the Inventory page by its button, take a picture, close it with the Window pattern. Pictures only; failures are INFO, not FAIL.
 function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "INFO staff: $btnId not found for the $tag picture"; return }
     try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}
@@ -137,11 +145,11 @@ function StaffSteps(){
   [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
   Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
   $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
-  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1) -and (StCombo $sw 'StaffArea_cash' 1) -and (StCombo $sw 'StaffArea_stock_control' 1)
+  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1) -and (StCombo $sw 'StaffArea_cash' 1) -and (StCombo $sw 'StaffArea_stock_control' 1) -and (StCombo $sw 'StaffArea_alternatives' 1)
   if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
-  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '7 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake denied) is created and the list shows 7 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -181,7 +189,7 @@ function StaffSteps(){
   Start-Sleep 2; Shot 'staff-8b-manager2-in'
   $md2=$null; try{ $md2=FindModal }catch{}; Check (-not $md2) 'staff: signing in as the second manager (personal reports, controlled, stock-report, cash and stocktake denials) opens no error dialog'
   if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
-  StAreas 'manager2' $false $false $false
+  StAreas 'manager2' $false $false $false $false
   if(-not (Logout)){ return }
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
@@ -191,7 +199,7 @@ function StaffSteps(){
   [void](StOpenStaff); $sw=WinByTitle 'حسابات الموظفين' 12
   if(-not $sw){ Say 'FAIL staff: the staff accounts window did not reopen'; $script:fails++; StRecover; return }
   $pk=StPick $sw 'natcash1'; Check $pk 'staff: the owner can pick natcash1 in the list'
-  if($pk){ Shot 'staff-9-cashier-picked'
+  if($pk){ Shot 'staff-9-cashier-picked'; try{ $ssp=$null; foreach($sc in @($sw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Pane))))){ try{ $q=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($q.Current.VerticallyScrollable){ $ssp=$q; break } }catch{} }; if($ssp){ $ssp.SetScrollPercent(-1,100); Start-Sleep -Milliseconds 800; $ac=ById $sw 'StaffArea_alternatives' 5; Check ($ac -ne $null) 'staff: the permissions editor lists the 15th area (alternatives) after scrolling to the bottom'; Shot 'staff-9b-areas-bottom'; $ssp.SetScrollPercent(-1,0); Start-Sleep -Milliseconds 400 } else { Say 'NOTEXECUTED staff: no vertically scrollable element found for the areas picture' } }catch{ Say "INFO staff: areas scroll step: $($_.Exception.Message)" }
     $okR=StTypePw $sw 'StaffTempPassword' $rstC; [void](StClick $sw 'StaffReset'); $m3=StText $sw 'StaffMessage'; Say "INFO staff: message after reset [$m3]"
     Check ($okR -and $m3 -like '*تم تعيين كلمة مرور مؤقتة*natcash1*') 'staff: the owner sets a new temporary password for the cashier' }
   $pk2=StPick $sw 'natmgr1'; Check $pk2 'staff: the owner can pick natmgr1 in the list'
