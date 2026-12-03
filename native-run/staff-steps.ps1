@@ -93,6 +93,7 @@ function StInvPictures($tag){ $ec=$null; try{
     $sc=ById $main 'InvMoreScroll' 3; $sp=$null
     if($sc){ try{ $sp=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{} }
     Say "INFO staff: $tag InvMoreScroll found=$([bool]$sc) scrollable=$(if($sp){ $sp.Current.VerticallyScrollable } else { 'n/a' })"
+    foreach($pct in @(0,50,100)){ $im=StateCmd 'invmore' "$pct"; Start-Sleep -Milliseconds 900; Say "INFO staff: $tag in-app invmore $pct%: [$im]"; Shot "$tag-inventory-inapp-$pct" }  # l337: the same scroller driven from inside the app (measured), because the UI Automation scroll of l334 showed only the add-item form
     foreach($pct in @(0,50,100)){ if($sp -and $sp.Current.VerticallyScrollable){ try{ $sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$pct); Start-Sleep -Milliseconds 700 }catch{ Say "INFO staff: $tag scroll $pct failed $($_.Exception.Message)" } }
       Shot "$tag-inventory-more-$pct"; if(-not ($sp -and $sp.Current.VerticallyScrollable)){ break } }
     $seen=@(); foreach($bn in @('DayReviewButton','ReportCenterButton','AskButton','ReportsWindowButton','ItemToolsButton','BusinessToolsButton','LoyaltyButton')){ if(ById $main $bn 1){ $seen+=$bn } }
