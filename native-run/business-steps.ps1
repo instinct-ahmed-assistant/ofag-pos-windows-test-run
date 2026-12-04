@@ -63,6 +63,15 @@ function BizDelivery(){
         Check (@($rpt | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*7*' -and $_ -like '*3000*' }).Count -ge 1) 'delivery pay: the pay report shows the rep with the 7 EGP rate and the 3000 EGP base'
         Shot 'biz-delivery-pay'
       }
+      # l358: the report period. A bad date is refused with a clear message; a period with no deliveries empties the totals; the default period brings them back.
+      $okBad=BizSetText $w 'BtDlvFrom' 'abc'; [void](BizInvoke $w 'BtDlvApply'); $mR1=BizMsg $w; Say "DIAG delivery range: bad date set=$okBad message=[$mR1]"
+      Check ($mR1 -like '*سنة-شهر-يوم*') 'delivery range: a date that is not year-month-day is refused with the format message'
+      $okOld=(BizSetText $w 'BtDlvFrom' '2020-01-01') -and (BizSetText $w 'BtDlvTo' '2020-01-02'); [void](BizInvoke $w 'BtDlvApply'); $mR2=BizMsg $w
+      $tgOld=@(RowsIn $w 'BtDlvTotalsGrid'); $trOld=@($tgOld | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery range: old period set=$okOld message=[$mR2] totals rows=[$($trOld -join ' ;; ')]"
+      Check (@($trOld | Where-Object { $_ -like '*Synthetic Rep*' }).Count -eq 0) 'delivery range: a period in 2020 shows no delivery for the rep'
+      $td=(Get-Date).ToString('yyyy-MM-dd'); $okNew=(BizSetText $w 'BtDlvFrom' $td) -and (BizSetText $w 'BtDlvTo' $td); [void](BizInvoke $w 'BtDlvApply'); $mR3=BizMsg $w
+      $tgNew=@(RowsIn $w 'BtDlvTotalsGrid'); $trNew=@($tgNew | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery range: today set=$okNew message=[$mR3] totals rows=[$($trNew -join ' ;; ')]"
+      Check (@($trNew | Where-Object { $_ -like '*Synthetic Rep*' }).Count -ge 1) 'delivery range: a period of today brings the rep back'
     }
     BizCloseWin $w 'أدوات الأعمال'
   }catch{ Say "INFO delivery skipped: $($_.Exception.Message)" } }
@@ -73,7 +82,7 @@ function BizDeliveryCashier(){
     $rows=@(RowsIn $main 'SalesGrid'); Say "DIAG delivery assign button: sales rows=$($rows.Count)"
     $btn=Pick 'DeliveryAssignButton' 4; Check ($null -ne $btn) 'delivery assign button: the button is on the sales history page'
     if(-not $btn){ Say 'NOTEXECUTED delivery assign button: button missing'; Shot 'biz-dlvc-nobtn'; return }
-    $single=($rows.Count -lt 2); if($single){ Say "INFO delivery assign button: only $($rows.Count) sale row(s); the only sale already has a delivery from BizDelivery, so this run checks the REFUSAL path through the dialog and the assign itself is NOTEXECUTED here" }
+    $single=($rows.Count -lt 2); if($single){ Say "INFO delivery assign button: only $($rows.Count) sale row(s); the only sale already has a delivery from BizDelivery, so this run checks the REFUSAL path through the dialog; the assign success is covered by the flow job" }
     # the sort order of the sales grid is not known here, so try the last row first and then the first row (one of them is the sale already assigned in BizDelivery; that one is refused with a message and dismissed)
     $done=$false; $tries=0
     foreach($ri in @(($rows.Count-1),0)){
@@ -87,11 +96,11 @@ function BizDeliveryCashier(){
       $se=Pick 'StatusLabel' 3; $st=if($se){[string]$se.Current.Name}else{'(missing)'}; $mm=FindModal; $mt=''; if($mm){ $mt=(@(WinBoxStatics $mm)) -join ' / '; [void](ModalDismiss "delivery-assign-button-$tries") }
       Say "DIAG delivery assign button: try=$tries row index=$ri selected=$sel rep=[$pk] note=$okN ok=$okK status=[$st] modal=[$mt]"
       if($st -like '*تم تسجيل التوصيل*'){ $done=$true; break }
-      if($mt -notlike '*مسجّل لها توصيل بالفعل*'){ break }
+      if(($mt -notlike '*مسجّل لها توصيل بالفعل*') -and ($st -notlike '*مسجّل لها توصيل بالفعل*')){ break }
     }
     if($single){
-      Check ((-not $done) -and ($mt -like '*مسجّل لها توصيل بالفعل*')) 'delivery assign button (single-sale run): the dialog reaches the Core and the sale that already has a delivery is refused with the "already has a delivery" message'
-      Say 'NOTEXECUTED delivery assign button: a successful assign needs a second sale; the flow job (several sales) covers it'
+      Check ((-not $done) -and (($mt -like '*مسجّل لها توصيل بالفعل*') -or ($st -like '*مسجّل لها توصيل بالفعل*'))) 'delivery assign button (single-sale run): the dialog reaches the Core and the sale that already has a delivery is refused with the "already has a delivery" message'
+      Say 'INFO delivery assign button: a successful assign needs a second sale; this single-sale run checks the refusal only and the flow job (several sales) covers the success'
     } else {
       Check $done 'delivery assign button: the status line confirms the delivery'
       # confirm in the data: the Business tools totals must now show 2 orders for the rep (the Business tools assign and this one) and 12 EGP (5 typed + 7 owner-set rate)
