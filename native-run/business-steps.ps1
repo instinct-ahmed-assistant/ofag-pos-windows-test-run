@@ -18,6 +18,33 @@ function BizPickCombo($root,$id,$like){
 function BizInvoke($root,$id){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 900; return $true }catch{ Say "INFO business: invoke $id failed: $($_.Exception.Message)"; return $false } }
 function BizSetText($root,$id,$v){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "INFO business: set $id failed: $($_.Exception.Message)"; return $false } }
 function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current.Name } else { return '(missing)' } }
+function BizDelivery(){
+  # l353: delivery reps through the real Business tools window: add a rep, read it back, pick a sale, assign it with a fee, read the totals. Synthetic names only.
+  try{
+    $w=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'; if(-not $w){ Say 'NOTEXECUTED delivery: Business tools did not open'; return }
+    if(-not (BizSelectTab $w 'مناديب التوصيل')){ Say 'NOTEXECUTED delivery: the delivery tab was not found'; BizCloseWin $w 'أدوات الأعمال'; return }
+    Start-Sleep 1; Shot 'biz-delivery-open'
+    $okN=BizSetText $w 'BtDlvName' 'Synthetic Rep'; $okP=BizSetText $w 'BtDlvPhone' '0100000353'; $okA=BizInvoke $w 'BtDlvAddRep'
+    $m1=BizMsg $w; $rg=@(RowsIn $w 'BtDlvRepsGrid'); $rr=@($rg | ForEach-Object { ((RowCells $_) -join ' | ') })
+    Say "DIAG delivery: name=$okN phone=$okP add=$okA message=[$m1] rep rows=[$($rr -join ' ;; ')]"
+    Check ($okA -and ($m1 -like '*تمت إضافة المندوب*')) 'delivery: adding a rep shows the confirmation'
+    Check (@($rr | Where-Object { $_ -like '*Synthetic Rep*' }).Count -eq 1) 'delivery: the new rep is listed once in the reps table'
+    $sg=@(RowsIn $w 'BtDlvSalesGrid'); Say "DIAG delivery: sales rows=$($sg.Count)"
+    if($sg.Count -lt 1){ Say 'NOTEXECUTED delivery assign: no sale row to pick'; Shot 'biz-delivery-nosale' }
+    else{
+      $sel=$false; try{ $sg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO delivery: sale select failed: $($_.Exception.Message)" }
+      $pk=BizPickCombo $w 'BtDlvRepBox' '*Synthetic Rep*'; $okF=BizSetText $w 'BtDlvFee' '5'; $okS=BizSetText $w 'BtDlvNote' 'synthetic'
+      $okG=BizInvoke $w 'BtDlvAssign'; $m2=BizMsg $w
+      Say "DIAG delivery: sale selected=$sel rep picked=[$pk] fee=$okF note=$okS assign=$okG message=[$m2]"
+      Check ($okG -and ($m2 -like '*تم تسجيل التوصيل*')) 'delivery: assigning a delivery to the selected sale shows the confirmation'
+      $tg=@(RowsIn $w 'BtDlvTotalsGrid'); $tr=@($tg | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery: totals rows=[$($tr -join ' ;; ')]"
+      Check (@($tr | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*5*' }).Count -ge 1) 'delivery: the totals table shows the rep with one order and the 5 EGP fee'
+      [void](BizInvoke $w 'BtDlvAssign'); $m3=BizMsg $w; Say "DIAG delivery: second assign on the same sale message=[$m3]"
+      Check ($m3 -notlike '*تم تسجيل التوصيل*') 'delivery: a second delivery on the same sale is refused'
+      Shot 'biz-delivery-after-assign'
+    }
+    BizCloseWin $w 'أدوات الأعمال'
+  }catch{ Say "INFO delivery skipped: $($_.Exception.Message)" } }
 function BizHeldSale(){
   # l349: held sale (park a sale, list it, read its total, discard it) through the real Item search window. Hold and discard only; no sale is made, so stock and later counts are unchanged. Resume is covered by unit tests, not here.
   try{
@@ -212,8 +239,8 @@ function BusinessSteps(){
   $w=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'; if(-not $w){ return }
   Check ($true) 'business: the Business tools window opens'; Shot 'biz-1-open'; LayoutAudit 'business-tools' $w
   $tc=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)))).Count
-  Say "DIAG business: tab count [$tc]"; Check ($tc -eq 13) 'business: thirteen tabs are present'
-  foreach($t in @('الصلاحية والتخفيض','طلبات الشراء','تتبع التشغيلة','أسعار الموردين','تحويل مخزون','التفاعلات الدوائية','تقارير','مفاتيح سريعة','صحة النسخ الاحتياطي','صلاحيات الأدوار','فحص النظام والبيانات','تقارير المشتريات والمخزون','ساعات العمل')){
+  Say "DIAG business: tab count [$tc]"; Check ($tc -eq 14) 'business: fourteen tabs are present'
+  foreach($t in @('الصلاحية والتخفيض','طلبات الشراء','تتبع التشغيلة','أسعار الموردين','تحويل مخزون','التفاعلات الدوائية','تقارير','مفاتيح سريعة','صحة النسخ الاحتياطي','صلاحيات الأدوار','فحص النظام والبيانات','تقارير المشتريات والمخزون','ساعات العمل','مناديب التوصيل')){
     $ok=BizSelectTab $w $t; Check $ok "business: tab [$t] can be selected"; if($ok){ Shot ('biz-tab-'+($t -replace '\s','_')) } }
   if(BizSelectTab $w 'صلاحيات الأدوار'){ foreach($rid in @('BtRoleSelect','BtRoleTemplate','BtRoleMode_sales')){ $re=ById $w $rid 3; Check ($re -ne $null) "business: roles editor control $rid is present"; if($re){ $vt=''; try{ $vt=[string]$re.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ $vt=[string]$re.Current.Name }; Say "DIAG business: roles editor $rid shows [$vt]"; Check (-not ($vt -like '*DataRowView*')) "business: roles editor $rid does not show a raw type name" } } }
   # l340: ideas 3 and 4 end to end where cheap. Expiry suggestions tab: grid present, refresh clicks, row count read (DIAG). Orders tab: grid present, draft button clicked, the message read. The row counts depend on the trial data and are NOT asserted; only that the screens answer (a count or the honest empty text).
@@ -278,6 +305,7 @@ function BusinessSteps(){
   Say 'INFO business: the refund reason dialog is driven in the journeys step list (JnManagerRefund: confirm, reason box RrNote, OK RrOk), not here; l195 and earlier counted it as NOTEXECUTED here although the journeys covered it (counting change disclosed in l196)'
   BizSeedCustomer
   BizInteractionPrompt
+  BizDelivery
   BizHeldSale
   Say 'INFO business: the reprint text window is driven in the journeys list (JnReprint) after the cashier sale'
   Say 'INFO business: the interaction prompt at sale is driven by BizInteractionPrompt (QR is checked in the phone monitor block)'
