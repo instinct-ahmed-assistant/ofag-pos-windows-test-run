@@ -42,6 +42,9 @@ function BizDelivery(){
       $tg=@(RowsIn $w 'BtDlvTotalsGrid'); $tr=@($tg | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery: totals rows=[$($tr -join ' ;; ')]"
       Check (@($tr | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*5*' }).Count -ge 1) 'delivery: the totals table shows the rep with one order and the 5 EGP fee'
       # the app rebinds the sales grid and the rep combo after a save (Load), so the selection is gone; the l356 run showed "الفاتورة غير موجودة" for a second press with nothing selected. Select the same sale and the rep again first.
+      # l357: with nothing selected the app now says "choose a sale first" (it said "sale not found" in l356)
+      [void](BizInvoke $w 'BtDlvAssign'); $m3a=BizMsg $w; Say "DIAG delivery: assign with nothing selected message=[$m3a]"
+      Check ($m3a -like '*اختر فاتورة أولًا*') 'delivery: pressing assign with no sale selected says to choose a sale first'
       $sg2=@(RowsIn $w 'BtDlvSalesGrid'); $sel2=$false; try{ $sg2[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel2=$true }catch{ Say "INFO delivery: re-select sale failed: $($_.Exception.Message)" }
       $pk2=BizPickCombo $w 'BtDlvRepBox' '*Synthetic Rep*' $true; Say "DIAG delivery: second assign re-selected sale=$sel2 rep=[$pk2]"
       [void](BizInvoke $w 'BtDlvAssign'); $m3=BizMsg $w; Say "DIAG delivery: second assign on the same sale message=[$m3]"
