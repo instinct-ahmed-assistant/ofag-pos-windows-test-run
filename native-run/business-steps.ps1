@@ -119,6 +119,8 @@ function BizReceiptPreview(){
     Check ($null -ne $bar) 'receipt preview: the Code 128 barcode of the receipt number is on the receipt'
     foreach($needle in @('طريقة الدفع','نقدي','الصنف','الوحدة','الكمية','الإجمالي','14 يومًا','عنوان تجريبي','01000000000')){ Check ($joined -like "*$needle*") "receipt preview: the receipt shows [$needle]" }
     Check ($joined -notlike '*إيصال تجريبي*') 'receipt preview: no test disclaimer line'
+    Check (($joined -like '*علبة*') -or ($joined -like '*شريط*')) 'receipt preview: the unit column shows علبة or شريط (l364 rule), not the old generic unit'
+    Check ($joined -notlike '*| وحدة |*') 'receipt preview: no row shows the old generic unit وحدة'
     Check ($joined -notlike '*خصم:*') 'receipt preview: no discount line'
     foreach($b in @($mono,$bar)){ if($b){ $r=$b.Current.BoundingRectangle; Say "DIAG receipt preview: element [$($b.Current.Name)] size=$((SafeI $r.Width))x$((SafeI $r.Height))"; Check (((SafeI $r.Width) -ge 40) -and ((SafeI $r.Height) -ge 20)) "receipt preview: [$($b.Current.Name)] is drawn at a readable size" } }
     try{ $rw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO receipt preview: close failed: $($_.Exception.Message)" }
@@ -178,6 +180,16 @@ function BizDelivery(){
       $td=(Get-Date).ToString('yyyy-MM-dd'); $okNew=(BizSetText $w 'BtDlvFrom' $td) -and (BizSetText $w 'BtDlvTo' $td); [void](BizInvoke $w 'BtDlvApply'); $mR3=BizMsg $w
       $tgNew=@(RowsIn $w 'BtDlvTotalsGrid'); $trNew=@($tgNew | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery range: today set=$okNew message=[$mR3] totals rows=[$($trNew -join ' ;; ')]"
       Check (@($trNew | Where-Object { $_ -like '*Synthetic Rep*' }).Count -ge 1) 'delivery range: a period of today brings the rep back'
+      # l364: the two delivery Excel exports through the real Save As dialog (same proven save route as the other exports). File-level evidence: Arabic headers and number cells read from the xlsx XML.
+      if(-not (Get-Command NativeSaveFlow -ErrorAction SilentlyContinue)){ Say 'NOTEXECUTED delivery export: NativeSaveFlow helper missing' }
+      else{
+        $fPay=(Join-Path $OutDir 'native-delivery-pay.xlsx'); $fStm=(Join-Path $OutDir 'native-delivery-statement.xlsx'); foreach($ff in @($fPay,$fStm)){ if(Test-Path $ff){ Remove-Item $ff -Force } }
+        $pg2=@(RowsIn $w 'BtDlvPayGrid'); $pr2=@($pg2 | Where-Object { ((RowCells $_) -join ' | ') -like '*Synthetic Rep*' } | Select-Object -First 1)
+        if($pr2.Count -gt 0){ try{ $pr2[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO delivery export: pay row select failed: $($_.Exception.Message)" } }
+        Start-Sleep 1
+        if(BizInvoke $w 'BtDlvPayExport'){ NativeSaveFlow $fPay @('المندوب','عدد التوصيلات','منها مرتجعة') 2 'native-export-delivery-pay' } else { Say 'NOTEXECUTED delivery export: BtDlvPayExport not found or not invokable' }
+        if(BizInvoke $w 'BtDlvStmtExport'){ NativeSaveFlow $fStm @('اليوم','رقم الفاتورة','إجمالي الفاتورة ج.م') 2 'native-export-delivery-statement' } else { Say 'NOTEXECUTED delivery export: BtDlvStmtExport not found or not invokable' }
+      }
     }
     BizCloseWin $w 'أدوات الأعمال'
   }catch{ Say "INFO delivery skipped: $($_.Exception.Message)" } }
