@@ -111,7 +111,7 @@ function StateFind($id){ for($i=0;$i -lt 14;$i++){ $s=StateCtl $id; if(-not $s -
   return $null }
 function StateClick($id){ $f=StateFind $id; if(-not $f){ Say "INFO state-click ${id}: not visible in the in-app state"; return $false }
   try{ [void][M.U]::SetCursorPos($f.X,$f.Y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1500; Say "INFO state-click ${id}: one real mouse click at ($($f.X),$($f.Y)) via in-app state (not UI Automation)"; try{ Neutral }catch{}; return $true }catch{ Say "INFO state-click ${id} failed: $($_.Exception.Message)"; return $false } }
-function StateCmd($verb,$id){ try{ $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }; $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue; Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding UTF8; for($i=0;$i -lt 20;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r] (the app ran the automation pattern in-process; not out-of-process UI Automation)"; Start-Sleep -Milliseconds 1200; return $r } }; Say "INFO state-cmd ${verb} ${id}: no answer from the app in 6 s"; return '' }catch{ return '' } }
+function StateCmd($verb,$id,$iters=20){ try{ $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }; $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue; Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding UTF8; for($i=0;$i -lt $iters;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r] (the app ran the automation pattern in-process; not out-of-process UI Automation)"; Start-Sleep -Milliseconds 1200; return $r } }; Say "INFO state-cmd ${verb} ${id}: no answer from the app in $([math]::Round($iters*0.3)) s"; return '' }catch{ return '' } }
 function StateInvoke($id){ $r=StateCmd 'invoke' $id; if($r -like '*=invoked' -or $r -like '*=toggled'){ return $true }; return (StateClick $id) }
 function StateShim($id){ $s=StateCtl $id; if(-not $s -or -not $s.C.visible){ return $null }
   $o=New-Object PSObject; $o | Add-Member NoteProperty Id $id; $o | Add-Member NoteProperty IsShim $true
@@ -784,7 +784,7 @@ function NativeSaveFlow($file,$headers,$minNumeric,$tag){
 function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   if(-not (Guard $tag)){ return }
   if(Test-Path $file){ Remove-Item $file -Force }
-  $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
+  $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Say "INFO $tag the first exportwin answer was [$res]; closing any half-open window and retrying once with a 15 s wait (l361; the hook timed out at 6 s in the l359 flow run)"; [void](StateCmd 'exportwin' 'close'); Start-Sleep 2; $res=StateCmd 'exportwin' $key 50 }; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
   Say "INFO $tag hook answer [$res]"
   if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
   if($key -eq 'dayreview'){
