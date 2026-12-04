@@ -41,6 +41,9 @@ function BizDelivery(){
       Check ($okG -and ($m2 -like '*تم تسجيل التوصيل*')) 'delivery: assigning a delivery to the selected sale shows the confirmation'
       $tg=@(RowsIn $w 'BtDlvTotalsGrid'); $tr=@($tg | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery: totals rows=[$($tr -join ' ;; ')]"
       Check (@($tr | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*5*' }).Count -ge 1) 'delivery: the totals table shows the rep with one order and the 5 EGP fee'
+      # the app rebinds the sales grid and the rep combo after a save (Load), so the selection is gone; the l356 run showed "الفاتورة غير موجودة" for a second press with nothing selected. Select the same sale and the rep again first.
+      $sg2=@(RowsIn $w 'BtDlvSalesGrid'); $sel2=$false; try{ $sg2[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel2=$true }catch{ Say "INFO delivery: re-select sale failed: $($_.Exception.Message)" }
+      $pk2=BizPickCombo $w 'BtDlvRepBox' '*Synthetic Rep*' $true; Say "DIAG delivery: second assign re-selected sale=$sel2 rep=[$pk2]"
       [void](BizInvoke $w 'BtDlvAssign'); $m3=BizMsg $w; Say "DIAG delivery: second assign on the same sale message=[$m3]"
       Check ($m3 -like '*مسجّل لها توصيل بالفعل*') 'delivery: a second delivery on the same sale is refused with the "already has a delivery" message'
       Shot 'biz-delivery-after-assign'
@@ -66,7 +69,8 @@ function BizDeliveryCashier(){
     if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'biz-dlvc-sales' 'SalesGrid')){ Say 'NOTEXECUTED delivery assign button: could not open the sales history page'; return }
     $rows=@(RowsIn $main 'SalesGrid'); Say "DIAG delivery assign button: sales rows=$($rows.Count)"
     $btn=Pick 'DeliveryAssignButton' 4; Check ($null -ne $btn) 'delivery assign button: the button is on the sales history page'
-    if((-not $btn) -or $rows.Count -lt 2){ Say 'NOTEXECUTED delivery assign button: button missing or fewer than 2 sale rows'; Shot 'biz-dlvc-nobtn'; return }
+    if(-not $btn){ Say 'NOTEXECUTED delivery assign button: button missing'; Shot 'biz-dlvc-nobtn'; return }
+    $single=($rows.Count -lt 2); if($single){ Say "INFO delivery assign button: only $($rows.Count) sale row(s); the only sale already has a delivery from BizDelivery, so this run checks the REFUSAL path through the dialog and the assign itself is NOTEXECUTED here" }
     # the sort order of the sales grid is not known here, so try the last row first and then the first row (one of them is the sale already assigned in BizDelivery; that one is refused with a message and dismissed)
     $done=$false; $tries=0
     foreach($ri in @(($rows.Count-1),0)){
@@ -82,7 +86,25 @@ function BizDeliveryCashier(){
       if($st -like '*تم تسجيل التوصيل*'){ $done=$true; break }
       if($mt -notlike '*مسجّل لها توصيل بالفعل*'){ break }
     }
-    Check $done 'delivery assign button: the status line confirms the delivery'
+    if($single){
+      Check ((-not $done) -and ($mt -like '*مسجّل لها توصيل بالفعل*')) 'delivery assign button (single-sale run): the dialog reaches the Core and the sale that already has a delivery is refused with the "already has a delivery" message'
+      Say 'NOTEXECUTED delivery assign button: a successful assign needs a second sale; the flow job (several sales) covers it'
+    } else {
+      Check $done 'delivery assign button: the status line confirms the delivery'
+      # confirm in the data: the Business tools totals must now show 2 orders for the rep (the Business tools assign and this one) and 12 EGP (5 typed + 7 owner-set rate)
+      if($done){
+        if(BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-dlvc-inv' 'InvSearchBox'){
+          $w2=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'
+          if($w2 -and (BizSelectTab $w2 'مناديب التوصيل')){
+            Start-Sleep 1; $tg2=@(RowsIn $w2 'BtDlvTotalsGrid'); $tr2=@($tg2 | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery assign button: totals rows after the button assign=[$($tr2 -join ' ;; ')]"
+            Check (@($tr2 | Where-Object { $_ -match 'Synthetic Rep \| 2 \|' }).Count -ge 1) 'delivery assign button: the totals table shows 2 orders for the rep after the button assign'
+            Check (@($tr2 | Where-Object { $_ -match 'Synthetic Rep \| 2 \| 12' }).Count -ge 1) 'delivery assign button: the fee total is 12 (5 typed + the 7 EGP owner-set rate)'
+            Shot 'biz-dlvc-totals'
+          } else { Say 'NOTEXECUTED delivery assign button: could not reopen the delivery tab to read the totals' }
+          if($w2){ BizCloseWin $w2 'أدوات الأعمال' }
+        } else { Say 'NOTEXECUTED delivery assign button: could not open the Products page to read the totals' }
+      }
+    }
     Shot 'biz-dlvc-after'
   }catch{ Say "INFO delivery assign button skipped: $($_.Exception.Message)" } }
 function BizHeldSale(){
