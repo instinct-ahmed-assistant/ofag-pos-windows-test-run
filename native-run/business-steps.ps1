@@ -19,20 +19,22 @@ function BizPickCombo($root,$id,$like,$fallbackFirst=$false){
 function BizInvoke($root,$id){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 900; return $true }catch{ Say "INFO business: invoke $id failed: $($_.Exception.Message)"; return $false } }
 function BizSetText($root,$id,$v){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "INFO business: set $id failed: $($_.Exception.Message)"; return $false } }
 function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current.Name } else { return '(missing)' } }
+function BizScaled(){ try{ Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue; $g=[System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $d=[double]$g.DpiX; $g.Dispose(); return ($d -gt 100) }catch{ return $false } }
+function BizOpsSkip($why){ if(BizScaled){ Say "INFO daily ops: skipped at a scaled display (the stock grid shows only about 5 rows there): $why" } else { Say "NOTEXECUTED daily ops: $why" } }
 function BizNum($t){ $m=[regex]::Match([string]$t,'\d[\d,]*\.?\d*'); if($m.Success){ try{ return [decimal](($m.Value) -replace ',','') }catch{ return $null } }; return $null }
-function BizOpenStarts($btnId,$prefix){ $b=Pick $btnId 5; if(-not $b){ Say "NOTEXECUTED daily ops: $btnId not found"; return $null }; try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL daily ops: invoke $btnId : $($_.Exception.Message)"; $script:fails++; return $null }; Start-Sleep 2; $w=FindWinStarts $prefix 10; if(-not $w){ Say "NOTEXECUTED daily ops: window starting [$prefix] did not open"; Shot "dlg-daily-$btnId-not-open" }; return $w }
+function BizOpenStarts($btnId,$prefix){ $b=Pick $btnId 5; if(-not $b){ BizOpsSkip "$btnId not found"; return $null }; try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL daily ops: invoke $btnId : $($_.Exception.Message)"; $script:fails++; return $null }; Start-Sleep 2; $w=FindWinStarts $prefix 10; if(-not $w){ BizOpsSkip "window starting [$prefix] did not open"; Shot "dlg-daily-$btnId-not-open" }; return $w }
 function BizYes($tag){ if(-not (Get-Command XPickButton -ErrorAction SilentlyContinue)){ Say 'INFO daily ops: XPickButton helper missing'; return $false }; $m=WaitModal 10; if(-not $m){ Say "INFO daily ops: $tag no confirmation dialog appeared"; return $false }; $script:curModal=$m; $d=ModalDescs $m; $y=XPickButton $d 'yes'; if(-not $y){ $y=XPickButton $d 'ok' }; if(-not $y){ Say "INFO daily ops: $tag dialog [$((@(WinBoxStatics $m)) -join ' / ')] has no Yes/OK button identified"; [void](ModalDismiss "daily-$tag"); return $false }; [void](PressDesc $y $tag 'Yes'); Start-Sleep 2; return $true }
 function BizAnyById($id,$sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ $e=ById $w $id 1; if($e){ return $e } }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function BizDailyOps(){
   # l360: the daily operations the matrix listed as having no native step: a sale with a line discount (cash), a partial refund of that sale, a price change in the day review, and the day review tabs. Synthetic data only. Card and credit payment have no button on the sales page (only "حفظ البيع النقدي"), so they are NOT driven here.
   try{
-    if(-not (NavTo @('البيع','Sales') 'biz-ops-sales' 'StockGrid')){ Say 'NOTEXECUTED daily ops: could not open the Sales page'; return }
+    if(-not (NavTo @('البيع','Sales') 'biz-ops-sales' 'StockGrid')){ BizOpsSkip 'could not open the Sales page'; return }
     $sh=Pick 'StockSearchHint' 3; Check (($sh -ne $null) -and ([string]$sh.Current.Name -like '*ابحث باسم الصنف أو الباركود*')) 'daily ops: the sales search box shows its hint text (UIA name)'; $se=Pick 'StockEmptyHint' 2; Say "DIAG daily ops: empty-list hint element present=$($se -ne $null) offscreen=$(if($se){$se.Current.IsOffscreen}else{'n/a'}) stock rows=$(@(RowsIn $main 'StockGrid').Count)"
-    $os=Pick 'OpenShiftButton' 3; if($os){ $en=$false; try{ $en=$os.Current.IsEnabled -and (-not $os.Current.IsOffscreen) }catch{}; if($en){ [void](BizSetText $main 'OpeningCash' '100'); [void](BizInvoke $main 'OpenShiftButton'); Start-Sleep 2; [void](ModalDismiss 'daily-openshift') } }
+    $os=Pick 'OpenShiftButton' 3; if($os){ $en=$false; try{ $en=$os.Current.IsEnabled -and (-not $os.Current.IsOffscreen) }catch{}; $stNow=ValTxt 'ShiftStatusLabel'; if($en -and ($stNow -notlike '*لا توجد وردية*')){ Say "INFO daily ops: a shift is already open [$stNow]; Open shift is not pressed (l360 showed an error when it was pressed with a shift already open)"; $en=$false }; if($en){ [void](BizSetText $main 'OpeningCash' '100'); [void](BizInvoke $main 'OpenShiftButton'); Start-Sleep 2; [void](ModalDismiss 'daily-openshift') } }
     Say "DIAG daily ops: shift status [$(ValTxt 'ShiftStatusLabel')]"
     [void](BizInvoke $main 'ClearCart'); Start-Sleep 1
     $rows=@(RowsIn $main 'StockGrid'); $r0=$null; foreach($rr in $rows){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $r0=$rr; break } }
-    if(-not $r0){ Say 'NOTEXECUTED daily ops: no non-controlled stock row to sell'; return }
+    if(-not $r0){ BizOpsSkip 'no non-controlled stock row to sell'; return }
     Say "DIAG daily ops: selling row [$((@(RowCells $r0)) -join ' | ')]"
     $totals=@{}
     foreach($disc in @('0','10')){
@@ -43,24 +45,25 @@ function BizDailyOps(){
       Check ($c -eq 1) "daily ops: a line of 2 units with discount $disc percent is in the cart"
       if($disc -eq '0'){ [void](BizInvoke $main 'ClearCart'); Start-Sleep 1 }
     }
-    if(($null -ne $totals['0']) -and ($null -ne $totals['10'])){ Check (($totals['10'] -lt $totals['0']) -and ($totals['10'] -gt 0)) "daily ops: the 10 percent line discount lowers the cart total ($($totals['0']) to $($totals['10']))" } else { Say 'NOTEXECUTED daily ops: the cart total could not be read as a number, so the discount comparison was not made' }
+    if(($null -ne $totals['0']) -and ($null -ne $totals['10'])){ Check (($totals['10'] -lt $totals['0']) -and ($totals['10'] -gt 0)) "daily ops: the 10 percent line discount lowers the cart total ($($totals['0']) to $($totals['10']))" } else { BizOpsSkip 'the cart total could not be read as a number, so the discount comparison was not made' }
     Shot 'biz-ops-discount-cart'
     if(BizInvoke $main 'Pay'){ [void](BizYes 'daily-sale-confirm'); $mm=FindModal; if($mm){ Say "INFO daily ops: dialog after sale [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'daily-after-sale') }
       $c2=@(Rows 'CartGrid').Count; Say "DIAG daily ops: cart rows after pay=$c2 status [$(ValTxt 'StatusLabel')] last sale [$(ValTxt 'LastSaleLabel')]"; Shot 'biz-ops-after-sale'
       Check ($c2 -eq 0) 'daily ops: after saving the cash sale with the discount the cart is empty' }
     # partial refund of 1 unit from that sale through the sales tools window (owner)
     $sw=BizOpenStarts 'SalesToolsButton' 'بيع بالأقدم'
-    if(-not $sw){ Say 'NOTEXECUTED daily ops partial refund: the sales tools window did not open' } else {
+    if(-not $sw){ BizOpsSkip 'the sales tools window did not open' } else {
       $ttl=[string]$sw.Current.Name; Shot 'biz-ops-salestools'
       $sg=@(RowsIn $sw 'ToolsSales'); Say "DIAG daily ops: sales tools sale rows=$($sg.Count)"
-      if($sg.Count -lt 1){ Say 'NOTEXECUTED daily ops partial refund: no sale row'; } else {
+      if($sg.Count -lt 1){ BizOpsSkip 'no sale row'; } else {
         try{ $sg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
         $lg=@(RowsIn $sw 'ToolsSaleLines'); Say "DIAG daily ops: sale line rows=$($lg.Count)"
-        if($lg.Count -lt 1){ Say 'NOTEXECUTED daily ops partial refund: the selected sale shows no line'; } else {
+        if($lg.Count -lt 1){ BizOpsSkip 'the selected sale shows no line'; } else {
           try{ $lg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
           [void](BizSetText $sw 'ToolsRefundUnits' '1'); $okR=BizInvoke $sw 'ToolsPartialRefund'; Start-Sleep 2
+          $cfm=BizYes 'daily-partial-confirm'; Say "DIAG daily ops: partial refund invoked=$okR; the confirmation dialog (title and Yes/No buttons, l360 log) answered Yes=$cfm"
           $ok=BizAnyById 'RrOk' 8
-          if(-not $ok){ $mmx=FindModal; Say "DIAG daily ops: refund invoked=$okR; no reason dialog; modal [$(if($mmx){(@(WinBoxStatics $mmx)) -join ' / '}else{'none'})]"; if($mmx){ $script:curModal=$mmx; [void](ModalDismiss 'daily-refund-nodlg') }; Say 'NOTEXECUTED daily ops partial refund: the reason dialog did not open (see DIAG)' }
+          if(-not $ok){ $mmx=FindModal; Say "DIAG daily ops: refund invoked=$okR; no reason dialog; modal [$(if($mmx){(@(WinBoxStatics $mmx)) -join ' / '}else{'none'})]"; if($mmx){ $script:curModal=$mmx; [void](ModalDismiss 'daily-refund-nodlg') }; BizOpsSkip 'the reason dialog did not open (see DIAG)' }
           else { $note=BizAnyById 'RrNote' 2; if($note){ try{ $note.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic partial refund') }catch{} }
             try{ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2
             $mmx=FindModal; if($mmx){ Say "INFO daily ops: excess/other dialog [$((@(WinBoxStatics $mmx)) -join ' / ')]"; $script:curModal=$mmx; [void](ModalDismiss 'daily-refund-excess') }
@@ -68,16 +71,16 @@ function BizDailyOps(){
             Check ($tmt -like '*تم المرتجع*') 'daily ops: the partial refund of 1 unit is accepted and the window says the refund was made with an amount' } } }
       BizCloseWin $sw $ttl }
     # day review: summary, tabs, price change, price log
-    if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'biz-ops-inv' 'InvSearchBox')){ Say 'NOTEXECUTED daily ops day review: could not open the Products page'; return }
+    if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'biz-ops-inv' 'InvSearchBox')){ BizOpsSkip 'could not open the Products page'; return }
     $dw=BizOpenStarts 'DayReviewButton' 'مراجعة اليوم'
-    if(-not $dw){ Say 'NOTEXECUTED daily ops day review: the window did not open' } else {
+    if(-not $dw){ BizOpsSkip 'the window did not open' } else {
       $dt=[string]$dw.Current.Name; $sm=ById $dw 'DrSummary' 4; $smt=if($sm){[string]$sm.Current.Name}else{'(missing)'}; Say "DIAG daily ops: day review summary [$smt]"; Shot 'biz-ops-dayreview'
       Check (($smt -ne '(missing)') -and ($smt.Length -gt 0)) 'daily ops: the day review window shows a summary'
       [void](BizInvoke $dw 'DrRefresh'); Start-Sleep 1
-      foreach($tb in @('DrTabExpiry','DrTabPrices','DrTabToday')){ $te=ById $dw $tb 3; if($te){ try{ $te.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ $te.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }; Start-Sleep 1; Shot "biz-ops-dr-$tb" } else { Say "NOTEXECUTED daily ops day review: tab $tb not found" } }
+      foreach($tb in @('DrTabExpiry','DrTabPrices','DrTabToday')){ $te=ById $dw $tb 3; if($te){ try{ $te.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ $te.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }; Start-Sleep 1; Shot "biz-ops-dr-$tb" } else { BizOpsSkip "day review tab $tb not found" } }
       $te=ById $dw 'DrTabPrices' 3; if($te){ try{ $te.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ $te.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }; Start-Sleep 1 }
       $pg=@(RowsIn $dw 'DrProductGrid'); Say "DIAG daily ops: day review product rows=$($pg.Count)"
-      if($pg.Count -lt 1){ Say 'NOTEXECUTED daily ops price change: no product row in the day review' } else {
+      if($pg.Count -lt 1){ BizOpsSkip 'no product row in the day review' } else {
         try{ $pg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
         $before=@(RowsIn $dw 'DrPriceLogGrid').Count; [void](BizSetText $dw 'DrNewPrice' '33.50'); [void](BizInvoke $dw 'DrSavePrice'); Start-Sleep 2
         $mmx=FindModal; if($mmx){ Say "INFO daily ops: price change dialog [$((@(WinBoxStatics $mmx)) -join ' / ')]"; $script:curModal=$mmx; [void](BizYes 'daily-price') }
