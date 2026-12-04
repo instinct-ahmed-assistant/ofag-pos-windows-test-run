@@ -21,6 +21,7 @@ function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current
 function BizDelivery(){
   # l353: delivery reps through the real Business tools window: add a rep, read it back, pick a sale, assign it with a fee, read the totals. Synthetic names only.
   try{
+    if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-dlv-inv' 'InvSearchBox')){ Say 'NOTEXECUTED delivery: could not open the Products page'; return }
     $w=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'; if(-not $w){ Say 'NOTEXECUTED delivery: Business tools did not open'; return }
     if(-not (BizSelectTab $w 'مناديب التوصيل')){ Say 'NOTEXECUTED delivery: the delivery tab was not found'; BizCloseWin $w 'أدوات الأعمال'; return }
     Start-Sleep 1; Shot 'biz-delivery-open'
@@ -49,10 +50,13 @@ function BizHeldSale(){
   # l349: held sale (park a sale, list it, read its total, discard it) through the real Item search window. Hold and discard only; no sale is made, so stock and later counts are unchanged. Resume is covered by unit tests, not here.
   try{
     if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-held-inv' 'InvSearchBox')){ Say 'NOTEXECUTED held sale: could not open the Products page'; return }
-    $w=BizOpen 'ItemToolsButton' 'بحث الأصناف'; if(-not $w){ Say 'NOTEXECUTED held sale: the item search window did not open'; return }
+    $ib=Pick 'ItemToolsButton' 5; if(-not $ib){ Say 'NOTEXECUTED held sale: ItemToolsButton not found'; return }
+    try{ $ib.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL held sale: invoke ItemToolsButton: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 2; $w=FindWinStarts 'بحث الأصناف' 10; if(-not $w){ Say 'NOTEXECUTED held sale: the item search window did not open'; return }
+    $ttl=[string]$w.Current.Name; Say "DIAG held sale: window title [$ttl]"
     [void](BizInvoke $w 'ItSearch'); Start-Sleep 1
     $rows=@(RowsIn $w 'ItGrid'); Say "DIAG held sale: item grid rows=$($rows.Count)"
-    if($rows.Count -lt 1){ Say 'NOTEXECUTED held sale: no item row to add'; BizCloseWin $w 'بحث الأصناف'; return }
+    if($rows.Count -lt 1){ Say 'NOTEXECUTED held sale: no item row to add'; BizCloseWin $w $ttl; return }
     $sel=$false; try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO held sale: row select failed: $($_.Exception.Message)" }
     $okU=BizSetText $w 'ItUnits' '1'; $okC=BizSetText $w 'ItCustomer' 'Synthetic Held'; $okA=BizInvoke $w 'ItAddLine'
     $pend=ById $w 'ItPending' 3; Say "DIAG held sale: row selected=$sel units=$okU customer=$okC add=$okA pending=[$(if($pend){[string]$pend.Current.Name}else{'(missing)'})]"
@@ -72,7 +76,7 @@ function BizHeldSale(){
       Say "DIAG held sale: after discard held rows=$after message=[$(if($msg){[string]$msg.Current.Name}else{'(missing)'})]"
       Check ($after -eq $before) 'held sale: after discard the held list is back to its earlier size'
     }
-    BizCloseWin $w 'بحث الأصناف'
+    BizCloseWin $w $ttl
   }catch{ Say "INFO held sale skipped: $($_.Exception.Message)" } }
 function BizSeedCustomer(){
   # l198: one synthetic customer so the cashier journey can attach a loyalty customer to a sale. Owner session, Sales tools window (the add button has no AutomationId, found by its name).
