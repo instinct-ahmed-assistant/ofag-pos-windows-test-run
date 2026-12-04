@@ -99,6 +99,32 @@ function BizDailyOps(){
       BizCloseWin $dw $dt }
   }catch{ Say "FAIL daily ops: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
+function BizReceiptPreview(){
+  # l363: the new receipt layout, seen through the real preview window: monogram, barcode, details, item table, total, policy. Reads UIA text; the screenshot is the picture proof.
+  try{
+    if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'biz-rcp-sales' 'SalesGrid')){ BizOpsSkip 'could not open the sales history page for the receipt preview'; return }
+    $rows=@(RowsIn $main 'SalesGrid'); if($rows.Count -lt 1){ BizOpsSkip 'no sale row for the receipt preview'; return }
+    try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
+    $rb=Pick 'ReceiptPreviewSelectedButton' 4; if(-not $rb){ BizOpsSkip 'ReceiptPreviewSelectedButton not found'; return }
+    try{ $rb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL receipt preview: invoke: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 3; $rw=FindWinStarts 'معاينة الإيصال' 10
+    if(-not $rw){ $mm=FindModal; Say "DIAG receipt preview: no preview window; modal [$(if($mm){(@(WinBoxStatics $mm)) -join ' / '}else{'none'})]"; if($mm){ $script:curModal=$mm; [void](ModalDismiss 'rcp-nowin') }; BizOpsSkip 'the receipt preview window did not open'; return }
+    Shot 'biz-receipt-preview'; Start-Sleep 1
+    $all=@(); try{ foreach($te in @($rw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $all+=[string]$te.Current.Name }catch{} } }catch{}
+    $txt=''; try{ foreach($te in @($rw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $tp=$te.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); $g=[string]$tp.DocumentRange.GetText(20000); if($g.Length -gt $txt.Length){ $txt=$g } }catch{} } }catch{}
+    $joined=($all -join ' | ')+' || '+$txt
+    Say "DIAG receipt preview: element names=$($all.Count) text length=$($txt.Length); sample=[$(($joined.Substring(0,[math]::Min(600,$joined.Length))))]"
+    $mono=ById $rw 'ReceiptMonogram' 3; $bar=ById $rw 'ReceiptBarcode' 3
+    Check ($null -ne $mono) 'receipt preview: the gold OFAG monogram image is on the receipt'
+    Check ($null -ne $bar) 'receipt preview: the Code 128 barcode of the receipt number is on the receipt'
+    foreach($needle in @('طريقة الدفع','نقدي','الصنف','الوحدة','الكمية','الإجمالي','14 يومًا','المنصورة','01018108979')){ Check ($joined -like "*$needle*") "receipt preview: the receipt shows [$needle]" }
+    Check ($joined -notlike '*إيصال تجريبي*') 'receipt preview: no test disclaimer line'
+    Check ($joined -notlike '*خصم:*') 'receipt preview: no discount line'
+    foreach($b in @($mono,$bar)){ if($b){ $r=$b.Current.BoundingRectangle; Say "DIAG receipt preview: element [$($b.Current.Name)] size=$((SafeI $r.Width))x$((SafeI $r.Height))"; Check (((SafeI $r.Width) -ge 40) -and ((SafeI $r.Height) -ge 20)) "receipt preview: [$($b.Current.Name)] is drawn at a readable size" } }
+    try{ $rw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO receipt preview: close failed: $($_.Exception.Message)" }
+    Start-Sleep 1; $mm=FindModal; if($mm){ $script:curModal=$mm; [void](ModalDismiss 'rcp-after') }
+  }catch{ Say "FAIL receipt preview: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
 function BizDelivery(){
   # l353: delivery reps through the real Business tools window: add a rep, read it back, pick a sale, assign it with a fee, read the totals. Synthetic names only.
   try{
@@ -466,6 +492,7 @@ function BusinessSteps(){
   BizHeldSale
   BizDeliveryCashier
   BizDailyOps
+  BizReceiptPreview
   Say 'INFO business: the reprint text window is driven in the journeys list (JnReprint) after the cashier sale'
   Say 'INFO business: the interaction prompt at sale is driven by BizInteractionPrompt (QR is checked in the phone monitor block)'
 }
