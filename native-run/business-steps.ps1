@@ -43,6 +43,19 @@ function BizDelivery(){
       [void](BizInvoke $w 'BtDlvAssign'); $m3=BizMsg $w; Say "DIAG delivery: second assign on the same sale message=[$m3]"
       Check ($m3 -notlike '*تم تسجيل التوصيل*') 'delivery: a second delivery on the same sale is refused'
       Shot 'biz-delivery-after-assign'
+      # l355: the owner sets the rep's pay (rate per delivery and monthly base) and the pay report multiplies orders by that rate.
+      $pg=@(RowsIn $w 'BtDlvPayGrid'); Say "DIAG delivery pay: pay rows=$($pg.Count)"
+      $prow=@($pg | Where-Object { ((RowCells $_) -join ' | ') -like '*Synthetic Rep*' } | Select-Object -First 1)
+      if($prow.Count -lt 1){ Say 'NOTEXECUTED delivery pay: the rep row was not in the pay table'; Shot 'biz-delivery-pay-norow' }
+      else{
+        $sp=$false; try{ $prow[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sp=$true }catch{ Say "INFO delivery pay: row select failed: $($_.Exception.Message)" }
+        $okR=BizSetText $w 'BtDlvPayRate' '7'; $okB=BizSetText $w 'BtDlvPayBase' '3000'; $okV=BizInvoke $w 'BtDlvPaySave'; $m4=BizMsg $w
+        Say "DIAG delivery pay: row selected=$sp rate=$okR base=$okB save=$okV message=[$m4]"
+        Check ($okV -and ($m4 -like '*تم حفظ أجر المندوب*')) 'delivery pay: saving the owner-set pay shows the confirmation'
+        $rp=@(RowsIn $w 'BtDlvPayReportGrid'); $rpt=@($rp | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery pay: pay report rows=[$($rpt -join ' ;; ')]"
+        Check (@($rpt | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*7*' -and $_ -like '*3000*' }).Count -ge 1) 'delivery pay: the pay report shows the rep with the 7 EGP rate and the 3000 EGP base'
+        Shot 'biz-delivery-pay'
+      }
     }
     BizCloseWin $w 'أدوات الأعمال'
   }catch{ Say "INFO delivery skipped: $($_.Exception.Message)" } }
