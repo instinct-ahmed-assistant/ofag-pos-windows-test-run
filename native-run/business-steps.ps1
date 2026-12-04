@@ -2,7 +2,7 @@
 function ProcBtn($pw,$like){ try{ foreach($x in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))){ if([string]$x.Current.Name -like $like){ return $x } } }catch{}; return $null }
 # l195: the proof that the procurement heading text still has its hamza and tanween marks (the screenshots crop that heading at the window top). Reads the real UIA Name.
 function ProcHeadingCheck($pw){ try{ foreach($t in @($pw.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $n=[string]$t.Current.Name; if($n -like '3.*'){ $ok=($n.Contains([string][char]0x064B) -and $n.Contains([string][char]0x0623)); Check $ok "procurement heading keeps its Arabic marks (tanween U+064B and hamza U+0623 present in the UIA name)"; if(-not $ok){ Say "DIAG heading name = [$n]" }; return } }; Say 'NOTEXECUTED procurement heading mark check: heading text element not found';}catch{ Say "INFO procurement heading check failed: $($_.Exception.Message)" } }
-function BizPickCombo($root,$id,$like){
+function BizPickCombo($root,$id,$like,$fallbackFirst=$false){
   # l198: open a combo, list its items (log them), select the first whose name matches $like (or the first item when $like is empty). Returns the chosen name or $null.
   $cb=ById $root $id 4; if(-not $cb){ Say "INFO business: combo $id not found"; return $null }
   $picked=$null
@@ -11,6 +11,7 @@ function BizPickCombo($root,$id,$like){
       $li=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
       if($li.Count -gt 0){ Say "DIAG business: combo $id items ($($li.Count)) = [$((@($li | Select-Object -First 6 | ForEach-Object { [string]$_.Current.Name + '@' + (SafeI $_.Current.BoundingRectangle.X) + ',' + (SafeI $_.Current.BoundingRectangle.Y) })) -join ' | ')]" }
       foreach($it in $li){ $nm=[string]$it.Current.Name; if((-not $like) -or ($nm -like $like)){ try{ $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $picked=$nm }catch{}; if($picked){ break } } }
+      if((-not $picked) -and $fallbackFirst -and $li.Count -gt 0){ try{ $li[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $picked='(by position) '+[string]$li[0].Current.Name; Say "INFO business: combo $id name match failed, selected the first item by position" }catch{} }
       if($picked){ break } }
     try{ $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}
   }catch{ Say "INFO business: combo $id pick error $($_.Exception.Message)" }
@@ -34,14 +35,14 @@ function BizDelivery(){
     if($sg.Count -lt 1){ Say 'NOTEXECUTED delivery assign: no sale row to pick'; Shot 'biz-delivery-nosale' }
     else{
       $sel=$false; try{ $sg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO delivery: sale select failed: $($_.Exception.Message)" }
-      $pk=BizPickCombo $w 'BtDlvRepBox' '*Synthetic Rep*'; $okF=BizSetText $w 'BtDlvFee' '5'; $okS=BizSetText $w 'BtDlvNote' 'synthetic'
+      $pk=BizPickCombo $w 'BtDlvRepBox' '*Synthetic Rep*' $true; $okF=BizSetText $w 'BtDlvFee' '5'; $okS=BizSetText $w 'BtDlvNote' 'synthetic'
       $okG=BizInvoke $w 'BtDlvAssign'; $m2=BizMsg $w
       Say "DIAG delivery: sale selected=$sel rep picked=[$pk] fee=$okF note=$okS assign=$okG message=[$m2]"
       Check ($okG -and ($m2 -like '*تم تسجيل التوصيل*')) 'delivery: assigning a delivery to the selected sale shows the confirmation'
       $tg=@(RowsIn $w 'BtDlvTotalsGrid'); $tr=@($tg | ForEach-Object { ((RowCells $_) -join ' | ') }); Say "DIAG delivery: totals rows=[$($tr -join ' ;; ')]"
       Check (@($tr | Where-Object { $_ -like '*Synthetic Rep*' -and $_ -like '*5*' }).Count -ge 1) 'delivery: the totals table shows the rep with one order and the 5 EGP fee'
       [void](BizInvoke $w 'BtDlvAssign'); $m3=BizMsg $w; Say "DIAG delivery: second assign on the same sale message=[$m3]"
-      Check ($m3 -notlike '*تم تسجيل التوصيل*') 'delivery: a second delivery on the same sale is refused'
+      Check ($m3 -like '*مسجّل لها توصيل بالفعل*') 'delivery: a second delivery on the same sale is refused with the "already has a delivery" message'
       Shot 'biz-delivery-after-assign'
       # l355: the owner sets the rep's pay (rate per delivery and monthly base) and the pay report multiplies orders by that rate.
       $pg=@(RowsIn $w 'BtDlvPayGrid'); Say "DIAG delivery pay: pay rows=$($pg.Count)"
@@ -59,6 +60,31 @@ function BizDelivery(){
     }
     BizCloseWin $w 'أدوات الأعمال'
   }catch{ Say "INFO delivery skipped: $($_.Exception.Message)" } }
+function BizDeliveryCashier(){
+  # l356: the Sales history button "تسجيل توصيل للمحدد" (DeliveryAssignButton) and its dialog (DaRep, DaOk). Run as the signed-in user of this step list; the owner may assign any sale. Uses the OLDEST sale row because the newest one was assigned in BizDelivery.
+  try{
+    if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'biz-dlvc-sales' 'SalesGrid')){ Say 'NOTEXECUTED delivery assign button: could not open the sales history page'; return }
+    $rows=@(RowsIn $main 'SalesGrid'); Say "DIAG delivery assign button: sales rows=$($rows.Count)"
+    $btn=Pick 'DeliveryAssignButton' 4; Check ($null -ne $btn) 'delivery assign button: the button is on the sales history page'
+    if((-not $btn) -or $rows.Count -lt 2){ Say 'NOTEXECUTED delivery assign button: button missing or fewer than 2 sale rows'; Shot 'biz-dlvc-nobtn'; return }
+    # the sort order of the sales grid is not known here, so try the last row first and then the first row (one of them is the sale already assigned in BizDelivery; that one is refused with a message and dismissed)
+    $done=$false; $tries=0
+    foreach($ri in @(($rows.Count-1),0)){
+      $tries++; $sel=$false; try{ $rows[$ri].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO delivery assign button: row select failed: $($_.Exception.Message)" }
+      try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL delivery assign button: invoke: $($_.Exception.Message)"; $script:fails++; return }
+      Start-Sleep 1; $dw=FindWinStarts 'مندوب التوصيل' 8
+      if($tries -eq 1){ Check ($null -ne $dw) 'delivery assign button: the rep dialog opens' }
+      if(-not $dw){ Shot 'biz-dlvc-nodialog'; return }
+      if($tries -eq 1){ Shot 'biz-dlvc-dialog' }
+      $pk=BizPickCombo $dw 'DaRep' $null $true; $okN=BizSetText $dw 'DaNote' 'synthetic cashier'; $okK=BizInvoke $dw 'DaOk'; Start-Sleep 1
+      $se=Pick 'StatusLabel' 3; $st=if($se){[string]$se.Current.Name}else{'(missing)'}; $mm=FindModal; $mt=''; if($mm){ $mt=(@(WinBoxStatics $mm)) -join ' / '; [void](ModalDismiss "delivery-assign-button-$tries") }
+      Say "DIAG delivery assign button: try=$tries row index=$ri selected=$sel rep=[$pk] note=$okN ok=$okK status=[$st] modal=[$mt]"
+      if($st -like '*تم تسجيل التوصيل*'){ $done=$true; break }
+      if($mt -notlike '*مسجّل لها توصيل بالفعل*'){ break }
+    }
+    Check $done 'delivery assign button: the status line confirms the delivery'
+    Shot 'biz-dlvc-after'
+  }catch{ Say "INFO delivery assign button skipped: $($_.Exception.Message)" } }
 function BizHeldSale(){
   # l349: held sale (park a sale, list it, read its total, discard it) through the real Item search window. Hold and discard only; no sale is made, so stock and later counts are unchanged. Resume is covered by unit tests, not here.
   try{
@@ -324,6 +350,7 @@ function BusinessSteps(){
   BizInteractionPrompt
   BizDelivery
   BizHeldSale
+  BizDeliveryCashier
   Say 'INFO business: the reprint text window is driven in the journeys list (JnReprint) after the cashier sale'
   Say 'INFO business: the interaction prompt at sale is driven by BizInteractionPrompt (QR is checked in the phone monitor block)'
 }
