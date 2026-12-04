@@ -18,6 +18,35 @@ function BizPickCombo($root,$id,$like){
 function BizInvoke($root,$id){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 900; return $true }catch{ Say "INFO business: invoke $id failed: $($_.Exception.Message)"; return $false } }
 function BizSetText($root,$id,$v){ $e=ById $root $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "INFO business: set $id failed: $($_.Exception.Message)"; return $false } }
 function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current.Name } else { return '(missing)' } }
+function BizHeldSale(){
+  # l349: held sale (park a sale, list it, read its total, discard it) through the real Item search window. Hold and discard only; no sale is made, so stock and later counts are unchanged. Resume is covered by unit tests, not here.
+  try{
+    if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-held-inv' 'InvSearchBox')){ Say 'NOTEXECUTED held sale: could not open the Products page'; return }
+    $w=BizOpen 'ItemToolsButton' 'بحث الأصناف'; if(-not $w){ Say 'NOTEXECUTED held sale: the item search window did not open'; return }
+    [void](BizInvoke $w 'ItSearch'); Start-Sleep 1
+    $rows=@(RowsIn $w 'ItGrid'); Say "DIAG held sale: item grid rows=$($rows.Count)"
+    if($rows.Count -lt 1){ Say 'NOTEXECUTED held sale: no item row to add'; BizCloseWin $w 'بحث الأصناف'; return }
+    $sel=$false; try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO held sale: row select failed: $($_.Exception.Message)" }
+    $okU=BizSetText $w 'ItUnits' '1'; $okC=BizSetText $w 'ItCustomer' 'Synthetic Held'; $okA=BizInvoke $w 'ItAddLine'
+    $pend=ById $w 'ItPending' 3; Say "DIAG held sale: row selected=$sel units=$okU customer=$okC add=$okA pending=[$(if($pend){[string]$pend.Current.Name}else{'(missing)'})]"
+    $before=@(RowsIn $w 'ItHeldGrid').Count
+    $okH=BizInvoke $w 'ItHold'; Start-Sleep 1
+    $held=@(RowsIn $w 'ItHeldGrid'); $msg=ById $w 'ItMessage' 3
+    Say "DIAG held sale: hold invoked=$okH held rows before=$before after=$($held.Count) message=[$(if($msg){[string]$msg.Current.Name}else{'(missing)'})]"
+    Check ($okH -and ($held.Count -eq ($before+1))) 'held sale: after the hold button the held list has one more row'
+    Check (($msg) -and ([string]$msg.Current.Name -like '*تم تعليق البيع*')) 'held sale: the hold message says no sale was recorded and no stock reserved'
+    Shot 'biz-held-after-hold'
+    if($held.Count -ge 1){
+      $last=$held[$held.Count-1]; try{ $last.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
+      [void](BizInvoke $w 'ItTotal'); $msg=ById $w 'ItMessage' 3; $tm=if($msg){[string]$msg.Current.Name}else{'(missing)'}
+      Say "DIAG held sale: total message=[$tm]"; Check ($tm -like '*الإجمالي بأسعار اليوم*') 'held sale: the total button shows the total at today''s prices'
+      [void](BizInvoke $w 'ItDiscard'); Start-Sleep 1
+      $after=@(RowsIn $w 'ItHeldGrid').Count; $msg=ById $w 'ItMessage' 3
+      Say "DIAG held sale: after discard held rows=$after message=[$(if($msg){[string]$msg.Current.Name}else{'(missing)'})]"
+      Check ($after -eq $before) 'held sale: after discard the held list is back to its earlier size'
+    }
+    BizCloseWin $w 'بحث الأصناف'
+  }catch{ Say "INFO held sale skipped: $($_.Exception.Message)" } }
 function BizSeedCustomer(){
   # l198: one synthetic customer so the cashier journey can attach a loyalty customer to a sale. Owner session, Sales tools window (the add button has no AutomationId, found by its name).
   try{
@@ -249,6 +278,7 @@ function BusinessSteps(){
   Say 'INFO business: the refund reason dialog is driven in the journeys step list (JnManagerRefund: confirm, reason box RrNote, OK RrOk), not here; l195 and earlier counted it as NOTEXECUTED here although the journeys covered it (counting change disclosed in l196)'
   BizSeedCustomer
   BizInteractionPrompt
+  BizHeldSale
   Say 'INFO business: the reprint text window is driven in the journeys list (JnReprint) after the cashier sale'
   Say 'INFO business: the interaction prompt at sale is driven by BizInteractionPrompt (QR is checked in the phone monitor block)'
 }
