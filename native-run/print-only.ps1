@@ -151,6 +151,30 @@ function PO_HeaderCheck($path,$tag){
     foreach($r in $runs){ foreach($w in $words){ if($r.t.Contains($w) -or ($r.t.Length -gt 0 -and $w.Contains($r.t))){ $hw+=$r; break } } }
     foreach($r in ($hw | Sort-Object -Property y,x)){ Say ("HEADERRUN {0} [{1}] x={2} y={3}" -f $tag,$r.t,[math]::Round($r.x,1),[math]::Round($r.y,2)) } }
   catch{ Say "INFO print-only: the header check on $tag could not read the page: $($_.Exception.Message)" } }
+# l380 (Main, 6 Dec): the receiptpage line now carries cols=<five widths in mm>/drv=<the string that set each column>/
+# tight=<0|1>, and tight=1 means the paper is too narrow for the five floors. Both are logged verbatim and tight=1 fails.
+function PO_Cols($h,$tag){
+  if(-not $h){ Say "INFO print-only: no receiptpage answer for the $tag sale, so its column widths are unknown"; return }
+  $n=0
+  foreach($m in [regex]::Matches($h,'cols=([^/]+)/drv=([^/]+)/tight=(\d)')){
+    $n++
+    Say ("COLS {0} widths_mm=[{1}] driver=[{2}] tight={3}" -f $tag,$m.Groups[1].Value,$m.Groups[2].Value,$m.Groups[3].Value)
+    Check ($m.Groups[3].Value -eq '0') "print-only: no column is tight on the $tag sale (tight=$($m.Groups[3].Value), which means the paper is too narrow for the five floors)" }
+  if($n -eq 0){ Say "INFO print-only: the receiptpage line for the $tag sale carries no cols=/drv=/tight= field" } }
+
+# l380: the app can render its own receipt pixels at 96 dpi through the TRIAL-only receiptrender verb, which writes
+# <dump>.receipt-58.png and the same for 80 and 210. Those are the app's own pixels, not a converter's, so they are the
+# image that goes on the record; the xps2png renders stay as the layout check.
+function PO_AppRender($tag,$prefix){
+  $base=$env:POS_UI_STATE
+  if(-not $base){ Say 'INFO print-only: POS_UI_STATE is not set, so the app-side render could not be asked for'; return }
+  $r=StateCmd 'receiptrender' $base
+  Say "APPRENDER $tag answer=[$r]"
+  foreach($mm in @(210,80,58)){
+    $src="$base.receipt-$mm.png"; $end=(Get-Date).AddSeconds(15)
+    do{ if(Test-Path $src){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
+    if(Test-Path $src){ $dst=Join-Path $OutDir ("appreceipt$prefix-$mm.png"); Copy-Item $src $dst -Force; Say "APPRENDER $tag mm=$mm file=appreceipt$prefix-$mm.png bytes=$((Get-Item $dst).Length)" }
+    else { Say "FAIL print-only: the app wrote no $mm mm render at $src for the $tag sale"; $script:fails++ } } }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
   PO_Step 'sale-scan'
@@ -185,6 +209,8 @@ function PrintOnlyRun(){
     PO_Step 'hook-receiptpage'
     $hook=StateCmd 'receiptpage' ''
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
+    PO_Cols $hook 'one-line'
+    PO_AppRender 'one-line' '1'
     foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force }; $g=Join-Path $OutDir ("receipt-$mm.png"); if(Test-Path $g){ Copy-Item $g (Join-Path $OutDir ("receipt1-$mm.png")) -Force } }
     # l378k (run 47573370821): the two-line rung is opt-in. After the one-line print the app's rail came back with
     # zero TabItems and 19 unnamed offscreen RadioButtons, NavTo could not find البيع, the harness halted, and every
@@ -240,6 +266,8 @@ function PrintOnlyRun(){
       PO_Step 'hook-receiptpage-two'
       $hookTwo=StateCmd 'receiptpage' ''
       if($hookTwo){ Say "RECEIPTPAGE two-line $hookTwo" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the two-line sale' }
+      PO_Cols $hookTwo 'two-line'
+      PO_AppRender 'two-line' '2'
       foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt2-$mm.xps")) -Force } }
     }
     # l378g (run 47571038728): the stock-row route added only two lines. Rows 3 to 5 came back as
@@ -310,6 +338,8 @@ function PrintOnlyRun(){
     PO_Step 'hook-receiptpage-2'
     $hook2=StateCmd 'receiptpage' ''
     if($hook2){ Say "RECEIPTPAGE five-line $hook2" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the five-line sale' }
+    PO_Cols $hook2 'five-line'
+    PO_AppRender 'five-line' '5'
     $hOne=PO_Hook $hook; $hTwo=PO_Hook $hookTwo; $hFive=PO_Hook $hook2
     $saleSets=New-Object System.Collections.ArrayList
     [void]$saleSets.Add(@('one-line',$one,$hOne))
