@@ -75,6 +75,7 @@ function PO_ParseXps($tag){
     $f=Join-Path $OutDir ("receipt-$mm.xps")
     if(-not (Test-Path $f)){ Say "XPSFACT $tag mm=$mm file missing"; Say "FAIL print-only: no receipt-$mm.xps in $OutDir after the $tag print"; $script:fails++; continue }
     $x=PO_Xps $f; $o[$mm]=$x
+    PO_HeaderCheck $f $tag
     Say ("XPSFACT {8} mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err,$tag)
     Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
     Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
@@ -113,6 +114,38 @@ function PO_RailBack($tag){
   Say "FAIL $tag the rail never came back with a label (items=$($r2.Count), labelled=0 after 30 s), so no navigation was attempted"
   $script:fails++
   return $false }
+# l379 (Main, 6 Dec): a header cell must never break inside a word. On the 58 mm receipt the column headers are written
+# as fragments - الوحد + ة, الكمي + ة, الإجمال + ي - while at 80 mm each is a single run, so the check is that every header
+# word appears whole in one glyph run. The fragments and their positions go in the log, because the same narrowness will
+# reach a long product name or a long unit next, and the run should say so before he does.
+function PO_HeaderCheck($path,$tag){
+  $words=@('الصنف','الكمية','الوحدة','السعر','الإجمالي')
+  try{
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $path).Path)
+    try{
+      $pgs=@($z.Entries | Where-Object { $_.FullName -match '^Documents/[^/]+/Pages/[^/]+\.fpage$' })
+      if($pgs.Count -eq 0){ Say "INFO print-only: the header check on $tag found no page part"; return }
+      $sr=New-Object System.IO.StreamReader($pgs[0].Open()); $x=$sr.ReadToEnd(); $sr.Dispose()
+    } finally { $z.Dispose() }
+    $runs=@()
+    foreach($m in [regex]::Matches($x,'<Glyphs\b[^>]*/>')){
+      $g=$m.Value
+      $u=[regex]::Match($g,'UnicodeString="([^"]*)"'); if(-not $u.Success){ continue }
+      $t=[System.Net.WebUtility]::HtmlDecode($u.Groups[1].Value); if(-not $t){ continue }
+      $ox=[regex]::Match($g,'OriginX="([-\d.]+)"'); $oy=[regex]::Match($g,'OriginY="([-\d.]+)"')
+      $rx=0.0; $ry=0.0
+      if($ox.Success){ $rx=[double]$ox.Groups[1].Value }
+      if($oy.Success){ $ry=[double]$oy.Groups[1].Value }
+      $runs+=[pscustomobject]@{ t=$t; x=$rx; y=$ry } }
+    foreach($w in $words){
+      $whole=@($runs | Where-Object { $_.t.Contains($w) })
+      if($whole.Count -ge 1){ Say "HEADER $tag [$w] is written as one run"; continue }
+      $frag=@($runs | Where-Object { $_.t.Length -gt 0 -and $w.Contains($_.t) })
+      $fl=@($frag | ForEach-Object { "[$($_.t)] at x=$([math]::Round($_.x,1)) y=$([math]::Round($_.y,2))" })
+      Say "FAIL print-only: the header word [$w] is split across runs on the $tag receipt ($($frag.Count) fragment(s): $($fl -join ' ; '))"
+      $script:fails++ } }
+  catch{ Say "INFO print-only: the header check on $tag could not read the page: $($_.Exception.Message)" } }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
   PO_Step 'sale-scan'
