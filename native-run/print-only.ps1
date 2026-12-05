@@ -119,43 +119,38 @@ function PrintOnlyRun(){
     $hook=StateCmd 'receiptpage' ''
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
     foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force } }
-    # l378f (Main, 5 Dec): five different stocked products, not one product scanned five times. The earlier version
-    # re-scanned SR-FAST, the cart incremented the single line instead of adding four, and the run printed the same
-    # invoice twice and then compared two identical documents. Each line here is a different stock row added with the
-    # app's own add-selected button, and the cart is asserted to hold five different products before it pays.
-    # l378f: the print step left the app on the Products page, so the sale page is opened again before the second sale.
+    # l378g (run 47571038728): the stock-row route added only two lines. Rows 3 to 5 came back as
+    # "Item: System.Data.DataRowView, Column Display Index: 1" - the grid's containers below the fold are not
+    # realized, so their cells carry no text and SelectionItemPattern.Select() does nothing. Five distinct lines
+    # come from five distinct barcodes instead: the seeder's own products, scanned the way a scanner scans them.
+    # Each scan is confirmed by the cart row count rising; a product that does not land is logged and skipped.
+    # l378f: the print step leaves the app on the Products page, so the sale page is opened again here.
     [void](NavTo @('البيع') 'five-line-pos' 'ScanCode')
     PO_Step 'sale-2-five-products'
     $rows0=@(Rows 'CartGrid').Count
     Say "DIAG print-only: cart rows at the start of the five-line sale=$rows0 (0 wanted, the first sale was paid)"
     Check ($rows0 -eq 0) "print-only: the cart is empty before the five-line sale starts (rows=$rows0)"
-    $sr=@(Rows 'StockGrid')
-    Say "DIAG print-only: stock grid rows available=$($sr.Count)"
-    if($sr.Count -lt 5){ Say "FAIL print-only: the five-line sale needs five stocked products and the stock grid offers $($sr.Count)"; $script:fails++ }
-    $want=[math]::Min(5,$sr.Count)
-    for($k=0;$k -lt $want;$k++){
-      $row=$sr[$k]; $cells=@(CellNames $row)
-      $nm=if($cells.Count -gt 1){ ([string]($cells[1])) } else { '' }
-      Say "DIAG print-only: stock row $($k+1) name=[$nm] cells=[$($cells -join ' | ')]"
-      $sel=$false
-      try{ $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO print-only: stock row $($k+1) Select() threw: $($_.Exception.Message)" }
-      Start-Sleep -Milliseconds 700
-      if(IsSel $row){ $sel=$true }
-      if(-not $sel){ [void](ClickRow $row $false); Start-Sleep -Milliseconds 700; if(IsSel $row){ $sel=$true } }
-      if(-not $sel){ Say "FAIL print-only: stock row $($k+1) [$nm] would not select, so it was never added to the cart"; $script:fails++; continue }
-      $ab=Pick 'AddCartButton' 4
-      if(-not $ab){ Say 'FAIL print-only: the add-selected button (AddCartButton) is not on the sale page'; $script:fails++; continue }
-      try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: add-selected invoke threw: $($_.Exception.Message)"; try{ $ab.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait(' ') }catch{} }
-      Start-Sleep -Milliseconds 900
-      $md=ModalDismiss "five-line-add-$($k+1)"
-      if($md){ Say "DIAG print-only: the app answered the add of [$nm] with the dialog above" }
-      Say "CARTADD line=$($k+1) name=[$nm] cart_rows=$(@(Rows 'CartGrid').Count)"
+    $codes=@('SR-SLOW','SR-OUT','SR-FIXMIN','SR-NEW','SR-EDGE')
+    $lines=$rows0
+    foreach($code in $codes){
+      if($lines -ge 5){ break }
+      $before=@(Rows 'CartGrid').Count
+      $typed=$false
+      try{ BringFg | Out-Null; $sc2=Pick 'ScanCode' 4; if($sc2){ $sc2.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true } }catch{ Say "INFO print-only: scanning $code threw: $($_.Exception.Message)" }
+      if(-not $typed){ Say "FAIL print-only: the ScanCode box was not found, so $code was never scanned"; $script:fails++; continue }
+      Start-Sleep -Milliseconds 1300
+      $md=ModalDismiss "five-line-$code"
+      if($md){ Say "DIAG print-only: the app answered the scan of $code with the dialog above" }
+      $after=@(Rows 'CartGrid').Count
+      Say "SCANADD code=$code cart_rows_before=$before after=$after added=$([bool]($after -gt $before)) dialog=$([bool]$md)"
+      if($after -le $before){ Say "INFO print-only: $code added no line, so the next barcode is tried" }
+      $lines=$after
     }
     $cart=@(Rows 'CartGrid')
-    Say "DIAG print-only: cart rows after the adds=$($cart.Count)"
+    Say "DIAG print-only: cart rows after the scans=$($cart.Count)"
     $names=@(); $i=0
-    foreach($r in $cart){ $c=@(CellNames $r); $i++; Say "CARTLINE $i=[$($c -join ' | ')]"; if($c.Count -gt 1){ $names+=([string]($c[1])) } }
-    Check ($cart.Count -ge 5) "print-only: five adds put five lines in the cart (rows=$($cart.Count))"
+    foreach($r in $cart){ $c=@(CellNames $r); $i++; Say "CARTLINE $i=[$($c -join ' | ')]"; if($c.Count -ge 1){ $names+=([string]($c[0])) } }
+    Check ($cart.Count -ge 5) "print-only: five different barcodes put five lines in the cart (rows=$($cart.Count))"
     $distinct=@($names | Where-Object { $_ } | Sort-Object -Unique)
     Say "DISTINCTLINES count=$($distinct.Count) names=[$(($distinct) -join ' , ')]"
     Check ($distinct.Count -ge 5) "print-only: the cart holds five different products before it pays (distinct=$($distinct.Count) of 5, rows=$($cart.Count))"
@@ -176,15 +171,17 @@ function PrintOnlyRun(){
     PO_Step 'hook-receiptpage-2'
     $hook2=StateCmd 'receiptpage' ''
     if($hook2){ Say "RECEIPTPAGE five-line $hook2" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the five-line sale' }
-    foreach($h in @($hook,$hook2)){
+    $hookSets=@(@('one-line',$hook,$one),@('five-line',$hook2,$five))
+    foreach($hs in $hookSets){
+      $h=$hs[1]; $set=$hs[2]
       if(-not $h){ continue }
       foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)/how=(\w+)')){
         $w=[int]$m.Groups[1].Value; $pw=[double]$m.Groups[2].Value; $ph=[double]$m.Groups[3].Value; $cnt=$m.Groups[5].Value; $pgs=[int]$m.Groups[6].Value; $how=$m.Groups[7].Value
         Say ("HOOKPAGE width_mm={0} page={1}x{2} content={3} pages={4} how={5}" -f $w,$pw,$ph,$cnt,$pgs,$how)
         if($how -eq 'fallback'){ Say "FAIL print-only: the $w mm page fell back to the old fixed height, so this batch did not fit the page (how=fallback)" ; $script:fails++ }
         else { Check ($pgs -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt (pages=$pgs, how=$how)" }
-        $xf=if($w -eq 210){ $one[210] } elseif($w -eq 80){ $one[80] } else { $one[58] }
-        if($xf -and $xf.h_mm -gt 0){ Say ("HOOKMATCH width_mm={0} hook_page_mm={1} xps_height_mm={2} delta={3}" -f $w,$ph,$xf.h_mm,[math]::Round($xf.h_mm-$ph,2)); Check ([math]::Abs($xf.h_mm-$ph) -le 1.0) "print-only: the $w mm file's page box matches the height the app says it set ($($xf.h_mm) vs $ph mm)" } } }
+        $xf=if($w -eq 210){ $set[210] } elseif($w -eq 80){ $set[80] } else { $set[58] }
+        if($xf -and $xf.h_mm -gt 0){ Say ("HOOKMATCH {4} width_mm={0} hook_page_mm={1} xps_height_mm={2} delta={3}" -f $w,$ph,$xf.h_mm,[math]::Round($xf.h_mm-$ph,2),$hs[0]); Check ([math]::Abs($xf.h_mm-$ph) -le 1.0) "print-only: the $w mm file's page box matches the height the app says it set ($($xf.h_mm) vs $ph mm)" } } }
     if($one[80] -and $five[80]){
       $h1=[double]$one[80].h_mm; $h2=[double]$five[80].h_mm
       Say ("XPSCOMPARE width=80 one_line_height_mm={0} five_line_height_mm={1} delta_mm={2}" -f $h1,$h2,[math]::Round($h2-$h1,1))
