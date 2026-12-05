@@ -13,6 +13,12 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-source-private branch l377 commit 4387929f700c812c374322d8d62648f159670f92"
+          "This run tested the l377 candidate cut from that tree (zip c0fdf99a1b253ae004085a1b3c7922d1d4fc128937ad443674e39292b42171a7, TRIAL exe 76ac3ad84938383571a1ecc4d3d6daeb2ad16e58087277e470a401f1662d6f6a)."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
       - name: Pre-flight (fails fast before any app launch)
         shell: pwsh
         run: |
