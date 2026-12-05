@@ -425,7 +425,7 @@ function BizMainHwnd(){ try{ return [int]$main.Current.NativeWindowHandle }catch
 function BizFindById($id){
   # l367: a marker can live on a PAGE of the main window (the stocktake opens as a page inside the main window, not as a separate window).
   # l366 returned the main window here, the close helper then tried to close the app, and three FAILs followed. A window that IS the main window is never a leftover window.
-  $mh=BizMainHwnd()
+  $mh=BizMainHwnd
   foreach($x in @(AllWinsDeep)){ try{ $h=[int]$x.Current.NativeWindowHandle }catch{ $h=0 }; if($h -ne 0 -and $h -eq $mh){ continue }; if(ById $x $id 0){ return $x } }
   return $null }
 function BizCloseHard($w,$title,$markerId){
@@ -433,7 +433,7 @@ function BizCloseHard($w,$title,$markerId){
   # l367: the stocktake opens as a PAGE inside the main window. l366 handed this helper the main window, it tried to close the app, and three FAILs followed.
   # A page has no window to close: that is a success, and the main window is never closed from here.
   $wh=0; try{ $wh=[int]$w.Current.NativeWindowHandle }catch{ $wh=0 }
-  if($wh -ne 0 -and $wh -eq (BizMainHwnd)){ Say "INFO business: [$title] is a page of the main window, not a separate window; nothing to close and no separate window is left open"; return }
+  if($wh -ne 0 -and $wh -eq $(BizMainHwnd)){ Say "INFO business: [$title] is a page of the main window, not a separate window; nothing to close and no separate window is left open"; return }
   try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO business: close failed: $($_.Exception.Message)" }; Start-Sleep 2
   $left=BizFindById $markerId
   if($left){ Say "INFO business: [$title] is still open after Close; trying Alt+F4 on it"; try{ [void][M.W]::SetForegroundWindow([System.IntPtr]([int]$left.Current.NativeWindowHandle)) }catch{}; Start-Sleep -Milliseconds 600; try{ [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }catch{ Say "INFO business: Alt+F4 failed: $($_.Exception.Message)" }; Start-Sleep 2; $left=BizFindById $markerId }
