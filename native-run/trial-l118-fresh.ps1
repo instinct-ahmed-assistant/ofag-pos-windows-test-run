@@ -21,7 +21,7 @@ function Shot($name){ try{ if($name -match 'inventory-default|items-sideopen|rai
 function TopWins($procId){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$procId); return @($AE::RootElement.FindAll($TS::Children,$c)) }
 function Dump($w,$name){ try{ $all=$w.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition); $lines=@("window: name=$($w.Current.Name) elements=$($all.Count)"); foreach($e in $all){ $lines+=("{0}|id={1}|name={2}|offscreen={3}" -f $e.Current.ControlType.ProgrammaticName,$e.Current.AutomationId,$e.Current.Name,$e.Current.IsOffscreen) }; $lines | Set-Content -Path (Join-Path $OutDir ($name+'-uia.txt')) -Encoding UTF8 }catch{ Say "WARN dump $name failed" } }
 function ProcDiag($why){ try{ if(((Get-Date)-$script:lastPD).TotalSeconds -lt 30){ return }; $script:lastPD=Get-Date; foreach($pp in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'OneForAllGood*' })){ Say "DIAG ProcDiag ($why): pid=$($pp.Id) responding=$($pp.Responding) cpuSec=$([int]$pp.CPU) threads=$($pp.Threads.Count) ws=$([int]($pp.WorkingSet64/1MB))MB" } }catch{} }
-$script:lastPD=[datetime]::MinValue; $script:moreExpanded=$false; $script:lastVerdict=Get-Date; $script:t0=Get-Date
+$script:t0=Get-Date; $script:navTries=0; $script:navSel=@(); $script:lastPD=[datetime]::MinValue; $script:moreExpanded=$false; $script:lastVerdict=Get-Date; $script:t0=Get-Date
 function ById($root,$id,$sec){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id); $end=(Get-Date).AddSeconds($sec); do{ try{ $e=$root.FindFirst($TS::Descendants,$c) }catch{ ProcDiag "FindFirst $id : $($_.Exception.Message)"; $e=$null }; if($e){return $e}; Start-Sleep -Milliseconds 250 }while((Get-Date) -lt $end); return $null }
 function Bounds($w,$tag){ try{ $r=$w.Current.BoundingRectangle; $wa=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bottom=$r.Y+$r.Height; Say ("BOUNDS $tag window x=$((SafeI $r.X)) y=$((SafeI $r.Y)) w=$((SafeI $r.Width)) h=$((SafeI $r.Height)) bottom=$([int]$bottom); workarea x=$($wa.X) y=$($wa.Y) w=$($wa.Width) h=$($wa.Height) bottom=$($wa.Bottom); overflow_px=$((SafeI ([math]::Max(0,$bottom-$wa.Bottom))))") }catch{ Say "WARN bounds $tag failed" } }
 function Patterns($e){ try{ return (($e.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }) -join ',') }catch{ return '?' } }
@@ -103,6 +103,35 @@ function SafeRailClickOk($el,$tag){
     $lo=ById $main 'LogoutButton' 0; if($lo){ $l=$lo.Current.BoundingRectangle; if(-not $l.IsEmpty -and $cx -ge ($l.X-6) -and $cx -le ($l.X+$l.Width+6) -and $cy -ge ($l.Y-6) -and $cy -le ($l.Y+$l.Height+6)){ Say "DIAG $tag click guard: point is on the lock/logout button; click skipped"; return $false } }
     return $true
   }catch{ Say "DIAG $tag click guard error (click skipped): $($_.Exception.Message)"; return $false } }
+# l378: the rail virtualizes its items. l376 lost 89 minutes to this: an unrealized rail item reports an empty
+# BoundingRectangle, so SelectionItemPattern.Select() does nothing, Space does nothing and the click guard refuses
+# to click, and each page then cost about four minutes through the retry ladder before saying nothing. Scroll the
+# rail to the item first, assert it has bounds, and stop with the reason when it does not.
+function RailScrollContainer($el){
+  try{ $w=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $a=$w.GetParent($el)
+    while($a -and -not [object]::ReferenceEquals($a,$main) -and $a.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window){
+      $ok=$false; try{ $ok=[bool]$a.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticallyScrollable }catch{}
+      if($ok){ return $a }; $a=$w.GetParent($a) } }catch{}
+  return $null }
+function BoundsText($el){ try{ $b=$el.Current.BoundingRectangle; if($b.IsEmpty){ return 'empty' }; return ("{0},{1} {2}x{3}" -f (SafeI $b.X),(SafeI $b.Y),(SafeI $b.Width),(SafeI $b.Height)) }catch{ return 'unreadable' } }
+function RailItemRealized($el){ try{ $b=$el.Current.BoundingRectangle; return ((-not $b.IsEmpty) -and $b.Width -ge 5 -and $b.Height -ge 5) }catch{ return $false } }
+function RailOffset($sp){ if(-not $sp){ return 'n/a' }; try{ return [string][math]::Round([double]$sp.Current.VerticalScrollPercent,1) }catch{ return 'n/a' } }
+function RealizeRailItem($el,$tag,$labels){
+  if(RailItemRealized $el){ Say "DIAG realize $tag rail item already realized bounds=$(BoundsText $el)"; return $el }
+  $cont=RailScrollContainer $el
+  if(-not $cont){ Say "INFO realize $tag the rail item has no bounds ($(BoundsText $el)) and the rail has no scrollable ancestor"; return $null }
+  $sp=$null; try{ $sp=$cont.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{ Say "INFO realize $tag the rail scroll pattern is not available: $($_.Exception.Message)" }
+  Say "DIAG realize $tag rail item bounds=$(BoundsText $el) at scroll offset $(RailOffset $sp)%; scrolling the rail"
+  try{ $el.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 350 }catch{ Say "INFO realize $tag ScrollItemPattern.ScrollIntoView failed: $($_.Exception.Message)" }
+  if(RailItemRealized $el){ Say "DIAG realize $tag rail item realized after ScrollIntoView at offset $(RailOffset $sp)% bounds=$(BoundsText $el)"; return $el }
+  if(-not $sp){ Say "INFO realize $tag the rail item still has no bounds ($(BoundsText $el)) and the rail cannot be scrolled"; return $null }
+  foreach($pct in @(0,15,30,45,60,75,90,100)){
+    try{ $sp.SetScrollPercent(-1,[double]$pct); Start-Sleep -Milliseconds 400 }catch{ Say "INFO realize $tag SetScrollPercent $pct failed: $($_.Exception.Message)" }
+    if(RailItemRealized $el){ Say "DIAG realize $tag rail item realized at scroll offset $pct% bounds=$(BoundsText $el)"; return $el }
+    $rr=@(RailDiag "realize-$tag-$pct"); $ii=@(RailMatch @($rr | ForEach-Object { $_.Label }) $labels); $mm=@($ii | ForEach-Object { $rr[$_] })
+    if($mm.Count -eq 1 -and (RailItemRealized $mm[0].El)){ Say "DIAG realize $tag rail item re-found and realized at scroll offset $pct% bounds=$(BoundsText $mm[0].El)"; return $mm[0].El } }
+  Say "INFO realize $tag the rail item was never realized: bounds $(BoundsText $el) at every scroll offset from 0 to 100%"
+  return $null }
 $script:lastNav=$null; $script:inRestore=$false
 function DumpLockLog($tag){ try{ $ll=Join-Path ([System.IO.Path]::GetTempPath()) 'OneForAllGood-lock.log'; if(Test-Path $ll){ $lt=Get-Content -Raw $ll; if($lt.Length -gt 4000){ $lt=$lt.Substring($lt.Length-4000) }; Say "DIAG $tag app lock log: $($lt -replace '\r?\n',' | ')" } else { Say "DIAG $tag app lock log: file not present (no lock was recorded by the app)" } }catch{ Say "INFO $tag lock log unreadable: $($_.Exception.Message)" } }
 function ReLogin($why){
@@ -340,6 +369,9 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   $r=@(RailDiag "$tag-before"); $idx=@(RailMatch @($r | ForEach-Object { $_.Label }) $labels); $m=@($idx | ForEach-Object { $r[$_] })
   if($m.Count -ne 1){ Say "NOTEXECUTED $tag rail item with label in [$($labels -join ',')]: found $($m.Count) (need exactly 1)"; Shot "dlg-$tag-rail-not-found"; Halt "$tag rail item"; return $false }
   $rb=$m[0].El; Say "INFO $tag rail item patterns=$(Patterns $rb) offscreen=$($m[0].Off)"
+  $script:navTries++
+  $rb=RealizeRailItem $rb $tag $labels
+  if(-not $rb){ Say "FAIL $tag navigation not attempted: the rail item could not be realized, so Select() and Space could not work (see the realize $tag lines above for the bounds and the scroll offsets tried)"; $script:fails++; Halt "$tag navigation"; return $false }
   # l375 (measured): time the app's own page-open instead of inferring it. Select() is called once and the page element
   # is then polled every 100 ms with no fallback in between, so the two numbers below say (a) whether Select() alone
   # brings the page up and (b) how long the app takes once a real key press is used. l374's 36 s and 59 s figures were
@@ -349,7 +381,7 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   $upSel=$null
   for($pi=0;$pi -lt 12;$pi++){ Start-Sleep -Milliseconds 100; $pe=ById $main $pageId 0; if($pe -and (InWin $pe)){ $upSel=[int]((Get-Date)-$tSel).TotalMilliseconds; break } }
   if($null -ne $upSel){ Say "DIAG nav ${tag}: page element $pageId was inside the window $upSel ms after Select() (100 ms poll, no fallback)" } else { Say "DIAG nav ${tag}: page element $pageId was NOT inside the window 1200 ms after Select() (100 ms poll, no fallback); Select() alone does not bring this page up" }
-  if(PageUp $pageId $topId $rb){ ReanchorMain "after $tag"; Say "TAB $tag via SelectionItemPattern; page element $pageId visible (+$([int]((Get-Date)-$tSel).TotalMilliseconds) ms after Select)"; return $true }
+  if(PageUp $pageId $topId $rb){ ReanchorMain "after $tag"; $script:navSel+=@("$tag=$([int]((Get-Date)-$tSel).TotalMilliseconds)ms"); Say "TAB $tag via SelectionItemPattern; page element $pageId visible (+$([int]((Get-Date)-$tSel).TotalMilliseconds) ms after Select)"; return $true }
   $tKey=Get-Date
   try{ $rb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep -Milliseconds 200 }catch{ Say "INFO $tag focus/space failed: $($_.Exception.Message)" }
   $upKey=$null
@@ -988,6 +1020,7 @@ function DupCheck($lt){
 }
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
+  if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $po }
   LayoutSweep 'after-login'
   DupCheck 'after-login'
   NativeExportClicks
@@ -1823,5 +1856,6 @@ try{ $p.Refresh(); if(-not $p.HasExited){ Say 'PASS process still running at end
 DumpLockLog 'end of run'
 DumpCrashLog 'end of run'
 try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
+Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
 if((Verdict) -ne 0){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) abort=$($script:abort)"; exit 1 } else { Say 'RESULT all assertions passed' }

@@ -1,0 +1,86 @@
+# l378 print-only: login, one sale, the Operations window, the invoice template tab, and the XPS at 210 and at 80 mm.
+# It runs before any sweep, by main's instruction of 2025-12-05: "It skips the layout sweep entirely... Login, one sale,
+# Operations window, قالب الفاتورة, print at 210 and at 80 mm, stop." Every UIA step is timestamped (STEPT) so a stall
+# shows when it started and how long it lasted without another run. The XPS numbers are read from the file, not the step.
+function IsOpsTitle($n){ return ([string]$n).Contains([string][char]0x0627+[string][char]0x0644+[string][char]0x0639+[string][char]0x0645+[string][char]0x0644+[string][char]0x064A+[string][char]0x0627+[string][char]0x062A) }
+function OpsWin(){
+  foreach($w in (TopWins $p.Id)){ if($w.Current.ClassName -ne '#32770' -and (IsOpsTitle $w.Current.Name) -and $w.Current.Name -ne $main.Current.Name){ return $w } }
+  try{ $wc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window); foreach($w in @($main.FindAll($TS::Descendants,$wc))){ if((IsOpsTitle $w.Current.Name) -and $w.Current.Name -ne $main.Current.Name){ return $w } } }catch{}
+  try{ $ac=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)),(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window))); foreach($w in @($AE::RootElement.FindAll($TS::Descendants,$ac))){ if((IsOpsTitle $w.Current.Name) -and $w.Current.Name -ne $main.Current.Name){ return $w } } }catch{}
+  return $null }
+function CloseOps($tag){ for($k=0;$k -lt 3;$k++){ $w=OpsWin; if(-not $w){ Say "PASS $tag Operations window is closed"; return $true }; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO $tag WindowPattern.Close failed: $($_.Exception.Message)"; try{ $w.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }catch{} }; Start-Sleep 2 }; Say "FAIL $tag Operations window would not close"; $script:fails++; return $false }
+function ByNameRoot($root,$name,$sec){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name); $end=(Get-Date).AddSeconds($sec); do{ $e=$root.FindFirst($TS::Descendants,$c); if(-not $e){ Start-Sleep -Milliseconds 400 } }while(-not $e -and (Get-Date) -lt $end); return $e }
+function TabByName($root,$name){ $c=New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)),(New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name))); $end=(Get-Date).AddSeconds(5); do{ $e=$root.FindFirst($TS::Descendants,$c); if(-not $e){ Start-Sleep -Milliseconds 400 } }while(-not $e -and (Get-Date) -lt $end); return $e }
+function OpenOps($tag){
+  $script:halt=$false; if(OpsWin){ Say "INFO $tag an Operations window is already open; reusing it"; return $true }
+  [void](ExpandMore2 "$tag-more"); $script:halt=$false
+  $ob=ByNameRoot $main 'العمليات والنسخ الاحتياطي' 6
+  if($ob){ Say "DIAG $tag Operations button found (offscreen=$($ob.Current.IsOffscreen) enabled=$($ob.Current.IsEnabled))"; try{ $ob.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() }catch{}; Start-Sleep -Milliseconds 600
+    try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; if(OpsWin){ Say "PASS $tag Operations window opened via the button"; return $true } }catch{ Say "INFO $tag button invoke failed: $($_.Exception.Message)" } }
+  else { Say "INFO $tag Operations button not found after expanding the More-actions expander" }
+  $ri=@(RailItems | Where-Object { $_.Label -ceq 'العمليات والنسخ' })
+  if($ri.Count -eq 1){ Say "INFO $tag trying the Owner rail item"; try{ $ri[0].El.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep 3 }catch{ Say "INFO $tag rail item failed: $($_.Exception.Message)" }; if(OpsWin){ Say "PASS $tag Operations window opened via the rail item"; return $true } }
+  Say "FAIL $tag Operations window could not be opened (button found=$([bool]$ob), rail items matching=$($ri.Count))"; $script:fails++; Shot "$tag-ops-not-opened"; DumpAll "$tag-ops-not-opened"; [void](RailDiag "$tag-ops-not-opened")
+  try{ $all=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); Say "DIAG $tag buttons in the UIA tree ($($all.Count)): $(($all | ForEach-Object { $_.Current.AutomationId + '=' + $_.Current.Name + $(if($_.Current.IsOffscreen){'(off)'}) }) -join ' | ')" }catch{}
+  return $false }
+function PO_Step($n){ Say ("STEPT {0}ms {1}" -f [int]((Get-Date)-$script:t0).TotalMilliseconds, $n) }
+
+# l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
+function PO_Xps($path){
+  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; err='' }
+  try{
+    $o.bytes=(Get-Item $path).Length
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $path).Path)
+    try{
+      $pgs=@($z.Entries | Where-Object { $_.FullName -match '^Documents/[^/]+/Pages/[^/]+\.fpage$' })
+      $o.pages=$pgs.Count
+      if($pgs.Count -gt 0){
+        $sr=New-Object System.IO.StreamReader($pgs[0].Open()); $x=$sr.ReadToEnd(); $sr.Dispose()
+        $root=[regex]::Match($x,'(?s)<FixedPage[^>]*>').Value
+        $w=[regex]::Match($root,'Width="([0-9.]+)"'); $h=[regex]::Match($root,'Height="([0-9.]+)"')
+        if($w.Success -and $h.Success){
+          $o.w_mm=[math]::Round([double]$w.Groups[1].Value*25.4/96,1)
+          $o.h_mm=[math]::Round([double]$h.Groups[1].Value*25.4/96,1)
+        } else { $o.err='the first page has no Width/Height' }
+      } else { $o.err='no page parts in the package' }
+    } finally { $z.Dispose() }
+  }catch{ $o.err=$_.Exception.Message }
+  return $o }
+
+function PrintOnlyRun(){
+  Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
+  PO_Step 'sale-scan'
+  $sc=Pick 'ScanCode' 6
+  if($sc){ try{ BringFg | Out-Null; $sc.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('SR-FAST'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500 }catch{ Say "INFO print-only scan failed: $($_.Exception.Message)" } }
+  else { Say 'FAIL print-only: the ScanCode box was not found on the sale page'; $script:fails++ }
+  $cr=@(Rows 'CartGrid'); Say "DIAG print-only cart rows after scanning SR-FAST: $($cr.Count)"
+  Check ($cr.Count -ge 1) 'print-only: scanning SR-FAST puts one line in the cart'
+  PO_Step 'sale-pay'
+  $pay=Pick 'Pay' 4
+  if($pay){ try{ $pay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'DIAG print-only: Pay invoked' }catch{ Say "INFO print-only: Pay invoke failed: $($_.Exception.Message)" } }
+  else { Say 'FAIL print-only: the Pay button was not found'; $script:fails++ }
+  $m=WaitModal 10
+  if($m){
+    $script:curModal=$m; $descs=ModalDescs $m; $yes=XPickButton $descs 'yes'
+    if($yes){ PO_Step 'sale-confirm'; [void](PressDesc $yes 'po-sale' 'Yes'); Start-Sleep 2; Say 'DIAG print-only: sale confirmed' }
+    else { Say 'FAIL print-only: the confirmation Yes button was not identified; nothing pressed'; $script:fails++ }
+  } else { Say 'FAIL print-only: the sale confirmation did not open'; $script:fails++ }
+  $cr2=@(Rows 'CartGrid'); Say "DIAG print-only cart rows after paying: $($cr2.Count)"
+  PO_Step 'receipt-print'
+  . (Join-Path $PSScriptRoot 'business-steps.ps1')
+  BizReceiptSizes
+  PO_Step 'xps-report'
+  foreach($mm in @(210,80)){
+    $f=Join-Path $OutDir ("receipt-$mm.xps")
+    if(Test-Path $f){
+      $x=PO_Xps $f
+      Say ("XPSFACT mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} err=[{6}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.err)
+      Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
+      if($mm -eq 80){ Say ("XPSFITS80 one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm); Check ($x.pages -eq 1) 'print-only: the 80 mm receipt fits on one page' }
+    } else { Say "XPSFACT mm=$mm file missing" ; Say "FAIL print-only: no receipt-$mm.xps in $OutDir"; $script:fails++ }
+  }
+  PO_Step 'done'
+  if((Verdict) -ne 0){ Say "RESULT FAILED print-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
+  Say 'RESULT PASSED print-only'
+  return 0 }
