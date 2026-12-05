@@ -1039,6 +1039,7 @@ function DupCheck($lt){
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
   if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $po }
+  if($env:POS_CART_PROBE -eq '1'){ . (Join-Path $PSScriptRoot 'cart-probe.ps1'); $cp=CartProbeRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $cp }
   if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro }
   if($env:POS_PRINT_FIRST -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; Say "DIAG print-first: the print step finished with $po; the rest of the run follows"; $script:halt=$false }
   LayoutSweep 'after-login'
