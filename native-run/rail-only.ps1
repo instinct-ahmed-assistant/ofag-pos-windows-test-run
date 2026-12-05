@@ -291,7 +291,7 @@ function RailOnlyRun(){
   $map0=RO_Map $u0
   if($map0.Count -eq 0){ Say 'FAIL rail-only: rail_names did not come back, so the rail items cannot be split into page items and window buttons'; $script:fails++ }
   else { Say "RAILSPLIT rail-only: rail_names lists $($map0.Count) page items; every other rail item is a window button and is driven by Invoke, never by Select" }
-  else { Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
+  if(-not $u0){ Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
   # the rail renders a moment after the sign-in. The 23:12 run enumerated an empty tree and reported 0 items, which made
   # every later line meaningless, so the rail is waited for as a real app fact rather than assumed ready.
   $labels=@(); $rw=Get-Date
