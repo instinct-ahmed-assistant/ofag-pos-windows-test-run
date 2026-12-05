@@ -135,14 +135,16 @@ function RO_Try($label,$tag){
   Say ("ITEM {0} rail-only: [{1}] tab_before=[{2}] tab_after=[{3}] tab_of_item=[{4}] sel_before={5} sel_after={6} rid_same={7} blocked_before={8} idle_delta={9} after_select_delta={10} final_delta={11} checked_delta={12} nav_delta={13} ms={14} threw=[{15}]" -f $tag,$label,$tabB,$tabC,$tabOf,$selB,$selA,$same,(RO_Key $uB 'rail_sync_blocked'),$idle,$dA,$dC,$dChk,$dNav,$ms,$threw)
   $verdict='NONE'
   if($tabC -ne $tabB){ $verdict='NAV' }
-  elseif($tabOf -ne '' -and $tabOf -eq $tabB){ $verdict='ACTIVE' }
-  elseif($dAll -ne 'n/a' -and [double]$dAll -gt 0){ $verdict='GUARD' }
+  elseif($tabOf -eq ''){ $verdict='ACTION' }
+  elseif($tabOf -eq $tabB){ $verdict='ACTIVE' }
+  elseif($dAll -ne 'n/a' -and [double]$dAll -gt 0 -and $ridA -eq $ridB){ $verdict='GUARD' }
   elseif($ridA -ne $ridB){ $verdict='REBUILD' }
-  elseif($selB -and $tabOf -ne '' -and $tabOf -ne $tabB){ $verdict='STUCK' }
+  elseif($selB){ $verdict='STUCK' }
   if($verdict -eq 'NAV'){ Say "ANSWER rail-only: [$label] navigated: tab [$tabB] to [$tabC] in $ms ms, blocked_delta=$dAll checked_delta=$dChk nav_delta=$dNav" }
   elseif($verdict -eq 'ACTIVE'){ Say "ANSWER rail-only: [$label] is already the open page (sel_tab=[$tabB], rail_names gives it [$tabOf]); Select() left it in place in $ms ms" }
   elseif($verdict -eq 'GUARD'){ Say "ANSWER rail-only: [$label] the guard refused the outside Select: rail_sync_blocked rose by $dAll during the attempt ($(RO_Key $uB 'rail_sync_blocked') before it) while the open tab stayed [$tabB] and the item is the same element afterwards (rid_same=$same)" }
   elseif($verdict -eq 'REBUILD'){ Say "ANSWER rail-only: [$label] the rail was rebuilt underneath the attempt: the item is a different element afterwards (runtime id $ridB then $ridA), rail_sync_blocked did not move ($dAll), and the open tab stayed [$tabB]" }
+  elseif($verdict -eq 'ACTION'){ Say "ANSWER rail-only: [$label] is not a page: rail_names gives it no tab, so it is one of the rail's action buttons and the open tab is not the thing it should change (tab stayed [$tabB], rid_same=$same, nav_delta=$dNav)" }
   elseif($verdict -eq 'STUCK'){ Say "ANSWER rail-only: [$label] was already checked while its own page [$tabOf] was not open (sel_tab=[$tabB]), so Select() cannot fire the app's Checked path at all; a second activation of a rail item that is checked but did not open is dead" }
   else { Say "ANSWER rail-only: [$label] neither: Select() was accepted (threw=[$threw]), the item is the same element (rid_same=$same), rail_sync_blocked did not move ($dAll), the open tab stayed [$tabB] and the item's own page is [$tabOf]" }
   return [pscustomobject]@{ Verdict=$verdict; Ms=$ms; Nav=($verdict -eq 'NAV') } }
@@ -150,11 +152,12 @@ function RO_Try($label,$tag){
 # inside SyncRail's own check pass. The probe opens the home page, waits a known number of milliseconds, then tries the
 # item once and asks the counter whether that attempt was blocked. The last delay that still blocks is a lower bound on
 # the window; the first delay that never blocks is an upper bound. Nothing here is read from a picture.
-function RO_GuardProbe($label,$home){
+# $home is a read-only automatic variable in PowerShell, so the page to return to is called $homeLabel.
+function RO_GuardProbe($label,$homeLabel){
   foreach($d in @(0,5,15,40)){
     $n=0; $hit=0; $nav=0
     for($i=0;$i -lt 8;$i++){
-      $h=RO_Fresh $home
+      $h=RO_Fresh $homeLabel
       if($h.El){ $tb=RO_Tab; try{ $h.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; [void](RO_WaitTab $tb 2000) }
       if($d -gt 0){ Start-Sleep -Milliseconds $d }
       $it=RO_Fresh $label
@@ -166,6 +169,48 @@ function RO_GuardProbe($label,$home){
       if($null -ne $b0 -and $null -ne $b1 -and $b1 -gt $b0){ $hit++ }
       elseif((RO_Tab) -ne $t0){ $nav++ } }
     Say "GUARDWINDOW rail-only: [$label] delay_ms=$d attempts=$n blocked=$hit navigated=$nav" } }
+# Main, 6 Dec: seven rail items are not in rail_names at all, so they are not pages and the old "sel_tab must move" rule
+# never fitted them. They are the rail's action buttons. What matters for a colleague is which way of activating one works:
+# a screen reader sends SelectionItem.Select or Toggle, a keyboard sends Space on the focused button, a mouse sends a click.
+# Each way is tried once and the app's own state says whether anything happened.
+function RO_ActionTest($label,$tab0,$n0,$w0){
+  $pats='?'
+  $it=RO_Fresh $label
+  if($it.El){ $pats=Patterns $it.El }
+  $res=@()
+  # keyboard: focus the button and press Space, which is what a keyboard-only colleague does
+  $it=RO_Fresh $label; $sp=$false
+  if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$true }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
+  Start-Sleep -Milliseconds 1800
+  $tabK=RO_Tab; $nK=@(RailItems).Count; $wK=@(Roots).Count
+  Say ("ACTION {0} rail-only: patterns=[{1}] space_sent={2} windows={3} tab=[{4}] items={5}" -f $label,$pats,$sp,$wK,$tabK,$nK)
+  $keyOk=($tabK -ne $tab0) -or ($nK -ne $n0) -or ($wK -gt $w0)
+  # pointer: one real click at the item centre, which is what a mouse user does
+  $it=RO_Fresh $label; $ck=$false
+  if($it.El){ try{ $b=$it.El.Current.BoundingRectangle; if($b.Width -gt 0 -and $b.Height -gt 0){ $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); $ck=$true } }catch{ Say "INFO rail-only: [$label] click failed: $($_.Exception.Message)" } }
+  Start-Sleep -Milliseconds 2000
+  Neutral
+  $tabC=RO_Tab; $nC=@(RailItems).Count; $wC=@(Roots).Count
+  Say ("ACTION {0} rail-only: click_sent={1} windows={2} tab=[{3}] items={4}" -f $label,$ck,$wC,$tabC,$nC)
+  $clickOk=($tabC -ne $tabK) -or ($nC -ne $nK) -or ($wC -gt $wK)
+  $verdict='NEITHER'
+  if($keyOk -and $clickOk){ $verdict='BOTH' } elseif($keyOk){ $verdict='KEYBOARD_ONLY' } elseif($clickOk){ $verdict='POINTER_ONLY' }
+  if($verdict -eq 'NEITHER'){ Say "FAIL rail-only: [$label] is a rail action button and neither Space on the focused button nor a real click did anything the app reports (windows $w0 then $wK then $wC, tab [$tab0] then [$tabK] then [$tabC], items $n0 then $nK then $nC)"; $script:fails++ }
+  else { Say "ACTIONANSWER rail-only: [$label] reacted to $verdict (Space moved it: $keyOk, click moved it: $clickOk); the screen reader path was SelectionItem.Select in pass 1 and it did not move the app" }
+  return [pscustomobject]@{ Verdict=$verdict; Key=$keyOk; Click=$clickOk; Patterns=$pats } }
+# The rail is rebuilt by the app itself on some schedule, and every rebuild makes a cached element handle stale, so the
+# question "was the rail rebuilt underneath the attempt" needs a rate rather than a guess: one page item's runtime id is
+# sampled once a second with nothing touching the rail.
+function RO_RebuildRate($label,$sec){
+  $ids=@()
+  $end=(Get-Date).AddSeconds($sec)
+  while((Get-Date) -lt $end){
+    $it=RO_Fresh $label
+    if($it.El){ $ids+=(RO_Rid $it.El) } else { $ids+='gone' }
+    Start-Sleep -Milliseconds 1000 }
+  $d=@($ids | Select-Object -Unique)
+  Say ("REBUILDRATE rail-only: [$label] samples={0} distinct={1} ids=[{2}]" -f $ids.Count,$d.Count,($d -join ' '))
+  return $d.Count }
 function RailOnlyRun(){
   Say 'DIAG rail-only: starting; no layout sweep runs before these assertions (main, 5 Dec)'
   $t0=Get-Date
@@ -187,11 +232,19 @@ function RailOnlyRun(){
     Start-Sleep -Milliseconds 700 }
   if($labels.Count -eq 0){ Say 'FAIL rail-only: the rail never reported an item within 30 s of the sign-in'; $script:fails++ }
   Say "DIAG rail-only: the app reports $($labels.Count) rail items; the rail is re-enumerated before each one"
+  $rr0=RO_RebuildRate $labels[0] 15
+  if($rr0 -gt 1){ Say "REBUILDRATE rail-only: the rail is rebuilt by the app about every $([math]::Round(15/$rr0,1)) s with nothing touching it, so an element handle from before a rebuild is stale for that reason alone" } else { Say 'REBUILDRATE rail-only: the rail kept one element identity for the whole 15 s sample with nothing touching it, so a changed runtime id during an attempt means the rail was rebuilt by the attempt' }
   $total=$labels.Count
   $selOk=0; $togOk=0; $already=0; $neither=@(); $glyph=@(); $msList=@(); $res=@()
   foreach($label in $labels){
     if(-not (RO_HasArabic $label)){ $glyph+=$label; Say "FAIL rail-only: [$label] carries no readable Arabic text"; $script:fails++; $neither+=$label; $res+=[pscustomobject]@{Label=$label;Verdict='GLYPH'}; continue }
+    $tab0=RO_Tab; $n0=@(RailItems).Count; $w0=@(Roots).Count
     $r=RO_Try $label 'PASS1'
+    if($r.Verdict -eq 'ACTION'){
+      $ra=RO_ActionTest $label $tab0 $n0 $w0
+      $res+=[pscustomobject]@{Label=$label;Verdict=$ra.Verdict}
+      $neither+=$label
+      continue }
     $res+=[pscustomobject]@{Label=$label;Verdict=$r.Verdict}
     if($r.Verdict -eq 'NAV'){ $selOk++; $msList+=("$label=$($r.Ms)") }
     elseif($r.Verdict -eq 'ACTIVE'){ $already++; $msList+=("$label=already,$($r.Ms) ms") }
@@ -211,16 +264,21 @@ function RailOnlyRun(){
   $absent=@($res | Where-Object { $_.Verdict -eq 'ABSENT' })
   $navd=@($res | Where-Object { $_.Verdict -eq 'NAV' })
   Say ("RAILVERDICT rail-only: of {0} items nav={1} active={2} guard={3} rebuild={4} stuck={5} none={6} absent={7}" -f $total,$navd.Count,$already,$guard.Count,$reb.Count,$stuck.Count,$none.Count,$absent.Count)
+  $both=@($res | Where-Object { $_.Verdict -eq 'BOTH' })
+  $kb=@($res | Where-Object { $_.Verdict -eq 'KEYBOARD_ONLY' })
+  $po=@($res | Where-Object { $_.Verdict -eq 'POINTER_ONLY' })
+  $neither2=@($res | Where-Object { $_.Verdict -eq 'NEITHER' })
+  Say ("RAILACTION rail-only: action buttons that reacted to both Space and a click={0} keyboard only={1} pointer only={2} neither={3}" -f $both.Count,$kb.Count,$po.Count,$neither2.Count)
   # Second pass: every item that did not navigate is tried again after the run has returned to a page that does
   # navigate, so a rebuilt or busy rail at that moment is not mistaken for the item's own behaviour.
   $bad=@($res | Where-Object { $_.Verdict -eq 'GUARD' -or $_.Verdict -eq 'REBUILD' -or $_.Verdict -eq 'STUCK' -or $_.Verdict -eq 'NONE' -or $_.Verdict -eq 'ABSENT' })
   if($bad.Count -gt 0 -and $navd.Count -gt 0){
-    $home=$navd[0].Label
-    Say "PASS2 rail-only: retrying $($bad.Count) item(s) that did not navigate in the first pass, each after returning to [$home]"
+    $homeLabel=$navd[0].Label
+    Say "PASS2 rail-only: retrying $($bad.Count) item(s) that did not navigate in the first pass, each after returning to [$homeLabel]"
     foreach($b in $bad){
-      $h=RO_Fresh $home
+      $h=RO_Fresh $homeLabel
       if($h.El){ $tb=RO_Tab; try{ $h.El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; [void](RO_WaitTab $tb 3000); Start-Sleep -Milliseconds 600 }
-      else { Say "PASS2 INFO rail-only: [$home] is not in the live rail, so [$($b.Label)] is retried from wherever the app is" }
+      else { Say "PASS2 INFO rail-only: [$homeLabel] is not in the live rail, so [$($b.Label)] is retried from wherever the app is" }
       $r2=RO_Try $b.Label 'PASS2'
       Say "PASS2RESULT rail-only: [$($b.Label)] first_pass=$($b.Verdict) second_pass=$($r2.Verdict)"
       # the l377 harness retried a stuck item with TogglePattern; that path is kept so the run still says which of the
@@ -233,12 +291,14 @@ function RailOnlyRun(){
           if($tog){ $ta=RO_WaitTab $t0 3000; Say "PASS2TOGGLE rail-only: [$($b.Label)] Toggle() was accepted, tab_before=[$t0] tab_after=[$(RO_Tab)] moved=$([bool]$ta)"; if($ta){ $togOk++ } }
           else { Say "PASS2TOGGLE rail-only: [$($b.Label)] Toggle() was refused: no TogglePattern on the element" } }
         else { Say "PASS2TOGGLE INFO rail-only: [$($b.Label)] is not in the live rail, so Toggle() was not tried" } } }
-    if($guard.Count -gt 0 -and $navd.Count -gt 0){ RO_GuardProbe $guard[0].Label $home } }
+    if($guard.Count -gt 0 -and $navd.Count -gt 0){ RO_GuardProbe $guard[0].Label $homeLabel } }
   elseif($bad.Count -gt 0){ Say "PASS2 rail-only: no item navigated in the first pass, so there is no page to return to and no second pass is run" }
   $total=$labels.Count
   Say ("RAILSUM items={0} select_ok={1} toggle_ok={2} already_active={3} neither={4} ms=[{5}]" -f $total,$selOk,$togOk,$already,$neither.Count,($msList -join ', '))
-  Check ((($selOk+$already) -eq $total)) "rail-only: every rail item is either the active page or navigates by SelectionItemPattern.Select() alone (select_ok=$selOk already=$already of $total)"
-  Check ((($selOk+$togOk+$already) -eq $total)) "rail-only: every rail item is the active page or navigates by Select() or by Toggle() ($($selOk+$togOk+$already) of $total)"
+  $actionN=$both.Count+$kb.Count+$po.Count+$neither2.Count
+  $pages=$total-$actionN
+  Check ((($selOk+$already) -eq $pages)) "rail-only: every rail page item is either the active page or navigates by SelectionItemPattern.Select() alone (select_ok=$selOk already=$already of $pages page items; the other $actionN rail items are action buttons and are reported on their own lines)"
+  Check ($neither2.Count -eq 0) "rail-only: every rail action button reacts to Space on the focused button or to a real click (neither=$($neither2.Count) of $actionN)"
   if($glyph.Count){ Say "DIAG rail-only: items with no readable Arabic label: [$($glyph -join ' | ')]" }
   $syncLabel=@($labels | Where-Object { $_ -like '*ربط المتجر*' })
   if($syncLabel.Count -eq 1){ RO_SyncCase $syncLabel[0] } else { Say "SYNCPAGE INFO rail-only: the store-link item was not found among the labels, so its case did not run" }
