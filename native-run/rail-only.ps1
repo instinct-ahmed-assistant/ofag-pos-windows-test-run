@@ -2,7 +2,7 @@
 # SelectionItemPattern.Select() first, and only the ones that do not navigate are retried with TogglePattern.Toggle().
 # Success is the app's own state file reporting a different tab, not a picture and not a bounding box.
 function RO_StatePath(){ return $env:POS_UI_STATE }
-function RO_State(){ try{ $p=RO_StatePath(); if(-not $p -or -not (Test-Path $p)){ return $null }; return (Get-Content $p -Raw | ConvertFrom-Json) }catch{ return $null } }
+function RO_State(){ try{ $p=(RO_StatePath); if(-not $p -or -not (Test-Path $p)){ return $null }; return (Get-Content $p -Raw | ConvertFrom-Json) }catch{ return $null } }
 function RO_Tab(){ $js=RO_State; if(-not $js){ return '' }; try{ return [string]$js.tab }catch{ return '' } }
 function RO_WaitTab($before,$ms){ $end=(Get-Date).AddMilliseconds($ms); do{ Start-Sleep -Milliseconds 100; $t=RO_Tab; if($t -and $t -ne $before){ return $t } }while((Get-Date) -lt $end); return $null }
 function RO_HasGlyph($s){ foreach($ch in $s.ToCharArray()){ $c=[int][char]$ch; if($c -ge 0xE000 -and $c -le 0xF8FF){ return $true } }; return $false }
