@@ -51,6 +51,16 @@ jobs:
             node ./native-run/phone-decrypt.mjs "$ev/phone-code.txt" "$ev/phone-doc-1.json" 2>&1 | Tee-Object -FilePath "$ev/phone-node-decrypt.txt"
             if($LASTEXITCODE -ne 0){ throw 'node decrypt failed' }
           } else { 'NOTEXECUTED node decrypt: the app step produced no code or document' | Tee-Object -FilePath "$ev/phone-node-decrypt.txt"; throw 'no document to decrypt' }
+      - name: Artifact path check (l377 rule: never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,6 +108,16 @@ jobs:
           OFAG_JOURNEYS: '1'
           OFAG_ASK: '1'
         run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l367-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 68586827f365027ab543bce79b75cf4d97a6f053dfb677c1f589391ffac81bf2 -ExpectExeSha 09caf100870f3252183ef41f6e694db99cf4e925ad9d6e4406868bbb4e0855bd -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Artifact path check (l377 rule: never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
