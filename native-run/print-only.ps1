@@ -27,7 +27,7 @@ function PO_Step($n){ Say ("STEPT {0}ms {1}" -f [int]((Get-Date)-$script:t0).Tot
 
 # l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
 function PO_Xps($path){
-  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; err='' }
+  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; qr_mm=0; err='' }
   try{
     $o.bytes=(Get-Item $path).Length
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
@@ -43,6 +43,9 @@ function PO_Xps($path){
           $o.w_mm=[math]::Round([double]$w.Groups[1].Value*25.4/96,1)
           $o.h_mm=[math]::Round([double]$h.Groups[1].Value*25.4/96,1)
         } else { $o.err='the first page has no Width/Height' }
+        # l378e: the QR the app names رمز الفاتورة is one vector path; its Data extents are the drawn size in 1/96 in.
+        $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.Name="رمز الفاتورة[^"]*"[^>]*Data="M0,0L([0-9.]+),0')
+        if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) } else { $o.qr_mm=-1 }
       } else { $o.err='no page parts in the package' }
     } finally { $z.Dispose() }
   }catch{ $o.err=$_.Exception.Message }
@@ -90,13 +93,18 @@ function PrintOnlyRun(){
   . (Join-Path $PSScriptRoot 'business-steps.ps1')
   BizReceiptSizes
   PO_Step 'xps-report'
-  foreach($mm in @(210,80)){
+  foreach($mm in @(210,80,58)){
     $f=Join-Path $OutDir ("receipt-$mm.xps")
     if(Test-Path $f){
       $x=PO_Xps $f
-      Say ("XPSFACT mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} err=[{6}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.err)
+      Say ("XPSFACT mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err)
       Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
-      if($mm -eq 80){ Say ("XPSFITS80 one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm); Check ($x.pages -eq 1) 'print-only: the 80 mm receipt fits on one page' }
+      Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
+      if($mm -eq 210){ Say ("XPSHEIGHT mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
+      else { Say ("XPSHEIGHT mm={0} height_mm={1} expected=under 150 and the content height, not 279.4" -f $mm,$x.h_mm); Check ($x.h_mm -lt 150 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not A4 height (measured $($x.h_mm) mm, must be under 150)" }
+      if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
+      else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
+      if($mm -eq 80){ Say ("XPSFITS80 one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm) }
     } else { Say "XPSFACT mm=$mm file missing" ; Say "FAIL print-only: no receipt-$mm.xps in $OutDir"; $script:fails++ }
   }
   PO_Step 'done'

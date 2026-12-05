@@ -129,7 +129,7 @@ function BizReceiptSizes(){
     $tabOk=BizSelectTab $w 'قالب الفاتورة'
     Say "DIAG receipt sizes: the قالب الفاتورة tab selected=$tabOk"
     if(-not $tabOk){ Say 'NOTEXECUTED receipt sizes: the invoice template tab did not open'; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
-    foreach($mm in @(210,80)){
+    foreach($mm in @(210,80,58)){
       $picked=BizPickCombo $w 'OpsReceiptPaper' "$mm"
       Say "DIAG receipt sizes: عرض الورق picked [$picked] for $mm mm"
       [void](BizSetText $w 'OpsReceiptSale' $saleId); Start-Sleep -Milliseconds 500
@@ -155,7 +155,7 @@ function BizReceiptSizes(){
       else { Say "FAIL receipt sizes: no file at $target after typing the path into the Save As dialog at $mm mm"; $script:fails++ }
     }
     try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
-    foreach($mm in @(210,80)){
+    foreach($mm in @(210,80,58)){
       $xps=Join-Path $OutDir ("receipt-$mm.xps"); if(-not (Test-Path $xps)){ continue }
       $png=Join-Path $OutDir ("receipt-$mm.png"); $o=''
       try{ $o=[string]((& pwsh -STA -NoProfile -File (Join-Path $PSScriptRoot 'xps2png.ps1') -In $xps -Out $png 2>&1 | Out-String)).Trim() }catch{ $o="throw: $($_.Exception.Message)" }
