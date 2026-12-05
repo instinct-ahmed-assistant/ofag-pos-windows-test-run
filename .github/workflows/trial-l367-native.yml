@@ -1,5 +1,11 @@
 name: "POS l367 native Windows probe (manual run, synthetic data only)"
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      build_label:
+        description: 'Build label for the release tag and title (e.g. l369)'
+        required: false
+        default: 'l369'
 permissions:
   contents: read
 jobs:
@@ -99,3 +105,44 @@ jobs:
           path: ${{ runner.temp }}/evidence-dpi
           retention-days: 1
           if-no-files-found: warn
+
+  release:
+    # Publishes only when both jobs above actually passed, so the fixed download
+    # link can only ever point at a build that a green run tested.
+    needs: [flow, dpi]
+    if: success()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the tested build behind the fixed download link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LABEL: ${{ inputs.build_label }}
+        run: |
+          set -euo pipefail
+          SRC=POS-l367-TRIAL-candidate-win-x64.zip
+          test -f "$SRC"
+          cp "$SRC" POS-TRIAL-win-x64.zip
+          Z=$(sha256sum "$SRC" | awk '{print $1}')
+          D=$(date -u +%Y-%m-%d)
+          TAG="${LABEL}-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
+          {
+            echo "نسخة ${LABEL} — ${D}"
+            echo
+            echo "هذا هو برنامج الصيدلية، نسخة تجريبية لنظام ويندوز."
+            echo
+            echo "- بُني من الشيفرة عند الالتزام ${GITHUB_SHA}."
+            echo "- نجح في التشغيل الآلي الكامل على ويندوز: المسار العادي وشاشة 125%، كلاهما أخضر في التشغيل رقم ${GITHUB_RUN_ID} بتاريخ ${D}."
+            echo "- البيانات في التشغيل الآلي اصطناعية، ولا تحتوي على أي بيانات صيدلية حقيقية."
+            echo "- الطباعة على طابعة حقيقية غير مغطاة: الطباعة داخل البرنامج موجودة، لكن إخراجها على ورق حقيقي لم يُختبر بعد."
+            echo
+            echo "التحميل: الرابط الثابت لهذا الملف يتحدث تلقائياً مع كل نسخة تنجح في التشغيل الآلي."
+            echo "فك الضغط، ثم شغّل OneForAllGood.Pharmacy.TRIAL.exe"
+            echo
+            echo "sha256 للنسخة المضغوطة: ${Z}"
+          } > "$RUNNER_TEMP/body.md"
+          gh release create "$TAG" POS-TRIAL-win-x64.zip \
+            --title "نسخة ${LABEL} — ${D}" \
+            --notes-file "$RUNNER_TEMP/body.md"
