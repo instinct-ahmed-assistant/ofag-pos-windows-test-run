@@ -102,6 +102,57 @@ function BizDailyOps(){
       BizCloseWin $dw $dt }
   }catch{ Say "FAIL daily ops: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
+function BizReceiptSizes(){
+  # l369: the receipt at A4 and at 80 mm, both drawn by the app itself. The preview window is
+  # hardwired to 80 mm (MainWindow.cs:4561 calls BuildReceiptView with the default width), so the A4
+  # page can only come from the ops window's own XPS writer, which builds the same FlowDocument at
+  # whatever عرض الورق says. The XPS files are the app's output; the PNGs are a rendering of them.
+  try{
+    if(-not (NavTo @('المبيعات والورديات','Sales and shifts') 'biz-sizes-sales' 'SalesGrid')){ Say 'NOTEXECUTED receipt sizes: the sales history page did not open'; return }
+    $rows=@(RowsIn $main 'SalesGrid')
+    if($rows.Count -lt 1){ Say 'NOTEXECUTED receipt sizes: no sale row to print'; return }
+    try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
+    $cells=@(RowCells $rows[0]); $saleId=$null
+    foreach($c in $cells){ if(([string]$c) -match '^[0-9a-fA-F]{6,12}$'){ $saleId=[string]$c; break } }
+    if(-not $saleId){ Say "DIAG receipt sizes: no invoice id among the first sale row cells [$($cells -join ' | ')]"; Say 'NOTEXECUTED receipt sizes: the invoice number could not be read from the sales grid'; return }
+    Say "DIAG receipt sizes: printing invoice $saleId at 210 then at 80"
+    $w=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'; if(-not $w){ return }
+    $tabOk=BizSelectTab $w 'قالب الفاتورة'
+    Say "DIAG receipt sizes: the قالب الفاتورة tab selected=$tabOk"
+    if(-not $tabOk){ Say 'NOTEXECUTED receipt sizes: the invoice template tab did not open'; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    foreach($mm in @(210,80)){
+      $picked=BizPickCombo $w 'OpsReceiptPaper' "$mm"
+      Say "DIAG receipt sizes: عرض الورق picked [$picked] for $mm mm"
+      [void](BizSetText $w 'OpsReceiptSale' $saleId); Start-Sleep -Milliseconds 500
+      $target=Join-Path $OutDir ("receipt-$mm.xps")
+      if(Test-Path $target){ Remove-Item $target -Force -ErrorAction SilentlyContinue }
+      if(-not (BizInvoke $w 'OpsReceiptXps')){ Say "FAIL receipt sizes: the XPS button did not invoke at $mm mm"; $script:fails++; continue }
+      $dlg=$null; $end=(Get-Date).AddSeconds(12)
+      do{ foreach($x in @(AllWinsDeep)){ try{ if(([string]$x.Current.Name) -match 'حفظ|Save'){ $dlg=$x; break } }catch{} }; if($dlg){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
+      if(-not $dlg){ Say "FAIL receipt sizes: the app's save dialog did not open at $mm mm"; $script:fails++; continue }
+      $set=$false
+      foreach($e in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($target); $set=$true }catch{} }
+      $btns=@($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))
+      $save=$null
+      foreach($b in $btns){ $nm=[string]$b.Current.Name; if($nm -match '^(حفظ|&حفظ|Save)$'){ $save=$b; break } }
+      if(-not $save){ Say "DIAG receipt sizes: save dialog buttons [$((@($btns | ForEach-Object { [string]$_.Current.Name })) -join ' | ')]" }
+      if($save){ try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO receipt sizes: save invoke at $mm mm: $($_.Exception.Message)" } }
+      Start-Sleep 3
+      if(Test-Path $target){ $sz=(Get-Item $target).Length; Say "DIAG receipt sizes: the app saved the $mm mm document, $sz bytes, at $target"; Check ($sz -gt 2000) "receipt sizes: the app saved a $mm mm document ($sz bytes)" }
+      else { Say "FAIL receipt sizes: no file at $target after saving at $mm mm (path set=$set, save button present=$($null -ne $save))"; $script:fails++ }
+    }
+    try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
+    foreach($mm in @(210,80)){
+      $xps=Join-Path $OutDir ("receipt-$mm.xps"); if(-not (Test-Path $xps)){ continue }
+      $png=Join-Path $OutDir ("receipt-$mm.png"); $o=''
+      try{ $o=[string]((& pwsh -STA -NoProfile -File (Join-Path $PSScriptRoot 'xps2png.ps1') -In $xps -Out $png 2>&1 | Out-String)).Trim() }catch{ $o="throw: $($_.Exception.Message)" }
+      Say "DIAG receipt sizes: render $mm mm => [$($o -replace "`r?`n",' / ')]"
+      if(Test-Path $png){ Check ((Get-Item $png).Length -gt 15000) "receipt sizes: the app's $mm mm receipt renders to an image ($((Get-Item $png).Length) bytes)" }
+      else { Say "INFO receipt sizes: the $mm mm XPS is in the artifact but no PNG came out; the file is still the app's own output" }
+    }
+  }catch{ Say "FAIL receipt sizes: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
+
 function BizReceiptPreview(){
   # l363: the new receipt layout, seen through the real preview window: monogram, barcode, details, item table, total, policy. Reads UIA text; the screenshot is the picture proof.
   try{
@@ -754,6 +805,7 @@ function BusinessSteps(){
   BizDeliveryCashier
   BizDailyOps
   BizReceiptPreview
+  BizReceiptSizes
   BizPlainReceive
   BizStocktakeFlow
   BizCreditSale
