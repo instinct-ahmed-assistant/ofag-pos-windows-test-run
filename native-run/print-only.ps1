@@ -48,6 +48,22 @@ function PO_Xps($path){
   }catch{ $o.err=$_.Exception.Message }
   return $o }
 
+
+# l378c: the invoice number for the print. The sales grid's first row carries no invoice column in the cells the
+# harness reads (run 47562869808: [2026-12-05 20:01 | owner | 15 | نقدي | 0]), and the print-only path never runs
+# the receipt preview that used to set lastSaleId. The sale page's LastSaleLabel carries the full id in its tooltip
+# (MainWindow.cs UpdateLastSale sets ToolTip to "آخر إيصال تم حفظه أو فتحه. الرقم الكامل: {id}"), so read it there.
+function PO_LastInvoice(){
+  try{
+    $ls=ById $main 'LastSaleLabel' 5
+    if(-not $ls){ Say 'INFO print-only: LastSaleLabel is not on the sale page, so the invoice number has to come from the grid'; return $null }
+    $ht=''; try{ $ht=[string]$ls.Current.HelpText }catch{}
+    $nm=''; try{ $nm=[string]$ls.Current.Name }catch{}
+    Say "DIAG print-only: last sale label name=[$nm] help=[$ht]"
+    foreach($t in @($ht,$nm)){ $m=[regex]::Match($t,'([0-9a-fA-F][0-9a-fA-F-]{5,40})'); if($m.Success){ return $m.Groups[1].Value } }
+  }catch{ Say "INFO print-only: reading the last sale label failed: $($_.Exception.Message)" }
+  return $null }
+
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
   PO_Step 'sale-scan'
@@ -67,6 +83,9 @@ function PrintOnlyRun(){
     else { Say 'FAIL print-only: the confirmation Yes button was not identified; nothing pressed'; $script:fails++ }
   } else { Say 'FAIL print-only: the sale confirmation did not open'; $script:fails++ }
   $cr2=@(Rows 'CartGrid'); Say "DIAG print-only cart rows after paying: $($cr2.Count)"
+  $poInv=PO_LastInvoice
+  if($poInv){ $script:lastSaleId=$poInv; Say "DIAG print-only: invoice number [$poInv] read from the sale page tooltip and kept for the print" }
+  else { Say 'INFO print-only: no invoice number from the sale page; the print step will have to read it from the sales grid' }
   PO_Step 'receipt-print'
   . (Join-Path $PSScriptRoot 'business-steps.ps1')
   BizReceiptSizes
