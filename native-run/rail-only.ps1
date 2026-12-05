@@ -18,7 +18,7 @@ function RO_UiState(){
   $r=StateCmd 'uistate' ''
   if(-not $r){ return $null }
   $o=[ordered]@{ Raw=$r }
-  foreach($k in @('sel_tab','rail_sync_blocked','rail_nav_checked','rail_nav_total')){
+  foreach($k in @('sel_tab','rail_sync_blocked','rail_nav_checked','rail_nav_total','rail_builds','rail_build_reason','uia_invalidations','a11y_passes','a11y_name_writes')){
     $m=[regex]::Match($r,[regex]::Escape($k)+'=([^ ]*)')
     $o[$k]=if($m.Success){ $m.Groups[1].Value } else { $null } }
   return [pscustomobject]$o }
@@ -185,35 +185,84 @@ function RO_VisN(){
   $js=StateRead
   if(-not $js){ return -1 }
   try{ return @($js.controls.PSObject.Properties | Where-Object { $_.Value.visible }).Count }catch{ return -1 } }
+function RO_CloseNew($before){
+  # close any top-level window that was not there before the action, so the next item starts from the same screen
+  foreach($w in @(TopWins $p.Id)){
+    $sig=([string]$w.Current.ClassName+'|'+[string]$w.Current.Name)
+    if($before -notlike ('*'+$sig+'*')){
+      try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Say "ACTIONCLOSE rail-only: closed [$sig]"; Start-Sleep -Milliseconds 800 }
+      catch{ Say "ACTIONCLOSE INFO rail-only: could not close [$sig] through WindowPattern: $($_.Exception.Message)" } } } }
 function RO_ActionTest($label,$tab0,$n0,$w0){
-  $pats='?'
+  # l381 (Main, 6 Dec): these seven are Buttons now, so the screen reader path is Invoke, not Select, and the gate is that
+  # Invoke alone opens the window and that Space on the focused button also opens it. Both results are reported per item.
   $it=RO_Fresh $label
-  if($it.El){ $pats=Patterns $it.El }
+  if(-not $it.El){ Say "ACTION rail-only: [$label] is not in the live rail ($($it.Hit) match of $($it.N) items)"; $script:fails++; return [pscustomobject]@{ Verdict='ABSENT'; Key=$false; Invoke=$false; Patterns='none' } }
+  $pats=Patterns $it.El
+  $type=[string]$it.El.Current.ControlType.ProgrammaticName
+  $name=[string]$it.El.Current.Name
+  $hasInv=($pats -like '*Invoke*')
+  $hasSel=($pats -like '*SelectionItem*')
+  Say ("ACTION {0} rail-only: control_type={1} name=[{2}] patterns=[{3}]" -f $label,$type,$name,$pats)
+  Check ($type -eq 'ControlType.Button') "rail-only: [$label] is reported as a Button, not a radio button (control_type=$type)"
+  Check $hasInv "rail-only: [$label] exposes InvokePattern, so a screen reader can activate it (patterns=[$pats])"
+  Check (-not $hasSel) "rail-only: [$label] no longer exposes SelectionItemPattern, so it does not claim to be a page (patterns=[$pats])"
   $wins0=RO_Wins; $vis0=RO_VisN
-  # keyboard: focus the button and press Space, which is what a keyboard-only colleague does on a radio button
+  $inv=$false
+  $it=RO_Fresh $label
+  if($it.El){ try{ $it.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $inv=$true }catch{ Say "INFO rail-only: [$label] Invoke() threw: $($_.Exception.Message)" } }
+  Start-Sleep -Milliseconds 2200
+  $tabI=RO_Tab; $nI=@(RailItems).Count; $winsI=RO_Wins; $visI=RO_VisN
+  Say ("ACTION {0} rail-only: invoke_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$inv,$tabI,$nI,$visI,$winsI)
+  $invOk=($winsI -ne $wins0) -or ($visI -ne $vis0 -and $vis0 -ge 0 -and $visI -ge 0) -or ($tabI -ne $tab0) -or ($nI -ne $n0)
+  Shot ("act-invoke-"+$label)
+  if($invOk){ Say "ACTIONWINDOW rail-only: [$label] opened on Invoke: windows [$wins0] then [$winsI], visible controls $vis0 then $visI" }
+  RO_CloseNew $wins0
+  Start-Sleep -Milliseconds 900
+  $winsK0=RO_Wins; $visK0=RO_VisN
   $it=RO_Fresh $label; $sp=$false
   if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$true }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
-  Start-Sleep -Milliseconds 1600
-  $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN
-  Say ("ACTION {0} rail-only: patterns=[{1}] space_sent={2} tab=[{3}] items={4} visible_controls={5} windows=[{6}]" -f $label,$pats,$sp,$tabK,$nK,$visK,$winsK)
-  $keyOk=($tabK -ne $tab0) -or ($nK -ne $n0) -or ($winsK -ne $wins0) -or ($visK -ne $vis0 -and $vis0 -ge 0 -and $visK -ge 0)
-  # pointer: one real click at the item centre, which is what a mouse user does
-  $it=RO_Fresh $label; $ck=$false
-  if($it.El){ try{ $b=$it.El.Current.BoundingRectangle; if($b.Width -gt 0 -and $b.Height -gt 0){ $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); $ck=$true } }catch{ Say "INFO rail-only: [$label] click failed: $($_.Exception.Message)" } }
   Start-Sleep -Milliseconds 2200
+  $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN
+  Say ("ACTION {0} rail-only: space_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$sp,$tabK,$nK,$visK,$winsK)
+  $keyOk=($winsK -ne $winsK0) -or ($visK -ne $visK0 -and $visK0 -ge 0 -and $visK -ge 0) -or ($tabK -ne $tabI) -or ($nK -ne $nI)
+  Shot ("act-space-"+$label)
+  RO_CloseNew $winsK0
+  Start-Sleep -Milliseconds 900
   Neutral
-  $tabC=RO_Tab; $nC=@(RailItems).Count; $winsC=RO_Wins; $visC=RO_VisN
-  Say ("ACTION {0} rail-only: click_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$ck,$tabC,$nC,$visC,$winsC)
-  Shot ("act-"+$label)
-  $clickOk=($tabC -ne $tabK) -or ($nC -ne $nK) -or ($winsC -ne $winsK) -or ($visC -ne $visK -and $visK -ge 0 -and $visC -ge 0)
-  $verdict='NEITHER'
-  if($keyOk -and $clickOk){ $verdict='BOTH' } elseif($keyOk){ $verdict='KEYBOARD_ONLY' } elseif($clickOk){ $verdict='POINTER_ONLY' }
-  if($verdict -eq 'NEITHER'){ Say "FAIL rail-only: [$label] is a rail action button and neither Space on the focused button nor a real click changed anything the app reports (tab [$tab0]/[$tabK]/[$tabC], rail items $n0/$nK/$nC, visible controls $vis0/$visK/$visC, windows [$wins0] then [$winsK] then [$winsC])"; $script:fails++ }
-  else { Say "ACTIONANSWER rail-only: [$label] reacted to $verdict (Space: $keyOk, click: $clickOk); the screen reader path in pass 1 was SelectionItem.Select and it changed no tab, no counter and no rail item" }
-  return [pscustomobject]@{ Verdict=$verdict; Key=$keyOk; Click=$clickOk; Patterns=$pats } }
-# The rail is rebuilt by the app itself on some schedule, and every rebuild makes a cached element handle stale, so the
-# question "was the rail rebuilt underneath the attempt" needs a rate rather than a guess: one page item's runtime id is
-# sampled once a second with nothing touching the rail.
+  Check $invOk "rail-only: [$label] opens its window on InvokePattern.Invoke alone (windows [$wins0] then [$winsI], visible controls $vis0 then $visI)"
+  Check $keyOk "rail-only: [$label] also reacts to Space on the focused button (windows [$winsK0] then [$winsK], visible controls $visK0 then $visK)"
+  $verdict='BOTH'
+  if($invOk -and -not $keyOk){ $verdict='INVOKE_ONLY' }
+  elseif($keyOk -and -not $invOk){ $verdict='SPACE_ONLY' }
+  elseif(-not $invOk -and -not $keyOk){ $verdict='NEITHER' }
+  if($invOk -ne $keyOk){ Say "FINDING rail-only: [$label] Invoke and Space disagree (invoke=$invOk space=$keyOk); both results are above and neither is treated as a flake" }
+  else { Say "ACTIONANSWER rail-only: [$label] reacts to both Invoke and Space (invoke=$invOk space=$keyOk), so it is reachable by a screen reader and by a keyboard" }
+  return [pscustomobject]@{ Verdict=$verdict; Key=$keyOk; Invoke=$invOk; Patterns=$pats } }
+# Main, 6 Dec: the rail churns about every four seconds, and three explanations fit - a rebuild, a window-wide
+# InvalidatePeer, or the accessibility pass writing names. l381 counts all of them, so the question is answered by the
+# app's own numbers. The sample is 15 seconds of doing nothing at all: no UIA call, no state command, nothing, because a
+# sample taken while something drives the app answers nothing.
+function RO_Churn($sec){
+  $u0=RO_UiState
+  Start-Sleep -Seconds $sec
+  $u1=RO_UiState
+  $names=@('rail_builds','uia_invalidations','a11y_passes','a11y_name_writes')
+  $line=@()
+  foreach($n in $names){ $line+=("{0}={1}->{2}" -f $n,(RO_Key $u0 $n),(RO_Key $u1 $n)) }
+  Say ("CHURN rail-only: idle_s={0} {1} rail_build_reason=[{2}]->[{3}]" -f $sec,($line -join ' '),(RO_Key $u0 'rail_build_reason'),(RO_Key $u1 'rail_build_reason'))
+  if(-not $u0 -or -not $u1){ Say 'NOTEXECUTED rail-only: the churn sample needs two uistate answers and one did not come back'; return }
+  $d=@{}
+  foreach($n in $names){ $d[$n]=RO_D $u0 $u1 $n }
+  Check ($d['rail_builds'] -eq '0') "rail-only: the rail is not rebuilt during 15 idle seconds with nobody touching the app (rail_builds moved by $($d['rail_builds']))"
+  Check ($d['uia_invalidations'] -eq '0') "rail-only: the app does not invalidate its automation peers during 15 idle seconds (uia_invalidations moved by $($d['uia_invalidations']))"
+  Check ($d['a11y_name_writes'] -eq '0') "rail-only: the accessibility pass writes no automation name during 15 idle seconds (a11y_name_writes moved by $($d['a11y_name_writes']))"
+  Say ("CHURNANSWER rail-only: deltas rail_builds={0} uia_invalidations={1} a11y_passes={2} a11y_name_writes={3}" -f $d['rail_builds'],$d['uia_invalidations'],$d['a11y_passes'],$d['a11y_name_writes'])
+  if($d['a11y_name_writes'] -ne '0'){ Say "FINDING rail-only: the accessibility pass wrote $($d['a11y_name_writes']) automation name(s) on an idle rail, so the churn is the name writes recreating peers, not a rebuild" }
+  elseif($d['rail_builds'] -ne '0'){ Say "FINDING rail-only: the rail rebuilt itself $($d['rail_builds']) time(s) in 15 idle seconds, so the churn is the rebuild itself (reason [$($u1.rail_build_reason)])" }
+  elseif($d['uia_invalidations'] -ne '0'){ Say "FINDING rail-only: the app invalidated its peers $($d['uia_invalidations']) time(s) in 15 idle seconds, so the churn is a window-wide InvalidatePeer" }
+  else { Say "FINDING rail-only: nothing moved except the accessibility pass, so the churn an outside driver sees is its own property reads creating peers, not the app rebuilding anything" } }
+# The runtime id of one page item is still sampled, after the idle counters, because a stale handle is what an outside
+# driver actually trips over and the sample says how often that happens.
 function RO_RebuildRate($label,$sec){
   $ids=@()
   $end=(Get-Date).AddSeconds($sec)
@@ -222,7 +271,7 @@ function RO_RebuildRate($label,$sec){
     if($it.El){ $ids+=(RO_Rid $it.El) } else { $ids+='gone' }
     Start-Sleep -Milliseconds 1000 }
   $d=@($ids | Select-Object -Unique)
-  Say ("REBUILDRATE rail-only: [$label] samples={0} distinct={1} ids=[{2}]" -f $ids.Count,$d.Count,($d -join ' '))
+  Say ("REBUILDRATE rail-only: [{0}] samples={1} distinct={2} ids=[{3}]" -f $label,$ids.Count,$d.Count,($d -join ' '))
   return $d.Count }
 function RailOnlyRun(){
   Say 'DIAG rail-only: starting; no layout sweep runs before these assertions (main, 5 Dec)'
@@ -234,6 +283,10 @@ function RailOnlyRun(){
   # Main, 6 Dec: the expected-name list is read from rail_names as the app prints it, so the record carries the names a
   # screen reader gets and the page each one belongs to, independent of what UI Automation returned for the item.
   if($u0){ Say "RAILNAMES rail-only: $(RO_NamesDump $u0)" }
+  # the twelve pages are fixed for the run, so the split between a page item and a window button is read once here.
+  $map0=RO_Map $u0
+  if($map0.Count -eq 0){ Say 'FAIL rail-only: rail_names did not come back, so the rail items cannot be split into page items and window buttons'; $script:fails++ }
+  else { Say "RAILSPLIT rail-only: rail_names lists $($map0.Count) page items; every other rail item is a window button and is driven by Invoke, never by Select" }
   else { Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
   # the rail renders a moment after the sign-in. The 23:12 run enumerated an empty tree and reported 0 items, which made
   # every later line meaningless, so the rail is waited for as a real app fact rather than assumed ready.
@@ -245,6 +298,7 @@ function RailOnlyRun(){
     Start-Sleep -Milliseconds 700 }
   if($labels.Count -eq 0){ Say 'FAIL rail-only: the rail never reported an item within 30 s of the sign-in'; $script:fails++ }
   Say "DIAG rail-only: the app reports $($labels.Count) rail items; the rail is re-enumerated before each one"
+  RO_Churn 15
   $rr0=RO_RebuildRate $labels[0] 15
   if($rr0 -gt 1){ Say "REBUILDRATE rail-only: the rail is rebuilt by the app about every $([math]::Round(15/$rr0,1)) s with nothing touching it, so an element handle from before a rebuild is stale for that reason alone" } else { Say 'REBUILDRATE rail-only: the rail kept one element identity for the whole 15 s sample with nothing touching it, so a changed runtime id during an attempt means the rail was rebuilt by the attempt' }
   $total=$labels.Count
@@ -252,12 +306,13 @@ function RailOnlyRun(){
   foreach($label in $labels){
     if(-not (RO_HasArabic $label)){ $glyph+=$label; Say "FAIL rail-only: [$label] carries no readable Arabic text"; $script:fails++; $neither+=$label; $res+=[pscustomobject]@{Label=$label;Verdict='GLYPH'}; continue }
     $tab0=RO_Tab; $n0=@(RailItems).Count; $w0=@(Roots).Count
-    $r=RO_Try $label 'PASS1'
-    if($r.Verdict -eq 'ACTION'){
+    if(-not $map0.ContainsKey($label)){
+      # an item rail_names does not list is one of the seven window buttons: Invoke, never Select (main, 6 Dec)
       $ra=RO_ActionTest $label $tab0 $n0 $w0
       $res+=[pscustomobject]@{Label=$label;Verdict=$ra.Verdict}
       $neither+=$label
       continue }
+    $r=RO_Try $label 'PASS1'
     $res+=[pscustomobject]@{Label=$label;Verdict=$r.Verdict}
     if($r.Verdict -eq 'NAV'){ $selOk++; $msList+=("$label=$($r.Ms)") }
     elseif($r.Verdict -eq 'ACTIVE'){ $already++; $msList+=("$label=already,$($r.Ms) ms") }
@@ -278,10 +333,10 @@ function RailOnlyRun(){
   $navd=@($res | Where-Object { $_.Verdict -eq 'NAV' })
   Say ("RAILVERDICT rail-only: of {0} items nav={1} active={2} guard={3} rebuild={4} stuck={5} none={6} absent={7}" -f $total,$navd.Count,$already,$guard.Count,$reb.Count,$stuck.Count,$none.Count,$absent.Count)
   $both=@($res | Where-Object { $_.Verdict -eq 'BOTH' })
-  $kb=@($res | Where-Object { $_.Verdict -eq 'KEYBOARD_ONLY' })
-  $po=@($res | Where-Object { $_.Verdict -eq 'POINTER_ONLY' })
+  $kb=@($res | Where-Object { $_.Verdict -eq 'INVOKE_ONLY' })
+  $po=@($res | Where-Object { $_.Verdict -eq 'SPACE_ONLY' })
   $neither2=@($res | Where-Object { $_.Verdict -eq 'NEITHER' })
-  Say ("RAILACTION rail-only: action buttons that reacted to both Space and a click={0} keyboard only={1} pointer only={2} neither={3}" -f $both.Count,$kb.Count,$po.Count,$neither2.Count)
+  Say ("RAILACTION rail-only: window buttons that opened on both Invoke and Space={0} Invoke only={1} Space only={2} neither={3}" -f $both.Count,$kb.Count,$po.Count,$neither2.Count)
   # Second pass: every item that did not navigate is tried again after the run has returned to a page that does
   # navigate, so a rebuilt or busy rail at that moment is not mistaken for the item's own behaviour.
   $bad=@($res | Where-Object { $_.Verdict -eq 'GUARD' -or $_.Verdict -eq 'REBUILD' -or $_.Verdict -eq 'STUCK' -or $_.Verdict -eq 'NONE' -or $_.Verdict -eq 'ABSENT' })
@@ -311,7 +366,8 @@ function RailOnlyRun(){
   $actionN=$both.Count+$kb.Count+$po.Count+$neither2.Count
   $pages=$total-$actionN
   Check ((($selOk+$already) -eq $pages)) "rail-only: every rail page item is either the active page or navigates by SelectionItemPattern.Select() alone (select_ok=$selOk already=$already of $pages page items; the other $actionN rail items are action buttons and are reported on their own lines)"
-  Check ($neither2.Count -eq 0) "rail-only: every rail action button reacts to Space on the focused button or to a real click (neither=$($neither2.Count) of $actionN)"
+  Check ($neither2.Count -eq 0) "rail-only: every one of the seven window buttons opens on Invoke or on Space, so no rail entry is dead (neither=$($neither2.Count) of $actionN)"
+  Say "RAILGATES rail-only: gate 1 every page item navigates by Select alone; gate 2 every window button exposes Invoke and opens its window on Invoke alone; gate 3 every window button also reacts to Space on the focused button"
   if($glyph.Count){ Say "DIAG rail-only: items with no readable Arabic label: [$($glyph -join ' | ')]" }
   $syncLabel=@($labels | Where-Object { $_ -like '*ربط المتجر*' })
   if($syncLabel.Count -eq 1){ RO_SyncCase $syncLabel[0] } else { Say "SYNCPAGE INFO rail-only: the store-link item was not found among the labels, so its case did not run" }
