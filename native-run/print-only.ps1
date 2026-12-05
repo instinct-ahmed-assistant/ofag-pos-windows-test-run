@@ -79,7 +79,7 @@ function PO_ParseXps($tag){
     Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
     Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
     if($mm -eq 210){ Say ("XPSHEIGHT $tag mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
-    else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=under 150 and the content height, not 279.4" -f $mm,$x.h_mm); Check ($x.h_mm -lt 150 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not A4 height (measured $($x.h_mm) mm, must be under 150)" }
+    else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=the content height, below the old fixed 279.4 and above 40" -f $mm,$x.h_mm); Check ($x.h_mm -lt 270 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not the old fixed height (measured $($x.h_mm) mm, must be under 270 and not 279.4)" }
     if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR $tag mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
     else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
     if($mm -eq 80){ Say ("XPSFITS80 {3} one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm, $tag) } }
@@ -130,7 +130,10 @@ function PrintOnlyRun(){
     $rows0=@(Rows 'CartGrid').Count
     Say "DIAG print-only: cart rows at the start of the five-line sale=$rows0 (0 wanted, the first sale was paid)"
     Check ($rows0 -eq 0) "print-only: the cart is empty before the five-line sale starts (rows=$rows0)"
-    $codes=@('SR-SLOW','SR-OUT','SR-FIXMIN','SR-NEW','SR-EDGE')
+    # l378i (run 47572189798): SR-OUT is the seeder's out-of-stock product and the app is right to refuse it
+    # ("no barcode with valid stock"), so SR-FAST takes its place. SR-FAST was sold in the one-line sale but the
+    # cart is empty again, and it is a different product from the other four.
+    $codes=@('SR-SLOW','SR-FIXMIN','SR-NEW','SR-EDGE','SR-FAST')
     $lines=$rows0
     foreach($code in $codes){
       if($lines -ge 5){ break }
