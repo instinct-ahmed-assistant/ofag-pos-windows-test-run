@@ -73,7 +73,15 @@ function RailOnlyRun(){
   $u0=RO_UiState
   if($u0){ Say ("DIAG rail-only: uistate at start: sel_tab=[{0}] rail_nav_checked={1} rail_sync_blocked={2} rail_nav_total={3}" -f $u0.sel_tab,$u0.rail_nav_checked,$u0.rail_sync_blocked,$u0.rail_nav_total) }
   else { Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
-  $labels=@(@(RailItems) | ForEach-Object { $_.Label } | Where-Object { $_ -ne '' })
+  # the rail renders a moment after the sign-in. The 23:12 run enumerated an empty tree and reported 0 items, which made
+  # every later line meaningless, so the rail is waited for as a real app fact rather than assumed ready.
+  $labels=@(); $rw=Get-Date
+  while(((Get-Date)-$rw).TotalSeconds -lt 30){
+    $labels=@(@(RailItems) | ForEach-Object { $_.Label } | Where-Object { $_ -ne '' })
+    if($labels.Count -gt 0){ break }
+    Say "DIAG rail-only: the rail reports no items yet at $([int]((Get-Date)-$rw).TotalSeconds)s; waiting for it to render"
+    Start-Sleep -Milliseconds 700 }
+  if($labels.Count -eq 0){ Say 'FAIL rail-only: the rail never reported an item within 30 s of the sign-in'; $script:fails++ }
   Say "DIAG rail-only: the app reports $($labels.Count) rail items; the rail is re-enumerated before each one"
   $selOk=0; $togOk=0; $already=0; $neither=@(); $glyph=@(); $msList=@()
   foreach($label in $labels){
