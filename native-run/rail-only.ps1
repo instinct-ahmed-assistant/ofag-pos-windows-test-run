@@ -10,6 +10,18 @@ function RO_Tab(){ $js=RO_State; if(-not $js){ return '' }; try{ return [string]
 function RO_WaitTab($before,$ms){ $end=(Get-Date).AddMilliseconds($ms); do{ Start-Sleep -Milliseconds 100; $t=RO_Tab; if($t -and $t -ne $before){ return $t } }while((Get-Date) -lt $end); return $null }
 function RO_HasArabic($s){ return ([regex]::IsMatch([string]$s,'[\u0600-\u06FF]')) }
 function RO_IsSelected($el){ try{ return [bool]$el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }catch{ return $false } }
+function RO_UiState(){
+  # l377 publishes the proof fields through the app's own command channel, not in the JSON state file: the uistate
+  # verb writes one line to <state>.cmdresult holding sel_tab, rail_names, rail_nav_checked, rail_sync_blocked and
+  # rail_nav_total (MainWindow.Narrow.cs:1479-1480 of the l377 source of record). Reading the JSON for those keys is
+  # what produced a false NOTEXECUTED at 22:55.
+  $r=StateCmd 'uistate' ''
+  if(-not $r){ return $null }
+  $o=[ordered]@{ Raw=$r }
+  foreach($k in @('sel_tab','rail_sync_blocked','rail_nav_checked','rail_nav_total')){
+    $m=[regex]::Match($r,[regex]::Escape($k)+'=([^ ]*)')
+    $o[$k]=if($m.Success){ $m.Groups[1].Value } else { $null } }
+  return [pscustomobject]$o }
 function RO_Fresh($label){
   $rr=@(RailItems)
   $ii=@(RailMatch @($rr | ForEach-Object { $_.Label }) @($label))
@@ -20,7 +32,9 @@ function RailOnlyRun(){
   $t0=Get-Date
   $js=RO_State
   if(-not $js){ Say "FAIL rail-only: the app wrote no state file at $(RO_StatePath), so navigation cannot be judged"; $script:fails++ }
-  foreach($f in @('sel_tab','rail_sync_blocked','rail_names')){ if($js -and $js.PSObject.Properties[$f]){ Say "DIAG rail-only: state field $f = $($js.$f)" } else { Say "INFO rail-only: the state file has no field $f (this build does not publish it)" } }
+  $u0=RO_UiState
+  if($u0){ Say ("DIAG rail-only: uistate at start: sel_tab=[{0}] rail_nav_checked={1} rail_sync_blocked={2} rail_nav_total={3}" -f $u0.sel_tab,$u0.rail_nav_checked,$u0.rail_sync_blocked,$u0.rail_nav_total) }
+  else { Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
   $labels=@(@(RailItems) | ForEach-Object { $_.Label } | Where-Object { $_ -ne '' })
   Say "DIAG rail-only: the app reports $($labels.Count) rail items; the rail is re-enumerated before each one"
   $selOk=0; $togOk=0; $already=0; $neither=@(); $glyph=@(); $msList=@()
@@ -60,29 +74,35 @@ function RailOnlyRun(){
   Check ((($selOk+$togOk+$already) -eq $total)) "rail-only: every rail item is the active page or navigates by Select() or by Toggle() ($($selOk+$togOk+$already) of $total)"
   if($glyph.Count){ Say "DIAG rail-only: items with no readable Arabic label: [$($glyph -join ' | ')]" }
   Check ($glyph.Count -eq 0) "rail-only: every rail item has readable Arabic text (l377; unreadable $($glyph.Count))"
-  # l377's own claim: the selected tab survives a refresh with the sync counter above zero. The refresh is the app's
-  # own layout command, which runs here and nowhere earlier in this job. It answers "layout=started" and then walks
-  # every page in the background, restoring the original selection when it finishes, so the after-read has to wait for
-  # the app's own summary file with done:true (a started answer is not a finished refresh).
-  $tabBefore=RO_Tab
+  # l377's own claim: the open page survives a refresh, the guard holds the programmatic checks off, and the counters
+  # prove both. The refresh is the app's own layout command; it answers "layout=started" and then walks every enabled
+  # page in the background, restoring the original selection when it ends, so nothing is read until the app's own
+  # summary file says done:true. A refresh that opens no other page proves nothing and is reported as such.
+  $uBefore=RO_UiState
+  $tabBefore=if($uBefore){ $uBefore.sel_tab } else { RO_Tab }
   $sum=(RO_StatePath) + '.layout.json'
   try{ if(Test-Path $sum){ Remove-Item $sum -Force } }catch{}
   $r=StateCmd 'layout' 'sweep'
   Say "INFO rail-only: the app's layout refresh answered [$r]; waiting for $sum with done:true"
-  $done=$false; $wait0=Get-Date
-  while(((Get-Date)-$wait0).TotalSeconds -lt 240){
+  $done=$false; $pages=0; $cut=0; $wait0=Get-Date
+  while(((Get-Date)-$wait0).TotalSeconds -lt 300){
     Start-Sleep -Milliseconds 500
-    try{ if(Test-Path $sum){ $sj=Get-Content $sum -Raw | ConvertFrom-Json; if($sj.done -eq $true){ $done=$true; Say ("DIAG rail-only: the refresh summary is complete after {0:N1} s: pages_checked={1} pages_with_cut_text={2}" -f ((Get-Date)-$wait0).TotalSeconds,$sj.pages_checked,$sj.pages_with_cut_text); break } } }catch{}
+    try{ if(Test-Path $sum){ $sj=Get-Content $sum -Raw | ConvertFrom-Json; if($sj.done -eq $true){ $done=$true; $pages=[int]$sj.pages_checked; $cut=[int]$sj.pages_with_cut_text; break } } }catch{}
   }
-  if(-not $done){ Say "INFO rail-only: the refresh wrote no complete summary within 240 s; the after-read is taken anyway and is not a finished-refresh reading" }
+  $elapsed=[math]::Round(((Get-Date)-$wait0).TotalSeconds,1)
+  if($done){ Say "DIAG rail-only: the refresh finished in $elapsed s, pages_checked=$pages pages_with_cut_text=$cut" }
+  else { Say "INFO rail-only: the refresh wrote no complete summary within 300 s (elapsed $elapsed s); nothing is asserted about the page" }
   Start-Sleep -Milliseconds 800
-  $tabAfter=RO_Tab; $js2=RO_State; $blk=$null
-  if($js2 -and $js2.PSObject.Properties['rail_sync_blocked']){ $blk=$js2.rail_sync_blocked }
-  Say "DIAG rail-only: tab before=[$tabBefore] after=[$tabAfter] refresh_finished=$done rail_sync_blocked=[$blk]"
-  if(-not $done){ Say 'NOTEXECUTED rail-only: the tab-after-a-refresh assertion needs the app to report a finished refresh (the summary file with done:true)'; }
-  else { Check ($tabAfter -eq $tabBefore) "rail-only: the selected page is unchanged by the app's own layout refresh (before [$tabBefore], after [$tabAfter])" }
-  if($null -eq $blk){ Say 'NOTEXECUTED rail-only: the rail_sync_blocked assertion needs that field in the state file, and this build does not publish it' }
-  else { Check ([double]$blk -gt 0) "rail-only: rail_sync_blocked is above zero after the refresh ($blk)" }
+  $uAfter=RO_UiState
+  $tabAfter=if($uAfter){ $uAfter.sel_tab } else { RO_Tab }
+  Say ("DIAG rail-only: sel_tab before=[{0}] after=[{1}] refresh_finished={2} pages_checked={3} elapsed_s={4}" -f $tabBefore,$tabAfter,$done,$pages,$elapsed)
+  if(-not $done){ Say 'NOTEXECUTED rail-only: the page-after-a-refresh assertion needs the app to report a finished refresh (the summary file with done:true)' }
+  elseif($pages -lt 2){ Say "NOTEXECUTED rail-only: the refresh opened $pages page(s), so a page that came back unchanged proves nothing"; }
+  else { Check ($tabAfter -eq $tabBefore) "rail-only: the open page is unchanged by the app's own layout refresh (before [$tabBefore], after [$tabAfter], $pages pages opened, $elapsed s)" }
+  if(-not $uAfter){ Say 'NOTEXECUTED rail-only: the guard counters need the uistate command, which did not answer in this run' }
+  else {
+    Check ([double]$uAfter.rail_nav_checked -gt 0) "rail-only: rail_nav_checked is above zero, so the Checked path a screen reader uses was exercised ($($uAfter.rail_nav_checked) of $($uAfter.rail_nav_total))"
+    Check ([double]$uAfter.rail_sync_blocked -gt 0) "rail-only: rail_sync_blocked is above zero after the refresh, so the guard held at least one programmatic check off ($($uAfter.rail_sync_blocked))" }
   Say ("RAILTIME total_ms={0}" -f [int]((Get-Date)-$t0).TotalMilliseconds)
   if((Verdict) -ne 0){ Say "RESULT FAILED rail-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
   Say 'RESULT PASSED rail-only'
