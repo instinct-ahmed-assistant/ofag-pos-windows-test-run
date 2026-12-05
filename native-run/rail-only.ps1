@@ -173,6 +173,9 @@ function RailOnlyRun(){
   if(-not $js){ Say "FAIL rail-only: the app wrote no state file at $(RO_StatePath), so navigation cannot be judged"; $script:fails++ }
   $u0=RO_UiState
   if($u0){ Say ("DIAG rail-only: uistate at start: sel_tab=[{0}] rail_nav_checked={1} rail_sync_blocked={2} rail_nav_total={3}" -f $u0.sel_tab,$u0.rail_nav_checked,$u0.rail_sync_blocked,$u0.rail_nav_total) }
+  # Main, 6 Dec: the expected-name list is read from rail_names as the app prints it, so the record carries the names a
+  # screen reader gets and the page each one belongs to, independent of what UI Automation returned for the item.
+  if($u0){ Say "RAILNAMES rail-only: $(RO_NamesDump $u0)" }
   else { Say 'INFO rail-only: the uistate command produced no answer, so the proof fields are unavailable in this run' }
   # the rail renders a moment after the sign-in. The 23:12 run enumerated an empty tree and reported 0 items, which made
   # every later line meaningless, so the rail is waited for as a real app fact rather than assumed ready.
