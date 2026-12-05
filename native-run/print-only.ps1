@@ -147,7 +147,7 @@ function PrintOnlyRun(){
     PO_Step 'hook-receiptpage'
     $hook=StateCmd 'receiptpage' ''
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
-    foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force } }
+    foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force }; $g=Join-Path $OutDir ("receipt-$mm.png"); if(Test-Path $g){ Copy-Item $g (Join-Path $OutDir ("receipt1-$mm.png")) -Force } }
     # l378k (run 47573370821): the two-line rung is opt-in. After the one-line print the app's rail came back with
     # zero TabItems and 19 unnamed offscreen RadioButtons, NavTo could not find البيع, the harness halted, and every
     # later navigation was SKIPPED. Until that return-to-the-sale-page step is fixed the rung stays behind POS_LADDER=1,
