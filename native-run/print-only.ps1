@@ -285,7 +285,11 @@ function PrintOnlyRun(){
         $f=$set[$w]; $k=$hk[$w]
         if($k.how -eq 'fallback'){ Say "FAIL print-only: the $w mm page of the $stag sale fell back to the old fixed height (how=fallback)"; $script:fails++ }
         Check ($k.pages -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt on the $stag sale (pages=$($k.pages), how=$($k.how))"
-        $d=[math]::Round([double]$f.h_mm-$k.content,1)
+        # l379 (run 47574273504): the page is content plus padding plus whatever the growth loop added, so the padding is
+        # what is left once the grown millimetres are taken out. Counting the growth as padding is what made the only
+        # failure of that run, 8 mm against 6 mm, while the file and the hook agreed on every number.
+        $grown=if($k.grown -gt 0){ $k.grown } else { 0 }
+        $d=[math]::Round([double]$f.h_mm-$k.content-$grown,1)
         Say ("PADDING $stag width_mm={0} file_mm={1} content_mm={2} padding_mm={3} grown_mm={4} how={5}" -f $w,$f.h_mm,$k.content,$d,$k.grown,$k.how)
         if($k.grown -gt 0){ Say ("GROWN $stag width_mm={0} grown_mm={1} note=[the page box grew past the measured content until the paginator stopped splitting]" -f $w,$k.grown) }
         if(-not $pad.ContainsKey($w)){ $pad[$w]=$d }
