@@ -421,6 +421,17 @@ function LayoutAudit($label,$root){
   }catch{ Say "NOTEXECUTED layout audit [$label]: $($_.Exception.Message)";}
 }
 function BizStockOf($key){ foreach($r in @(RowsIn $main 'ProductGrid')){ $c=@(RowCells $r); if($c -ccontains $key){ $v=$(if($c.Count -ge 5){ $c[2] } elseif($c.Count -eq 4){ $c[1] } else { $null }); return @{ row=$r; cells=($c -join ' | '); stock=(BizNum $v) } } }; return $null }
+function BizFindById($id){ foreach($x in @(AllWinsDeep)){ try{ if(ById $x $id 0){ return $x } }catch{} }; return $null }
+function BizCloseHard($w,$title,$markerId){
+  # l366: close a window and PROVE it is gone (no window with its marker control remains); if Close did nothing, bring it to the front and press Alt+F4. The l365 run left the stocktake window open over the Sales page.
+  try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO business: close failed: $($_.Exception.Message)" }; Start-Sleep 2
+  $left=BizFindById $markerId
+  if($left){ Say "INFO business: [$title] is still open after Close; trying Alt+F4 on it"; try{ [void][M.W]::SetForegroundWindow([System.IntPtr]([int]$left.Current.NativeWindowHandle)) }catch{}; Start-Sleep -Milliseconds 600; try{ [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }catch{ Say "INFO business: Alt+F4 failed: $($_.Exception.Message)" }; Start-Sleep 2; $left=BizFindById $markerId }
+  $mm=FindModal; if($mm){ Say "INFO business: a dialog is open after closing [$title]: [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'closehard') }
+  Check ($null -eq $left) "business: [$title] is closed and no window with $markerId remains"
+  [void](BringFg) }
+function BizCloseLeft($markerId,$tag){ $l=BizFindById $markerId; if($l){ Say "INFO ${tag}: a window with $markerId was left open by an earlier step; closing it"; BizCloseHard $l $markerId $markerId } else { Say "INFO ${tag}: no leftover window with $markerId" } }
+function BizHeaderIndex($root,$gridId,$like){ try{ $g=ById $root $gridId 3; if(-not $g){ return -1 }; $i=0; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ if(([string]$h.Current.Name) -like $like){ return $i }; $i++ } }catch{}; return -1 }
 function BizPlainReceive(){
   # l364: receive stock through the Products page form WITHOUT bonus units (the l125 step covers the bonus path). Reads the product's stock cell before and after; the stock must rise by exactly the quantity.
   try{
@@ -454,27 +465,31 @@ function BizStocktakeFlow(){
     if(-not $sw){ BizOpsSkip 'stocktake: the window did not open'; Shot 'dlg-stocktake-not-open'; return }
     $stTitle=[string]$sw.Current.Name; Shot 'biz-stocktake-open'
     $bg=@(RowsIn $sw 'StocktakeBatches'); Say "DIAG stocktake flow: batch rows=$($bg.Count)"
-    if($bg.Count -lt 1){ BizOpsSkip 'stocktake flow: no batch rows to count'; BizCloseWin $sw $stTitle; return }
+    if($bg.Count -lt 1){ BizOpsSkip 'stocktake flow: no batch rows to count'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     $pick=$null; foreach($r in $bg){ $cc=@(RowCells $r); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $pick=$r; break } }; if(-not $pick){ $pick=$bg[0] }
     try{ $pick.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO stocktake flow: batch select failed: $($_.Exception.Message)" }; Start-Sleep 1
     [void](BizSetText $sw 'StocktakeNote' 'synthetic l364 count')
-    $bn=ProcBtn $sw '*بدء مسودة*'; if(-not $bn){ BizOpsSkip 'stocktake flow: the begin-draft button was not found'; BizCloseWin $sw $stTitle; return }
+    $bn=ProcBtn $sw '*بدء مسودة*'; if(-not $bn){ BizOpsSkip 'stocktake flow: the begin-draft button was not found'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $bn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL stocktake flow: begin invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
     $msg1=''; foreach($sx in @(AllWinsDeep)){ }; $mtxt=@(); try{ foreach($te in @($sw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $nm=[string]$te.Current.Name; if($nm -like '*بدأت مسودة*'){ $mtxt+=$nm } } }catch{}
     Check ($mtxt.Count -ge 1) 'stocktake flow: beginning a draft says the draft started and the stock did not change'
     $lg=@(RowsIn $sw 'StocktakeLines'); Say "DIAG stocktake flow: draft line rows=$($lg.Count)"
-    if($lg.Count -lt 1){ BizOpsSkip 'stocktake flow: the draft shows no line'; Shot 'biz-stocktake-noline'; BizCloseWin $sw $stTitle; return }
+    if($lg.Count -lt 1){ BizOpsSkip 'stocktake flow: the draft shows no line'; Shot 'biz-stocktake-noline'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     $cells=@(RowCells $lg[0]); Say "DIAG stocktake flow: line cells [$($cells -join ' | ')]"
-    $exp=$null; for($i=0;$i -lt $cells.Count-1;$i++){ if(([string]$cells[$i]) -match '^\d{4}-\d\d-\d\d'){ $n=BizNum $cells[$i+1]; if($null -ne $n){ $exp=$n }; break } }
-    if($null -eq $exp -or $exp -lt 1){ BizOpsSkip "stocktake flow: the expected quantity could not be read from the line cells"; BizCloseWin $sw $stTitle; return }
+    # l366: the expected quantity is the column "الرصيد عند بدء الجرد" (found by its header); if the header cannot be matched the first number after the lot cell is used (the l365 DIAG showed [name | unit | lot | 4 | ...]). The counted column is "العدد الفعلي".
+    $exp=$null; $hix=BizHeaderIndex $sw 'StocktakeLines' '*الرصيد عند بدء الجرد*'; $cix=BizHeaderIndex $sw 'StocktakeLines' '*العدد الفعلي*'
+    if($hix -ge 0 -and $hix -lt $cells.Count){ $exp=BizNum $cells[$hix] }
+    $how="header index $hix"; if($null -eq $exp){ $how='fallback: cell 3'; if($cells.Count -gt 3){ $exp=BizNum $cells[3] } }
+    Say "DIAG stocktake flow: expected-quantity header index=$hix counted header index=$cix; expected read=[$exp] via $how"
+    if($null -eq $exp -or $exp -lt 1){ BizOpsSkip "stocktake flow: the expected quantity could not be read from the line cells"; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $lg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
     $cnt=[int]($exp-1); [void](BizSetText $sw 'StocktakeQuantity' ([string]$cnt)); [void](BizSetText $sw 'StocktakeReason' 'Synthetic count difference')
-    $cb=ProcBtn $sw '*حفظ عد*'; if(-not $cb){ BizOpsSkip 'stocktake flow: the save-count button was not found'; BizCloseWin $sw $stTitle; return }
+    $cb=ProcBtn $sw '*حفظ عد*'; if(-not $cb){ BizOpsSkip 'stocktake flow: the save-count button was not found'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL stocktake flow: count invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
     $mt2=@(); try{ foreach($te in @($sw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $nm=[string]$te.Current.Name; if($nm -like '*حفظ العد*' -or $nm -like '*ح*فظ العد*'){ $mt2+=$nm } } }catch{}
     Check ($mt2.Count -ge 1) "stocktake flow: saving a count of $cnt (expected $exp) says the count was recorded and the stock did not change"
-    $cells2=@(RowCells (@(RowsIn $sw 'StocktakeLines'))[0]); Say "DIAG stocktake flow: line cells after count [$($cells2 -join ' | ')]"; Shot 'biz-stocktake-counted'
-    $ab=ProcBtn $sw '*مراجعة كل السطور*'; if(-not $ab){ BizOpsSkip 'stocktake flow: the review-and-approve button was not found'; BizCloseWin $sw $stTitle; return }
+    $cells2=@(RowCells (@(RowsIn $sw 'StocktakeLines'))[0]); Say "DIAG stocktake flow: line cells after count [$($cells2 -join ' | ')]"; Shot 'biz-stocktake-counted'; if($cix -ge 0 -and $cix -lt $cells2.Count){ Check ((BizNum $cells2[$cix]) -eq $cnt) "stocktake flow: the counted column (العدد الفعلي) shows the saved count $cnt" }
+    $ab=ProcBtn $sw '*مراجعة كل السطور*'; if(-not $ab){ BizOpsSkip 'stocktake flow: the review-and-approve button was not found'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL stocktake flow: approve invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 3
     $rv=$null; $end=(Get-Date).AddSeconds(10); do{ foreach($x in @(AllWinsDeep)){ try{ if(([string]$x.Current.Name) -like '*مراجعة اعتماد الجرد*'){ $rv=$x; break } }catch{} }; if(-not $rv){ Start-Sleep -Milliseconds 500 } }while(-not $rv -and (Get-Date) -lt $end)
     Check ($null -ne $rv) 'stocktake flow: the approval review window opens before any stock is changed'
@@ -483,28 +498,30 @@ function BizStocktakeFlow(){
         $mt3=@(); try{ foreach($te in @($sw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $nm=[string]$te.Current.Name; if($nm -like '*اعتمد الجرد*'){ $mt3+=$nm } } }catch{}
         Say "DIAG stocktake flow: approval message [$($mt3 -join ' / ')]"; Shot 'biz-stocktake-approved'
         Check (($mt3.Count -ge 1) -and (($mt3 -join ' ') -like '*تشغيلات معدلة: 1*')) 'stocktake flow: approving the reviewed count adjusts exactly 1 batch' } }
-    BizCloseWin $sw $stTitle
+    BizCloseHard $sw $stTitle 'StocktakeBatches'
   }catch{ Say "FAIL stocktake flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
 function BizCreditSale(){
   # l364: sale on credit (no payment provider: the owner sells to a customer's account) and receiving a payment, through the Sales tools window. Synthetic customer.
   try{
+    BizCloseLeft 'StocktakeBatches' 'credit'
     if(-not (NavTo @('البيع','Sales') 'biz-credit-sales' 'StockGrid')){ BizOpsSkip 'credit: could not open the Sales page'; return }
     $sw=BizOpenStarts 'SalesToolsButton' 'بيع بالأقدم'; if(-not $sw){ BizOpsSkip 'credit: the sales tools window did not open'; return }
     $ttl=[string]$sw.Current.Name
-    [void](BizSetText $sw 'ToolsCustName' 'Synthetic Credit Customer'); [void](BizSetText $sw 'ToolsCustPhone' '0100000364'); [void](BizSetText $sw 'ToolsCustLimit' '500')
-    $ab=ProcBtn $sw '*إضافة عميل*'; if(-not $ab){ BizOpsSkip 'credit: the add-customer button was not found'; BizCloseWin $sw $ttl; return }
+    [void](BizSetText $sw 'ToolsCustName' 'Synthetic Credit Customer'); [void](BizSetText $sw 'ToolsCustPhone' '0100000364'); [void](BizSetText $sw 'ToolsCustLimit' '100000')
+    $ab=ProcBtn $sw '*إضافة عميل*'; if(-not $ab){ BizOpsSkip 'credit: the add-customer button was not found'; BizCloseHard $sw $ttl 'ToolsCustomers'; return }
     try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL credit: add customer invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
     $cg=@(RowsIn $sw 'ToolsCustomers'); $crow=$null; foreach($r in $cg){ if(((RowCells $r) -join ' | ') -like '*Synthetic Credit Customer*'){ $crow=$r; break } }
     Say "DIAG credit: customer rows=$($cg.Count) new customer row found=$([bool]$crow) message=[$([string](ById $sw 'ToolsMessage' 3).Current.Name)]"
     Check ($null -ne $crow) 'credit: the new customer appears in the customers table'
-    if(-not $crow){ BizCloseWin $sw $ttl; return }
+    if(-not $crow){ BizCloseHard $sw $ttl 'ToolsCustomers'; return }
     try{ $crow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
-    $pg=@(RowsIn $sw 'ToolsProducts'); $prow=$null; foreach($r in $pg){ $cc=@(RowCells $r); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $prow=$r; break } }
-    if(-not $prow){ BizOpsSkip 'credit: no non-controlled product row in the sales tools window'; BizCloseWin $sw $ttl; return }
+    # l366: the product list shows ALL products (the first row can have no stock or only expired stock; l365 picked one and the app correctly refused: not enough unexpired stock). Pick the first non-controlled row whose nearest expiry date is today or later (that column is only filled for products with stock).
+    $pg=@(RowsIn $sw 'ToolsProducts'); $prow=$null; $todayS=(Get-Date).ToString('yyyy-MM-dd'); foreach($r in $pg){ $cc=@(RowCells $r); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -gt 0){ continue }; $ex=@($cc | Where-Object { ([string]$_) -match '^\d{4}-\d\d-\d\d' } | Select-Object -First 1); if($ex.Count -gt 0 -and ([string]$ex[0]).Substring(0,10) -ge $todayS){ $prow=$r; Say "DIAG credit: chosen product row [$($cc -join ' | ')] of $($pg.Count) rows"; break } }
+    if(-not $prow){ BizOpsSkip "credit: no non-controlled product with unexpired stock among $($pg.Count) rows"; BizCloseHard $sw $ttl 'ToolsCustomers'; return }
     try{ $prow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
     [void](BizSetText $sw 'ToolsCount' '1'); [void](BizSetText $sw 'ToolsDiscount' '0')
-    $sb=ProcBtn $sw '*بيع آجل*'; if(-not $sb){ BizOpsSkip 'credit: the credit-sale button was not found'; BizCloseWin $sw $ttl; return }
+    $sb=ProcBtn $sw '*بيع آجل*'; if(-not $sb){ BizOpsSkip 'credit: the credit-sale button was not found'; BizCloseHard $sw $ttl 'ToolsCustomers'; return }
     try{ $sb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL credit: sell invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
     $mm=FindModal; if($mm){ Say "INFO credit: dialog after the credit sale [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](BizYes 'credit-confirm') }
     $tm=ById $sw 'ToolsMessage' 3; $tmt=if($tm){[string]$tm.Current.Name}else{'(missing)'}; Say "DIAG credit: credit sale message [$tmt]"; Shot 'biz-credit-sale'
@@ -515,12 +532,14 @@ function BizCreditSale(){
       try{ $pb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL credit: payment invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
       $tm=ById $sw 'ToolsMessage' 3; $tmt=if($tm){[string]$tm.Current.Name}else{'(missing)'}; Say "DIAG credit: payment message [$tmt]"; Shot 'biz-credit-payment'
       Check ($tmt -like '*تم استلام الدفعة*') 'credit: receiving a payment from the customer is accepted and shows the remaining balance' }
-    BizCloseWin $sw $ttl
+    BizCloseHard $sw $ttl 'ToolsCustomers'
   }catch{ Say "FAIL credit: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
 function BizCardSale(){
   # l364: a sale paid by card (a recorded label only, no processing): the "الدفع بالبطاقة" check box on the Sales page, the receipt text, and the day review summary.
   try{
+    BizCloseLeft 'StocktakeBatches' 'card sale'
+    BizCloseLeft 'ToolsCustomers' 'card sale'
     if(-not (NavTo @('البيع','Sales') 'biz-card-sales' 'StockGrid')){ BizOpsSkip 'card sale: could not open the Sales page'; return }
     $stNow=ValTxt 'ShiftStatusLabel'; if($stNow -like '*لا توجد وردية*'){ BizOpsSkip "card sale: no open shift [$stNow]"; return }
     $cb=Pick 'PayByCard' 4; Check ($null -ne $cb) 'card sale: the "pay by card" check box is on the Sales page'; if(-not $cb){ return }
@@ -545,7 +564,8 @@ function BizCardSale(){
         try{ $rb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL card sale: preview invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 3; $rw=FindWinStarts 'معاينة الإيصال' 10
         if(-not $rw){ BizOpsSkip 'card sale: the receipt preview did not open' } else {
           Shot 'biz-card-receipt'; $all=@(); try{ foreach($te in @($rw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $all+=[string]$te.Current.Name }catch{} } }catch{}
-          $joined=($all -join ' | '); Say "DIAG card sale: receipt text sample [$($joined.Substring(0,[math]::Min(400,$joined.Length)))]"
+          $txt=''; try{ foreach($te in @($rw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $tp=$te.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); $g=[string]$tp.DocumentRange.GetText(20000); if($g.Length -gt $txt.Length){ $txt=$g } }catch{} } }catch{}
+          $joined=($all -join ' | ')+' || '+$txt; Say "DIAG card sale: receipt element names=$($all.Count) text length=$($txt.Length); sample [$($joined.Substring(0,[math]::Min(400,$joined.Length)))]"
           Check (($joined -like '*طريقة الدفع*') -and ($joined -like '*بطاقة*')) 'card sale: the receipt of the card sale shows the payment type بطاقة'
           try{ $rw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1; $mm=FindModal; if($mm){ $script:curModal=$mm; [void](ModalDismiss 'card-rcp-after') } } } }
     else { BizOpsSkip 'card sale: the Pay button was not invokable' }
