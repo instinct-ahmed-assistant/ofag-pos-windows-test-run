@@ -114,7 +114,8 @@ function BizReceiptSizes(){
     try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
     $cells=@(RowCells $rows[0]); $saleId=$null
     foreach($c in $cells){ if(([string]$c) -match '^[0-9a-fA-F]{6,12}$'){ $saleId=[string]$c; break } }
-    if(-not $saleId){ Say "DIAG receipt sizes: no invoice id among the first sale row cells [$($cells -join ' | ')]"; Say 'NOTEXECUTED receipt sizes: the invoice number could not be read from the sales grid'; return }
+    if(-not $saleId){ $saleId=$script:lastSaleId; if($saleId){ Say "DIAG receipt sizes: no invoice id in the sale row cells [$($cells -join ' | ')], so the number read from the receipt preview barcode is used [$saleId]" } }
+    if(-not $saleId){ Say "DIAG receipt sizes: no invoice id among the first sale row cells [$($cells -join ' | ')] and none from the receipt preview"; Say 'NOTEXECUTED receipt sizes: the invoice number could not be read from the sales grid or the receipt preview'; return }
     Say "DIAG receipt sizes: printing invoice $saleId at 210 then at 80"
     $w=BizOpen 'BusinessToolsButton' 'أدوات الأعمال'; if(-not $w){ return }
     $tabOk=BizSelectTab $w 'قالب الفاتورة'
@@ -168,6 +169,11 @@ function BizReceiptPreview(){
     $txt=''; try{ foreach($te in @($rw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $tp=$te.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); $g=[string]$tp.DocumentRange.GetText(20000); if($g.Length -gt $txt.Length){ $txt=$g } }catch{} } }catch{}
     $joined=($all -join ' | ')+' || '+$txt
     Say "DIAG receipt preview: element names=$($all.Count) text length=$($txt.Length); sample=[$(($joined.Substring(0,[math]::Min(600,$joined.Length))))]"
+    # l370b: the sales grid's own cells carry no invoice number (they read date, user, total, payment, discount), so the
+    # A4 step had nothing to print. The receipt number is on the preview's barcode label, so it is read here and kept.
+    $idm=[regex]::Match(($all -join ' '),'باركود رقم الفاتورة\s*([0-9a-fA-F]{6,12})')
+    if($idm.Success){ $script:lastSaleId=$idm.Groups[1].Value; Say "DIAG receipt preview: invoice number read from the barcode label [$($script:lastSaleId)]" }
+    else { Say "INFO receipt preview: no invoice number in the barcode label; the A4 step will say so itself" }
     $mono=ById $rw 'ReceiptMonogram' 3; $bar=ById $rw 'ReceiptBarcode' 3
     Check ($null -ne $mono) 'receipt preview: the gold OFAG monogram image is on the receipt'
     Check ($null -ne $bar) 'receipt preview: the Code 128 barcode of the receipt number is on the receipt'
@@ -500,7 +506,6 @@ function BizGridHeaders($root,$gridId){ try{ $g=ById $root $gridId 3; if(-not $g
 # l370: a cell named "<header>: <value>" is read by its own column name; returns the value text, or $null when no cell carries that header.
 function BizCellByName($cells,$header){ if(-not $header){ return $null }; foreach($c in @($cells)){ $s=[string]$c; if($s.StartsWith($header + ':')){ return $s.Substring($header.Length + 1).Trim() } }; return $null }
 function BizArNorm($t){ $s=[string]$t; if(-not $s){ return '' }; $s=[regex]::Replace($s,'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]',''); $s=[regex]::Replace($s,'\u0640',''); $s=[regex]::Replace($s,'[\u0622\u0623\u0625\u0671]',[string][char]0x0627); return $s.Trim() }
-function BizHeaderNames($root,$gridId){ $o=@(); try{ $g=ById $root $gridId 3; if(-not $g){ return ,$o }; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ $o+=[string]$h.Current.Name } }catch{}; return ,$o }
 function BizHeaderIndexNorm($names,$want){ $w=BizArNorm $want; $n=@($names); for($i=0;$i -lt $n.Count;$i++){ if((BizArNorm $n[$i]) -eq $w){ return $i } }; return -1 }
 
 function BizRefusalTest($tag){
@@ -601,17 +606,20 @@ function BizStocktakeFlow(){
     # l366: the expected quantity is the column "الرصيد عند بدء الجرد" (found by its header); if the header cannot be matched the first number after the lot cell is used (the l365 DIAG showed [name | unit | lot | 4 | ...]).
     # l367: the counted column header is "العدّ الفعلي" WITH a shadda. l366 matched the unvowelled spelling, found nothing (index -1) and the counted assertion was skipped without a word.
     # Headers are now matched after stripping Arabic marks, and the counted-header assertion always runs and reports pass or fail.
-    $hnames=@(BizHeaderNames $sw 'StocktakeLines')
+    # l370b: the header names come from BizGridHeaders, which returns a real string array. BizHeaderNames used to
+    # return ,$o here, so every caller got a one-element array holding the whole array and every header index came
+    # back -1; that helper is deleted rather than left where another check can pick it up again.
+    $heads=@(BizGridHeaders $sw 'StocktakeLines'); $hnames=$heads
     $hix=BizHeaderIndexNorm $hnames 'الرصيد عند بدء الجرد'; $cix=BizHeaderIndexNorm $hnames 'العد الفعلي'
-    $heads=@(BizGridHeaders $sw 'StocktakeLines'); Say "DIAG stocktake flow: line header names ($(($heads | Where-Object { $_ -ne '' }).Count)) [$(($heads | Where-Object { $_ -ne '' }) -join ' | ')]"
+    Say "DIAG stocktake flow: line header names ($(($heads | Where-Object { $_ -ne '' }).Count)) [$(($heads | Where-Object { $_ -ne '' }) -join ' | ')]"
     $junk=@($cells | Where-Object { $_ -match 'System\.(Data\.DataRowView|Object\[\])|Column Display Index' }); Say "DIAG stocktake flow: cells that report a type name instead of a value: $($junk.Count)"
     Say "DIAG stocktake flow: line headers ($($hnames.Count))=[$($hnames -join ' | ')]; expected index=$hix counted index=$cix (matched after stripping Arabic marks)"
-    # l368: the grid header row comes back from UIA as one object ("System.Object[]"), so a header-index assertion could
-    # never pass and told us nothing about the screen. The count box is found by its AutomationId and its own label is
-    # asserted; the header row is still printed as INFO so a change in the grid stays visible.
+    # l370b: l368 wrote here that a header-index assertion could never pass because the row came back as one object.
+    # That was the broken helper, not the grid: with BizGridHeaders the row reads as its fourteen real headers and the
+    # index assertions below stand. The count box is still checked by its own AutomationId and label as well.
     $qb=ById $sw 'StocktakeQuantity' 5
     $ql=$(if($qb){[string]$qb.Current.Name}else{'(missing)'})
-    Say "INFO stocktake flow: line grid headers from UIA ($($hnames.Count))=[$($hnames -join ' | ')] (not used for the assertion)"
+    Say "INFO stocktake flow: line grid headers from UIA ($($hnames.Count))=[$($hnames -join ' | ')] (the index assertions above use this same read)"
     Check ($ql -like '*العدد الفعلي بوحدة السطر*') "stocktake flow: the count box is labelled العدد الفعلي بوحدة السطر (label read [$ql])"
     # l369: the positional fallback is deleted. It guessed cell 3 whenever the header could not be matched, which is why the same exe read [12] in one job and [] in the other; a guess standing where a read should be is not evidence, and a wrong baseline would make the counted-column assertion compare against a number nobody verified.
     $exp=$null

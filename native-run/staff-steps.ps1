@@ -173,8 +173,16 @@ function StPriceTiers($tag){
     if(-not $w){ Shot "staff-$tag-tiers-missing"; StMore $false; return }
     $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows before=$($t0.Count)"
     if($t0.Count -lt 1){
-      [void](StVal $w 'TierName' 'Synthetic Tier'); [void](StVal $w 'TierPrice' '90'); [void](StClick $w 'TierSave')
-      Start-Sleep 2; $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows after adding one=$($t0.Count)" }
+      # l370b: SetPriceTier refuses any tier price above the product's normal price, so a fixed 90 was rejected on any
+      # product cheaper than 90 and the grid stayed empty with the reason only in TierMessage. Read the normal price off
+      # the window's own header line, enter one below it, and print the message whenever the grid is still empty.
+      $base=$null
+      try{ foreach($t in @($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $nm=[string]$t.Current.Name; if($nm -match 'السعر العادي\s*([0-9][0-9\.]*)'){ $base=[decimal]($matches[1] -replace ',',''); break } } }catch{}
+      $tierPrice='1'; if(($null -ne $base) -and ($base -gt 1)){ $tierPrice=[string]([math]::Floor($base) - 1) }
+      Say "DIAG staff: $tag product normal price read from the window [$base], tier price entered [$tierPrice]"
+      [void](StVal $w 'TierName' 'Synthetic Tier'); [void](StVal $w 'TierPrice' $tierPrice); [void](StClick $w 'TierSave')
+      Start-Sleep 2; $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows after adding one at [$tierPrice]=$($t0.Count)"
+      if($t0.Count -lt 1){ Say "DIAG staff: $tag tier message after the save attempt [$(StText $w 'TierMessage')]" } }
     $mm=$null; try{ $mm=FindModal }catch{}
     if($mm){ Say "INFO staff: $tag a dialog appeared over the price tiers window [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'price-tiers') }
     Shot "staff-$tag-price-tiers"
