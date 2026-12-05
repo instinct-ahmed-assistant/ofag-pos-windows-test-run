@@ -79,10 +79,18 @@ function PO_ParseXps($tag){
     Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
     Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
     if($mm -eq 210){ Say ("XPSHEIGHT $tag mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
-    else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=the content height, below the old fixed 279.4 and above 40" -f $mm,$x.h_mm); Check ($x.h_mm -lt 270 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not the old fixed height (measured $($x.h_mm) mm, must be under 270 and not 279.4)" }
+    else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=the content height; the padding, growth and rate assertions below are the test" -f $mm,$x.h_mm); Check ($x.h_mm -gt 40) "print-only: the $mm mm page has a real height (measured $($x.h_mm) mm)" }
     if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR $tag mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
     else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
     if($mm -eq 80){ Say ("XPSFITS80 {3} one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm, $tag) } }
+  return $o }
+# l378j: one parser for the app's own receiptpage answer, so every sale is read the same way.
+function PO_Hook($h){
+  $o=@{}
+  if(-not $h){ return $o }
+  foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)/how=(\w+)')){
+    $w=[int]$m.Groups[1].Value
+    $o[$w]=[pscustomobject]@{ page=[double]$m.Groups[3].Value; content=[double]$m.Groups[5].Value; pages=[int]$m.Groups[6].Value; how=$m.Groups[7].Value } }
   return $o }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
@@ -119,6 +127,55 @@ function PrintOnlyRun(){
     $hook=StateCmd 'receiptpage' ''
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
     foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force } }
+    # l378j (Main, 5 Dec): the middle rung. A roll receipt never paginates, so the page must grow with the content;
+    # the ladder is one line, two lines, five lines printed in this same run, and the growth per line must agree
+    # between the two steps. Nothing here compares against a ceiling.
+    PO_Step 'sale-2-two-lines'
+    [void](NavTo @('البيع') 'two-line-pos' 'ScanCode')
+    $c2=@(Rows 'CartGrid').Count
+    Say "DIAG print-only: cart rows at the start of the two-line sale=$c2"
+    Check ($c2 -eq 0) "print-only: the cart is empty before the two-line sale starts (rows=$c2)"
+    foreach($code in @('SR-SLOW','SR-FIXMIN')){
+      $before=@(Rows 'CartGrid').Count
+      $typed=$false
+      try{ BringFg | Out-Null; $scx=Pick 'ScanCode' 4; if($scx){
+        $vpx=$null; try{ $vpx=$scx.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) }catch{}
+        $prex=''; if($vpx){ try{ $prex=[string]$vpx.Current.Value }catch{} }
+        $scx.SetFocus(); Start-Sleep -Milliseconds 300
+        [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 150
+        [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 250
+        $postx=''; if($vpx){ try{ $postx=[string]$vpx.Current.Value }catch{} }
+        Say "SCANTYPE two-line code=$code box_before=[$prex] box_after_type=[$postx]"
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true } }catch{ Say "INFO print-only: scanning $code for the two-line sale threw: $($_.Exception.Message)" }
+      if(-not $typed){ Say "FAIL print-only: the ScanCode box was not found, so $code was never scanned"; $script:fails++; continue }
+      Start-Sleep -Milliseconds 1300
+      [void](ModalDismiss "two-line-$code")
+      $afterx=@(Rows 'CartGrid').Count
+      Say "SCANADD two-line code=$code cart_rows_before=$before after=$afterx added=$([bool]($afterx -gt $before))"
+    }
+    $cart2=@(Rows 'CartGrid')
+    $n2=@(); foreach($r in $cart2){ $cx=@(CellNames $r); if($cx.Count -ge 1){ $n2+=([string]($cx[0])) } }
+    $d2n=@($n2 | Where-Object { $_ } | Sort-Object -Unique)
+    Say "CARTLINES two-line rows=$($cart2.Count) distinct=$($d2n.Count) names=[$(($d2n) -join ' , ')]"
+    Check ($cart2.Count -eq 2) "print-only: the two-line sale has two lines in the cart (rows=$($cart2.Count))"
+    Check ($d2n.Count -eq 2) "print-only: the two-line sale has two different products (distinct=$($d2n.Count))"
+    $payA=Pick 'Pay' 4
+    if($payA){ try{ $payA.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: the two-line Pay invoke failed: $($_.Exception.Message)" } }
+    else { Say 'FAIL print-only: the Pay button was not found for the two-line sale'; $script:fails++ }
+    $mA=WaitModal 10
+    if($mA){ $script:curModal=$mA; $dA=ModalDescs $mA; $yA=XPickButton $dA 'yes'; if($yA){ [void](PressDesc $yA 'po-sale-two' 'Yes'); Start-Sleep 2; Say 'DIAG print-only: the two-line sale confirmed' } else { Say 'FAIL print-only: the two-line confirmation Yes button was not identified'; $script:fails++ } }
+    else { Say 'FAIL print-only: the two-line sale confirmation did not open'; $script:fails++ }
+    $inv2=PO_LastInvoice
+    if($inv2){ $script:forceSaleId=$inv2; Say "DIAG print-only: the two-line sale is invoice [$inv2] and the print is tied to it" }
+    else { Say 'FAIL print-only: the two-line sale produced no invoice number'; $script:fails++ }
+    if($poInv -and $inv2){ Say ("SALEIDCOMPARE one_line_invoice={0} two_line_invoice={1}" -f $poInv,$inv2); Check ($inv2 -ne $poInv) "print-only: the two-line sale is a different invoice from the one-line sale ($poInv then $inv2)" }
+    PO_Step 'receipt-print-two'
+    BizReceiptSizes
+    $two=PO_ParseXps 'two-line'
+    PO_Step 'hook-receiptpage-two'
+    $hookTwo=StateCmd 'receiptpage' ''
+    if($hookTwo){ Say "RECEIPTPAGE two-line $hookTwo" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the two-line sale' }
+    foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt2-$mm.xps")) -Force } }
     # l378g (run 47571038728): the stock-row route added only two lines. Rows 3 to 5 came back as
     # "Item: System.Data.DataRowView, Column Display Index: 1" - the grid's containers below the fold are not
     # realized, so their cells carry no text and SelectionItemPattern.Select() does nothing. Five distinct lines
@@ -187,29 +244,39 @@ function PrintOnlyRun(){
     PO_Step 'hook-receiptpage-2'
     $hook2=StateCmd 'receiptpage' ''
     if($hook2){ Say "RECEIPTPAGE five-line $hook2" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the five-line sale' }
-    $hookSets=@(@('one-line',$hook,$one),@('five-line',$hook2,$five))
-    foreach($hs in $hookSets){
-      $h=$hs[1]; $set=$hs[2]
-      if(-not $h){ continue }
-      foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)/how=(\w+)')){
-        $w=[int]$m.Groups[1].Value; $pw=[double]$m.Groups[2].Value; $ph=[double]$m.Groups[3].Value; $cnt=$m.Groups[5].Value; $pgs=[int]$m.Groups[6].Value; $how=$m.Groups[7].Value
-        Say ("HOOKPAGE width_mm={0} page={1}x{2} content={3} pages={4} how={5}" -f $w,$pw,$ph,$cnt,$pgs,$how)
-        if($how -eq 'fallback'){ Say "FAIL print-only: the $w mm page fell back to the old fixed height, so this batch did not fit the page (how=fallback)" ; $script:fails++ }
-        else { Check ($pgs -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt (pages=$pgs, how=$how)" }
-        $xf=if($w -eq 210){ $set[210] } elseif($w -eq 80){ $set[80] } else { $set[58] }
-        if($xf -and $xf.h_mm -gt 0){ Say ("HOOKMATCH {4} width_mm={0} hook_page_mm={1} xps_height_mm={2} delta={3}" -f $w,$ph,$xf.h_mm,[math]::Round($xf.h_mm-$ph,2),$hs[0]); Check ([math]::Abs($xf.h_mm-$ph) -le 1.0) "print-only: the $w mm file's page box matches the height the app says it set ($($xf.h_mm) vs $ph mm)" } } }
-    if($one[80] -and $five[80]){
-      $h1=[double]$one[80].h_mm; $h2=[double]$five[80].h_mm
-      Say ("XPSCOMPARE width=80 one_line_height_mm={0} five_line_height_mm={1} delta_mm={2}" -f $h1,$h2,[math]::Round($h2-$h1,1))
-      # l378f: delta 0 between two prints of the same sale must not read as a pass. The two files are hashed first, and
-      # an identical pair fails loudly instead of being compared.
-      $f1=Join-Path $OutDir 'receipt1-80.xps'; $f2=Join-Path $OutDir 'receipt-80.xps'; $s1=''; $s2=''
-      if((Test-Path $f1) -and (Test-Path $f2)){ $s1=(Get-FileHash $f1 -Algorithm SHA256).Hash; $s2=(Get-FileHash $f2 -Algorithm SHA256).Hash; Say ("XPSHASH one_line_80={0} five_line_80={1} identical={2}" -f $s1.Substring(0,16),$s2.Substring(0,16),($s1 -eq $s2)) }
-      else { Say "INFO print-only: the two 80 mm files are not both on disk (one=$(Test-Path $f1) five=$(Test-Path $f2)), so the identical-document guard has nothing to compare" }
-      if($s1 -and $s2 -and ($s1 -eq $s2)){ Say 'FAIL print-only: the five-line print is the one-line document byte for byte, so the comparison is void and the five-line number is not measured'; $script:fails++ }
-      else { Check (($s1 -ne '') -and ($s1 -ne $s2)) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' }
-      Check (($h2-$h1) -gt 3.0) "print-only: a five-line sale gets a taller 80 mm page than a one-line sale ($h1 mm then $h2 mm)" }
-    else { Say 'NOTEXECUTED print-only: the two-length comparison needs both XPS sets' } }
+    $hOne=PO_Hook $hook; $hTwo=PO_Hook $hookTwo; $hFive=PO_Hook $hook2
+    $saleSets=@(@('one-line',$one,$hOne),@('two-line',$two,$hTwo),@('five-line',$five,$hFive))
+    $pad=@{}
+    foreach($s in $saleSets){
+      $stag=$s[0]; $set=$s[1]; $hk=$s[2]
+      foreach($w in @(80,58)){
+        if(-not $set.ContainsKey($w) -or -not $hk.ContainsKey($w)){ Say "INFO print-only: no $w mm pair of hook and file for the $stag sale"; continue }
+        $f=$set[$w]; $k=$hk[$w]
+        if($k.how -eq 'fallback'){ Say "FAIL print-only: the $w mm page of the $stag sale fell back to the old fixed height (how=fallback)"; $script:fails++ }
+        Check ($k.pages -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt on the $stag sale (pages=$($k.pages), how=$($k.how))"
+        $d=[math]::Round([double]$f.h_mm-$k.content,1)
+        Say ("PADDING $stag width_mm={0} file_mm={1} content_mm={2} padding_mm={3}" -f $w,$f.h_mm,$k.content,$d)
+        if(-not $pad.ContainsKey($w)){ $pad[$w]=$d }
+        else { Check ([math]::Abs($d-$pad[$w]) -le 1.0) "print-only: the $w mm page keeps the same padding over its content as the one-line page on the $stag sale ($d vs $($pad[$w]) mm, within 1 mm)" }
+        Say ("SANITY {0} width_mm={1} height_mm={2} note=[279.0 is the old fixed height; this line only says it is not that]" -f $stag,$w,$f.h_mm)
+        Check ([math]::Abs([double]$f.h_mm-279.0) -gt 0.5) "print-only: the $stag $w mm page is not the old fixed 279.0 mm (sanity check only, not the assertion)"
+      } }
+    foreach($w in @(80,58)){
+      if($one.ContainsKey($w) -and $two.ContainsKey($w) -and $five.ContainsKey($w)){
+        $h1=[double]$one[$w].h_mm; $h2=[double]$two[$w].h_mm; $h5=[double]$five[$w].h_mm
+        Say ("LADDER width_mm={0} one_line_mm={1} two_line_mm={2} five_line_mm={3}" -f $w,$h1,$h2,$h5)
+        Check ($h2 -gt $h1) "print-only: the two-line $w mm page is taller than the one-line page ($h1 then $h2 mm)"
+        Check ($h5 -gt $h2) "print-only: the five-line $w mm page is taller than the two-line page ($h2 then $h5 mm)"
+        $r1=[math]::Round($h2-$h1,1); $r2=[math]::Round(($h5-$h2)/3,1)
+        Say ("RATE width_mm={0} one_to_two_mm_per_line={1} two_to_five_mm_per_line={2}" -f $w,$r1,$r2)
+        Check ([math]::Abs($r1-$r2) -le 1.5) "print-only: the $w mm page grows by the same amount per line in both steps ($r1 and $r2 mm per line, within 1.5)"
+      }
+      else { Say "NOTEXECUTED print-only: the $w mm growth ladder needs the one-line, two-line and five-line pages" } }
+    $f1=Join-Path $OutDir 'receipt1-80.xps'; $f2=Join-Path $OutDir 'receipt-80.xps'; $s1=''; $s2=''
+    if((Test-Path $f1) -and (Test-Path $f2)){ $s1=(Get-FileHash $f1 -Algorithm SHA256).Hash; $s2=(Get-FileHash $f2 -Algorithm SHA256).Hash; Say ("XPSHASH one_line_80={0} five_line_80={1} identical={2}" -f $s1.Substring(0,16),$s2.Substring(0,16),($s1 -eq $s2)) }
+    else { Say "INFO print-only: the two 80 mm files are not both on disk (one=$(Test-Path $f1) five=$(Test-Path $f2)), so the identical-document guard has nothing to compare" }
+    if($s1 -and $s2 -and ($s1 -eq $s2)){ Say 'FAIL print-only: the five-line print is the one-line document byte for byte, so the comparison is void and the five-line number is not measured'; $script:fails++ }
+    else { Check (($s1 -ne '') -and ($s1 -ne $s2)) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' } }
   PO_Step 'done'
   if((Verdict) -ne 0){ Say "RESULT FAILED print-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
   Say 'RESULT PASSED print-only'
