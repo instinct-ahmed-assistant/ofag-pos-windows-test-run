@@ -139,6 +139,11 @@ function PrintOnlyRun(){
       # the ladder is one line, two lines, five lines printed in this same run, and the growth per line must agree
       # between the two steps. Nothing here compares against a ceiling.
       PO_Step 'sale-2-two-lines'
+      # l378k: after a print phase the rail can still be rebuilding (run 47573370821 saw zero TabItems and 19 unnamed
+      # offscreen items). Wait for it to report at least one item before navigating, and log what it reported.
+      $railEnd=(Get-Date).AddSeconds(30); $rw=@()
+      do{ $rw=@(RailItems); if($rw.Count -gt 0){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $railEnd)
+      Say "DIAG print-only: rail items before navigation=$($rw.Count)"
       [void](NavTo @('البيع') 'two-line-pos' 'ScanCode')
       $c2=@(Rows 'CartGrid').Count
       Say "DIAG print-only: cart rows at the start of the two-line sale=$c2"
@@ -191,6 +196,11 @@ function PrintOnlyRun(){
     # come from five distinct barcodes instead: the seeder's own products, scanned the way a scanner scans them.
     # Each scan is confirmed by the cart row count rising; a product that does not land is logged and skipped.
     # l378f: the print step leaves the app on the Products page, so the sale page is opened again here.
+    # l378k: after a print phase the rail can still be rebuilding (run 47573370821 saw zero TabItems and 19 unnamed
+    # offscreen items). Wait for it to report at least one item before navigating, and log what it reported.
+    $railEnd=(Get-Date).AddSeconds(30); $rw=@()
+    do{ $rw=@(RailItems); if($rw.Count -gt 0){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $railEnd)
+    Say "DIAG print-only: rail items before navigation=$($rw.Count)"
     [void](NavTo @('البيع') 'five-line-pos' 'ScanCode')
     PO_Step 'sale-2-five-products'
     $rows0=@(Rows 'CartGrid').Count
