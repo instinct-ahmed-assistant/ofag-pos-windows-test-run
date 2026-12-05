@@ -123,8 +123,40 @@ function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحت
   $e=ById $main 'StaffAccountsButton' 3
   if($e){ try{ try{ $e.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 500 }catch{}; $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: UIA invoke of StaffAccountsButton failed: $($_.Exception.Message)" } }
   $r=StateCmd 'invoke' 'StaffAccountsButton'; Say "INFO staff: StaffAccountsButton opened by the in-app invoke (not out-of-process UI Automation): [$r]"; return ($r -like '*=invoked') }
+function StTierList($tag){
+  # l369: the second half of the guard fix at 6ae8503. An Inventory colleague granted the sales area
+  # must get the tier names in the Sales page picker (SaleTier) instead of a list holding only the
+  # blank entry, and signing in must not raise the refusal dialog. Read from the picker's own items.
+  try{
+    $md=$null; try{ $md=FindModal }catch{}
+    Check ($null -eq $md) "staff: $tag signing in opens no error dialog"
+    if($md){ $script:curModal=$md; [void](ModalDismiss "tier-$tag"); return }
+    if(-not (NavTo @('البيع','Sales') "tier-$tag-sales" 'StockGrid')){ Say "NOTEXECUTED staff: $tag the Sales page did not open"; return }
+    $cb=Pick 'SaleTier' 5
+    Check ($null -ne $cb) "staff: $tag sees the tier picker on the Sales page"
+    if(-not $cb){ return }
+    $names=@()
+    try{
+      $cbr=$cb.Current.BoundingRectangle
+      $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 1000
+      foreach($w in @(AllWinsDeep)){
+        $li=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
+        foreach($it in $li){ try{ $r=$it.Current.BoundingRectangle; $nm=[string]$it.Current.Name
+          if(($r.X -ge ($cbr.X - 40)) -and ($r.X -le ($cbr.X + $cbr.Width + 40)) -and ($r.Y -ge ($cbr.Y - 20)) -and ($r.Y -le ($cbr.Y + 420))){ $names+=$nm } }catch{} }
+      }
+      try{ $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}
+    }catch{ Say "INFO staff: $tag tier picker expand failed: $($_.Exception.Message)" }
+    $all=@($names | Select-Object -Unique)
+    $real=@($all | Where-Object { $_ -and ($_.ToString().Trim() -ne '') })
+    Say "DIAG staff: $tag tier picker items ($($all.Count)) = [$($all -join ' | ')]"
+    Check ($real.Count -ge 1) "staff: $tag the tier picker is populated for an Inventory colleague granted sales ($($real.Count) named entry/entries: $($real -join ', '))"
+    Check (@($real | Where-Object { $_ -like '*Insurance*' }).Count -ge 1) "staff: $tag the Insurance tier saved by the owner is offered in that picker"
+    Shot "staff-$tag-tier-picker"
+  }catch{ Say "FAIL staff: tier picker $tag : $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
+  $tmpI='Iy5-Native-Temp-I1'; $ownI='Jz6-Native-Own-I2'
   $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $tmpM2='Gx3-Native-Temp-M3'; $ownM2='Hw2-Native-Own-M4'; $ownC2='Fv4-Native-Own-C4'
   $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
   if(-not (StOpenStaff)){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
@@ -150,6 +182,11 @@ function StaffSteps(){
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
   $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  # l369: an Inventory colleague granted the sales area (the second half of the guard fix)
+  $okI=(StVal $sw 'StaffUser' 'natinv1') -and (StTypePw $sw 'StaffTempPassword' $tmpI) -and (StCombo $sw 'StaffRole' 1) -and (StCombo $sw 'StaffArea_sales' 2)
+  if($okI){ Shot 'staff-3c-inventory-form'; [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
+    $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row)) "staff: the Inventory colleague granted the sales area is created (cells: $((@($r6.cells)) -join ' | '))" }
+  else { Say 'INFO staff: the Inventory colleague form could not be filled; the tier picker check will report itself' }
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -191,6 +228,13 @@ function StaffSteps(){
   if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
   StAreas 'manager2' $false $false $false $false
   if(-not (Logout)){ return }
+  # l369: Inventory with a sales grant: no dialog at sign-in and a populated tier picker
+  if($okI){
+    $s7=StLoginTry 'natinv1' $tmpI 'inventory-temp'; Check ($s7 -eq 'forced') "staff: the Inventory colleague's temporary password opens the forced change window (state $s7)"
+    if($s7 -eq 'forced'){ $chg7=StChangeForced $ownI 'inventory'; Check $chg7 'staff: choosing a proper new password signs the Inventory colleague in'
+      if($chg7){ Start-Sleep 2; Shot 'staff-8c-inventory-in'; StTierList 'inventory'; if(-not (Logout)){ return } } else { StRecover; return } }
+    else { StRecover; return }
+  }
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
   if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
