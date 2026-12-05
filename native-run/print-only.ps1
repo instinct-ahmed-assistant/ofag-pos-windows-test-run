@@ -67,6 +67,23 @@ function PO_LastInvoice(){
   }catch{ Say "INFO print-only: reading the last sale label failed: $($_.Exception.Message)" }
   return $null }
 
+function PO_ParseXps($tag){
+  # l378: one place that reads the page box of every receipt XPS the app wrote, so the one-line and five-line phases are
+  # measured by the same code and nothing is copied by hand.
+  $o=@{}
+  foreach($mm in @(210,80,58)){
+    $f=Join-Path $OutDir ("receipt-$mm.xps")
+    if(-not (Test-Path $f)){ Say "XPSFACT $tag mm=$mm file missing"; Say "FAIL print-only: no receipt-$mm.xps in $OutDir after the $tag print"; $script:fails++; continue }
+    $x=PO_Xps $f; $o[$mm]=$x
+    Say ("XPSFACT {8} mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err,$tag)
+    Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
+    Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
+    if($mm -eq 210){ Say ("XPSHEIGHT $tag mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
+    else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=under 150 and the content height, not 279.4" -f $mm,$x.h_mm); Check ($x.h_mm -lt 150 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not A4 height (measured $($x.h_mm) mm, must be under 150)" }
+    if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR $tag mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
+    else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
+    if($mm -eq 80){ Say ("XPSFITS80 {3} one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm, $tag) } }
+  return $o }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
   PO_Step 'sale-scan'
@@ -93,20 +110,48 @@ function PrintOnlyRun(){
   . (Join-Path $PSScriptRoot 'business-steps.ps1')
   BizReceiptSizes
   PO_Step 'xps-report'
-  foreach($mm in @(210,80,58)){
-    $f=Join-Path $OutDir ("receipt-$mm.xps")
-    if(Test-Path $f){
-      $x=PO_Xps $f
-      Say ("XPSFACT mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err)
-      Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
-      Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
-      if($mm -eq 210){ Say ("XPSHEIGHT mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
-      else { Say ("XPSHEIGHT mm={0} height_mm={1} expected=under 150 and the content height, not 279.4" -f $mm,$x.h_mm); Check ($x.h_mm -lt 150 -and $x.h_mm -gt 40) "print-only: the $mm mm page is as tall as its content and not A4 height (measured $($x.h_mm) mm, must be under 150)" }
-      if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
-      else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
-      if($mm -eq 80){ Say ("XPSFITS80 one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm) }
-    } else { Say "XPSFACT mm=$mm file missing" ; Say "FAIL print-only: no receipt-$mm.xps in $OutDir"; $script:fails++ }
-  }
+  $one=PO_ParseXps 'one-line'
+  if($env:POS_PAPER_COMPARE -eq '1'){
+    # l378 (Main, 5 Dec): the hook explains, the printed file proves. Both are read here, and the file is never replaced
+    # by the hook. how=fallback in the hook line means the page went back to the old fixed height and the batch fixed
+    # nothing, which the file's own page box then shows.
+    PO_Step 'hook-receiptpage'
+    $hook=StateCmd 'receiptpage' ''
+    if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
+    foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force } }
+    PO_Step 'sale-2-scan5'
+    $before=@(Rows 'CartGrid').Count
+    for($k=0;$k -lt 4;$k++){
+      try{ BringFg | Out-Null; $sc2=Pick 'ScanCode' 3; if($sc2){ $sc2.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('SR-FAST'); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 900 } }catch{ Say "INFO print-only: extra scan $($k+1) failed: $($_.Exception.Message)" } }
+    $after=@(Rows 'CartGrid').Count
+    Say "DIAG print-only: cart rows before the extra scans=$before after=$after (five lines wanted)"
+    Check ($after -ge 5) "print-only: four more scans make the cart five lines or more (rows=$after)"
+    PO_Step 'sale-2-pay'
+    $pay2=Pick 'Pay' 4
+    if($pay2){ try{ $pay2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: second Pay invoke failed: $($_.Exception.Message)" } }
+    $m2=WaitModal 10
+    if($m2){ $script:curModal=$m2; $d2=ModalDescs $m2; $y2=XPickButton $d2 'yes'; if($y2){ [void](PressDesc $y2 'po-sale2' 'Yes'); Start-Sleep 2; Say 'DIAG print-only: second sale confirmed' } else { Say 'FAIL print-only: the second sale confirmation Yes button was not identified'; $script:fails++ } }
+    else { Say 'FAIL print-only: the second sale confirmation did not open'; $script:fails++ }
+    PO_Step 'receipt-print-2'
+    BizReceiptSizes
+    $five=PO_ParseXps 'five-line'
+    PO_Step 'hook-receiptpage-2'
+    $hook2=StateCmd 'receiptpage' ''
+    if($hook2){ Say "RECEIPTPAGE five-line $hook2" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the five-line sale' }
+    foreach($h in @($hook,$hook2)){
+      if(-not $h){ continue }
+      foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)/how=(\w+)')){
+        $w=[int]$m.Groups[1].Value; $pw=[double]$m.Groups[2].Value; $ph=[double]$m.Groups[3].Value; $cnt=$m.Groups[5].Value; $pgs=[int]$m.Groups[6].Value; $how=$m.Groups[7].Value
+        Say ("HOOKPAGE width_mm={0} page={1}x{2} content={3} pages={4} how={5}" -f $w,$pw,$ph,$cnt,$pgs,$how)
+        if($how -eq 'fallback'){ Say "FAIL print-only: the $w mm page fell back to the old fixed height, so this batch did not fit the page (how=fallback)" ; $script:fails++ }
+        else { Check ($pgs -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt (pages=$pgs, how=$how)" }
+        $xf=if($w -eq 210){ $one[210] } elseif($w -eq 80){ $one[80] } else { $one[58] }
+        if($xf -and $xf.h_mm -gt 0){ Say ("HOOKMATCH width_mm={0} hook_page_mm={1} xps_height_mm={2} delta={3}" -f $w,$ph,$xf.h_mm,[math]::Round($xf.h_mm-$ph,2)); Check ([math]::Abs($xf.h_mm-$ph) -le 1.0) "print-only: the $w mm file's page box matches the height the app says it set ($($xf.h_mm) vs $ph mm)" } } }
+    if($one[80] -and $five[80]){
+      $h1=[double]$one[80].h_mm; $h2=[double]$five[80].h_mm
+      Say ("XPSCOMPARE width=80 one_line_height_mm={0} five_line_height_mm={1} delta_mm={2}" -f $h1,$h2,[math]::Round($h2-$h1,1))
+      Check (($h2-$h1) -gt 3.0) "print-only: a five-line sale gets a taller 80 mm page than a one-line sale ($h1 mm then $h2 mm)" }
+    else { Say 'NOTEXECUTED print-only: the two-length comparison needs both XPS sets' } }
   PO_Step 'done'
   if((Verdict) -ne 0){ Say "RESULT FAILED print-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
   Say 'RESULT PASSED print-only'
