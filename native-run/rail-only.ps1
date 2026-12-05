@@ -192,6 +192,10 @@ function RO_CloseNew($before){
     if($before -notlike ('*'+$sig+'*')){
       try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Say "ACTIONCLOSE rail-only: closed [$sig]"; Start-Sleep -Milliseconds 800 }
       catch{ Say "ACTIONCLOSE INFO rail-only: could not close [$sig] through WindowPattern: $($_.Exception.Message)" } } } }
+function RO_DescN(){
+  # the number of elements in the main window's tree: a page that opens inside the same window changes this even when no
+  # window appears, no tab moves and the app's named-control list is unchanged (that is what the 47581947324 run missed)
+  try{ return @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)).Count }catch{ return -1 } }
 function RO_ActionTest($label,$tab0,$n0,$w0){
   # l381 (Main, 6 Dec): these seven are Buttons now, so the screen reader path is Invoke, not Select, and the gate is that
   # Invoke alone opens the window and that Space on the focused button also opens it. Both results are reported per item.
@@ -206,31 +210,31 @@ function RO_ActionTest($label,$tab0,$n0,$w0){
   Check ($type -eq 'ControlType.Button') "rail-only: [$label] is reported as a Button, not a radio button (control_type=$type)"
   Check $hasInv "rail-only: [$label] exposes InvokePattern, so a screen reader can activate it (patterns=[$pats])"
   Check (-not $hasSel) "rail-only: [$label] no longer exposes SelectionItemPattern, so it does not claim to be a page (patterns=[$pats])"
-  $wins0=RO_Wins; $vis0=RO_VisN
+  $wins0=RO_Wins; $vis0=RO_VisN; $desc0=RO_DescN
   $inv=$false
   $it=RO_Fresh $label
   if($it.El){ try{ $it.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $inv=$true }catch{ Say "INFO rail-only: [$label] Invoke() threw: $($_.Exception.Message)" } }
   Start-Sleep -Milliseconds 2200
-  $tabI=RO_Tab; $nI=@(RailItems).Count; $winsI=RO_Wins; $visI=RO_VisN
-  Say ("ACTION {0} rail-only: invoke_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$inv,$tabI,$nI,$visI,$winsI)
-  $invOk=($winsI -ne $wins0) -or ($visI -ne $vis0 -and $vis0 -ge 0 -and $visI -ge 0) -or ($tabI -ne $tab0) -or ($nI -ne $n0)
+  $tabI=RO_Tab; $nI=@(RailItems).Count; $winsI=RO_Wins; $visI=RO_VisN; $descI=RO_DescN
+  Say ("ACTION {0} rail-only: invoke_sent={1} tab=[{2}] items={3} visible_controls={4} main_elements={5} windows=[{6}]" -f $label,$inv,$tabI,$nI,$visI,$descI,$winsI)
+  $invOk=($winsI -ne $wins0) -or ($visI -ne $vis0 -and $vis0 -ge 0 -and $visI -ge 0) -or ($tabI -ne $tab0) -or ($nI -ne $n0) -or ($descI -ne $desc0 -and $desc0 -gt 0 -and $descI -gt 0)
   Shot ("act-invoke-"+$label)
   if($invOk){ Say "ACTIONWINDOW rail-only: [$label] opened on Invoke: windows [$wins0] then [$winsI], visible controls $vis0 then $visI" }
   RO_CloseNew $wins0
   Start-Sleep -Milliseconds 900
-  $winsK0=RO_Wins; $visK0=RO_VisN
+  $winsK0=RO_Wins; $visK0=RO_VisN; $descK0=RO_DescN
   $it=RO_Fresh $label; $sp=$false
   if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$true }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
   Start-Sleep -Milliseconds 2200
-  $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN
-  Say ("ACTION {0} rail-only: space_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$sp,$tabK,$nK,$visK,$winsK)
-  $keyOk=($winsK -ne $winsK0) -or ($visK -ne $visK0 -and $visK0 -ge 0 -and $visK -ge 0) -or ($tabK -ne $tabI) -or ($nK -ne $nI)
+  $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN; $descK=RO_DescN
+  Say ("ACTION {0} rail-only: space_sent={1} tab=[{2}] items={3} visible_controls={4} main_elements={5} windows=[{6}]" -f $label,$sp,$tabK,$nK,$visK,$descK,$winsK)
+  $keyOk=($winsK -ne $winsK0) -or ($visK -ne $visK0 -and $visK0 -ge 0 -and $visK -ge 0) -or ($tabK -ne $tabI) -or ($nK -ne $nI) -or ($descK -ne $descK0 -and $descK0 -gt 0 -and $descK -gt 0)
   Shot ("act-space-"+$label)
   RO_CloseNew $winsK0
   Start-Sleep -Milliseconds 900
   Neutral
-  Check $invOk "rail-only: [$label] opens its window on InvokePattern.Invoke alone (windows [$wins0] then [$winsI], visible controls $vis0 then $visI)"
-  Check $keyOk "rail-only: [$label] also reacts to Space on the focused button (windows [$winsK0] then [$winsK], visible controls $visK0 then $visK)"
+  Check $invOk "rail-only: [$label] opens its window on InvokePattern.Invoke alone (main-window elements $desc0 then $descI, windows [$wins0] then [$winsI], visible controls $vis0 then $visI)"
+  Check $keyOk "rail-only: [$label] also reacts to Space on the focused button (main-window elements $descK0 then $descK, windows [$winsK0] then [$winsK], visible controls $visK0 then $visK)"
   $verdict='BOTH'
   if($invOk -and -not $keyOk){ $verdict='INVOKE_ONLY' }
   elseif($keyOk -and -not $invOk){ $verdict='SPACE_ONLY' }
