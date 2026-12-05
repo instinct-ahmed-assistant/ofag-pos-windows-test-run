@@ -136,19 +136,23 @@ function BizReceiptSizes(){
       $target=Join-Path $OutDir ("receipt-$mm.xps")
       if(Test-Path $target){ Remove-Item $target -Force -ErrorAction SilentlyContinue }
       if(-not (BizInvoke $w 'OpsReceiptXps')){ Say "FAIL receipt sizes: the XPS button did not invoke at $mm mm"; $script:fails++; continue }
-      $dlg=$null; $end=(Get-Date).AddSeconds(12)
-      do{ foreach($x in @(AllWinsDeep)){ try{ if(([string]$x.Current.Name) -match 'حفظ|Save'){ $dlg=$x; break } }catch{} }; if($dlg){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
+      # l378d: find the dialog by window class on the process's top-level windows only. AllWinsDeep walked the whole
+      # tree while the app's UI thread was inside the modal loop and the next FindAll timed out (run 47563085214:
+      # "FindAll ... Operation timed out" after 11 minutes). The export flows already prove the typing route.
+      $dlg=$null; $end=(Get-Date).AddSeconds(20)
+      do{ foreach($x in @(AllWins)){ try{ if([string]$x.Current.ClassName -eq '#32770'){ $nm=[string]$x.Current.Name; if($nm -match 'حفظ|Save'){ $dlg=$x; break } } }catch{} }; if(-not $dlg){ Start-Sleep -Milliseconds 400 } }while(-not $dlg -and (Get-Date) -lt $end)
       if(-not $dlg){ Say "FAIL receipt sizes: the app's save dialog did not open at $mm mm"; $script:fails++; continue }
-      $set=$false
-      foreach($e in @($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($target); $set=$true }catch{} }
-      $btns=@($dlg.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))
-      $save=$null
-      foreach($b in $btns){ $nm=[string]$b.Current.Name; if($nm -match '^(حفظ|&حفظ|Save)$'){ $save=$b; break } }
-      if(-not $save){ Say "DIAG receipt sizes: save dialog buttons [$((@($btns | ForEach-Object { [string]$_.Current.Name })) -join ' | ')]" }
-      if($save){ try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO receipt sizes: save invoke at $mm mm: $($_.Exception.Message)" } }
-      Start-Sleep 3
+      $h=[int64]$dlg.Current.NativeWindowHandle
+      $fg=FgOurs; if(-not $fg){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$h); Start-Sleep -Milliseconds 600 }catch{}; $fg=FgOurs }
+      Say "DIAG receipt sizes: Save As dialog at $mm mm hwnd=$h name=[$([string]$dlg.Current.Name)] foreground_ours=$fg; typing the path"
+      [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 300
+      foreach($ch in $target.ToCharArray()){ if(-not (FgOurs)){ Say "FAIL receipt sizes: foreground lost while typing the path at $mm mm"; break }; [System.Windows.Forms.SendKeys]::SendWait((EscKey $ch)) }
+      Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+      $end=(Get-Date).AddSeconds(25); do{ Start-Sleep -Milliseconds 700 }while(-not (Test-Path $target) -and (Get-Date) -lt $end)
+      if(FindModal){ [void](ModalDismiss "receipt-$mm-done") }
+      Start-Sleep 2
       if(Test-Path $target){ $sz=(Get-Item $target).Length; Say "DIAG receipt sizes: the app saved the $mm mm document, $sz bytes, at $target"; Check ($sz -gt 2000) "receipt sizes: the app saved a $mm mm document ($sz bytes)" }
-      else { Say "FAIL receipt sizes: no file at $target after saving at $mm mm (path set=$set, save button present=$($null -ne $save))"; $script:fails++ }
+      else { Say "FAIL receipt sizes: no file at $target after typing the path into the Save As dialog at $mm mm"; $script:fails++ }
     }
     try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
     foreach($mm in @(210,80)){
