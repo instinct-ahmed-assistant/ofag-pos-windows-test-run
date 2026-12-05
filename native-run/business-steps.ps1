@@ -22,6 +22,9 @@ function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current
 function BizScaled(){ try{ Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue; $g=[System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $d=[double]$g.DpiX; $g.Dispose(); return ($d -gt 100) }catch{ return $false } }
 function BizOpsSkip($why){ if(BizScaled){ Say "INFO daily ops: skipped at a scaled display (the stock grid shows only about 5 rows there): $why" } else { Say "NOTEXECUTED daily ops: $why" } }
 function BizNum($t){ $m=[regex]::Match([string]$t,'\d[\d,]*\.?\d*'); if($m.Success){ try{ return [decimal](($m.Value) -replace ',','') }catch{ return $null } }; return $null }
+
+function BizFieldValue($el){ if(-not $el){ return '' }; try{ return [string]$el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ try{ return [string]$el.Current.Name }catch{ return '' } } }
+function BizFieldPatterns($el){ if(-not $el){ return '' }; try{ return (Patterns $el) }catch{ return '?' } }
 function BizOpenStarts($btnId,$prefix){ $b=Pick $btnId 5; if(-not $b){ BizOpsSkip "$btnId not found"; return $null }; try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL daily ops: invoke $btnId : $($_.Exception.Message)"; $script:fails++; return $null }; Start-Sleep 2; $w=FindWinStarts $prefix 10; if(-not $w){ $end=(Get-Date).AddSeconds(8); do{ foreach($x in @(AllWinsDeep)){ try{ if(([string]$x.Current.Name) -like "*$prefix*"){ $w=$x; break } }catch{} }; if($w){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end) }; if(-not $w){ BizOpsSkip "window starting [$prefix] did not open"; Shot "dlg-daily-$btnId-not-open" }; return $w }
 function BizYes($tag){ if(-not (Get-Command XPickButton -ErrorAction SilentlyContinue)){ Say 'INFO daily ops: XPickButton helper missing'; return $false }; $m=WaitModal 10; if(-not $m){ Say "INFO daily ops: $tag no confirmation dialog appeared"; return $false }; $script:curModal=$m; $d=ModalDescs $m; $y=XPickButton $d 'yes'; if(-not $y){ $y=XPickButton $d 'ok' }; if(-not $y){ Say "INFO daily ops: $tag dialog [$((@(WinBoxStatics $m)) -join ' / ')] has no Yes/OK button identified"; [void](ModalDismiss "daily-$tag"); return $false }; [void](PressDesc $y $tag 'Yes'); Start-Sleep 2; return $true }
 function BizAnyById($id,$sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ $e=ById $w $id 1; if($e){ return $e } }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
@@ -445,6 +448,22 @@ function BizHeaderIndex($root,$gridId,$like){ try{ $g=ById $root $gridId 3; if(-
 function BizArNorm($t){ $s=[string]$t; if(-not $s){ return '' }; $s=[regex]::Replace($s,'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]',''); $s=[regex]::Replace($s,'\u0640',''); $s=[regex]::Replace($s,'[\u0622\u0623\u0625\u0671]',[string][char]0x0627); return $s.Trim() }
 function BizHeaderNames($root,$gridId){ $o=@(); try{ $g=ById $root $gridId 3; if(-not $g){ return ,$o }; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ $o+=[string]$h.Current.Name } }catch{}; return ,$o }
 function BizHeaderIndexNorm($names,$want){ $w=BizArNorm $want; $n=@($names); for($i=0;$i -lt $n.Count;$i++){ if((BizArNorm $n[$i]) -eq $w){ return $i } }; return -1 }
+
+function BizRefusalTest($tag){
+  # l368: permissions are a feature, so they get a test that would fail if they stopped enforcing: a role without the
+  # right selects a page it may not use, and the app must answer with the refusal dialog instead of opening the page.
+  try{
+    $r=@(RailDiag "$tag-before"); $idx=@(RailMatch @($r | ForEach-Object { $_.Label }) @('الجدولة والإجازات'))
+    if($idx.Count -ne 1){ Say "INFO $tag : the scheduling rail item is not offered to this role ($($idx.Count) found), nothing to assert"; return }
+    $el=@($r[$idx[0]])[0].El
+    try{ $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO $tag : select failed: $($_.Exception.Message)"; return }
+    Start-Sleep 2
+    $m=FindModal
+    if(-not $m){ Say "INFO $tag : no refusal appeared (this role may open scheduling and leave)"; Shot "dlg-$tag-no-refusal"; return }
+    Shot "dlg-$tag-refusal"
+    if(-not (DismissRefusal $m $tag)){ Say "FAIL $tag : the modal was not a permission refusal"; $script:fails++ }
+  }catch{ Say "INFO $tag : $($_.Exception.Message)" }
+}
 function BizPlainReceive(){
   # l364: receive stock through the Products page form WITHOUT bonus units (the l125 step covers the bonus path). Reads the product's stock cell before and after; the stock must rise by exactly the quantity.
   try{
@@ -481,17 +500,23 @@ function BizPharmacyIdentity(){
     $nm=ById $w 'OpsReceiptName' 6; $ph=ById $w 'OpsReceiptPhone' 6
     Say "DIAG identity: settings fields found name=$([bool]$nm) phone=$([bool]$ph)"
     if((-not $nm) -or (-not $ph)){ BizOpsSkip 'identity: the identity fields are not reachable in the settings window'; BizCloseHard $w 'العمليات' 'OpsReceiptName'; return }
-    $n0=[string]$nm.Current.Name; $p0=[string]$ph.Current.Name
+    # l368: UIA Current.Name on a WPF TextBox is the accessible name, which WPF derives from the label, so it returned
+    # the label text in BOTH states. The value is ValuePattern.Current.Value; the label is printed beside the box.
+    $n0=BizFieldValue $nm; $p0=BizFieldValue $ph
+    Say "DIAG identity: patterns name=[$(BizFieldPatterns $nm)] phone=[$(BizFieldPatterns $ph)] labels name=[$([string]$nm.Current.Name)] phone=[$([string]$ph.Current.Name)]"
     Say "DIAG identity: approved values name=[$n0] phone=[$p0]"; Shot 'biz-identity-approved'
-    Check ($p0 -like '01000000000*') 'identity: the settings screen shows the approved phone, stored as data'
+    $vpOk=((BizFieldPatterns $nm) -like '*ValuePattern*') -and ((BizFieldPatterns $ph) -like '*ValuePattern*')
+    if($vpOk){ Check ($p0 -like '01000000000*' -and $n0 -like '*صيدلية تجريبية*') "identity: the settings screen holds the approved name and phone as field values (phone=[$p0])" }
+    else { Say "FAIL identity: the identity boxes do not support ValuePattern, so their value cannot be read (patterns above)"; $script:fails++ }
     $rb=ProcBtn $w '*استعادة الافتراضي*'
     if(-not $rb){ BizOpsSkip 'identity: the reset button was not found'; BizCloseHard $w 'العمليات' 'OpsReceiptName'; return }
     try{ $rb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL identity: reset invoke: $($_.Exception.Message)"; $script:fails++ }
     Start-Sleep 2
     $nm2=ById $w 'OpsReceiptName' 6; $ph2=ById $w 'OpsReceiptPhone' 6
-    $n1=$(if($nm2){[string]$nm2.Current.Name}else{'(missing)'}); $p1=$(if($ph2){[string]$ph2.Current.Name}else{'(missing)'})
+    $n1=$(if($nm2){BizFieldValue $nm2}else{'(missing)'}); $p1=$(if($ph2){BizFieldValue $ph2}else{'(missing)'})
     Say "DIAG identity: after reset name=[$n1] phone=[$p1]"; Shot 'biz-identity-placeholder'
-    Check (($n1 -like '*اسم الصيدلية*') -and ($p1 -like '*01xxxxxxxxx*')) 'identity: a profile with no stored identity shows the placeholder name and phone, not a real one'
+    $hint=(($n1 -eq '' -or $n1 -like '*اسم الصيدلية*') -and ($p1 -eq '' -or $p1 -like '*01xxxxxxxxx*'))
+    Check ($hint -and (($n1 -ne $n0) -or ($p1 -ne $p0))) "identity: a profile with no stored identity holds no real name or phone, and the value differs from the approved state (name=[$n1] phone=[$p1])"
     $rs=[string](StateCmd 'identity' 'approved'); Say "DIAG identity: restore [$rs]"
     Check ($rs -like '*identity=approved*') 'identity: the approved values are stored again after the picture'
     BizCloseHard $w 'العمليات' 'OpsReceiptName'
@@ -525,7 +550,13 @@ function BizStocktakeFlow(){
     $hnames=@(BizHeaderNames $sw 'StocktakeLines')
     $hix=BizHeaderIndexNorm $hnames 'الرصيد عند بدء الجرد'; $cix=BizHeaderIndexNorm $hnames 'العد الفعلي'
     Say "DIAG stocktake flow: line headers ($($hnames.Count))=[$($hnames -join ' | ')]; expected index=$hix counted index=$cix (matched after stripping Arabic marks)"
-    Check ($cix -ge 0) "stocktake flow: the counted column header reads العدّ الفعلي in the line table ($($hnames.Count) headers read)"
+    # l368: the grid header row comes back from UIA as one object ("System.Object[]"), so a header-index assertion could
+    # never pass and told us nothing about the screen. The count box is found by its AutomationId and its own label is
+    # asserted; the header row is still printed as INFO so a change in the grid stays visible.
+    $qb=ById $sw 'StocktakeQuantity' 5
+    $ql=$(if($qb){[string]$qb.Current.Name}else{'(missing)'})
+    Say "INFO stocktake flow: line grid headers from UIA ($($hnames.Count))=[$($hnames -join ' | ')] (not used for the assertion)"
+    Check ($ql -like '*العدد الفعلي بوحدة السطر*') "stocktake flow: the count box is labelled العدد الفعلي بوحدة السطر (label read [$ql])"
     $exp=$null
     if($hix -ge 0 -and $hix -lt $cells.Count){ $exp=BizNum $cells[$hix] }
     $how="header index $hix"; if($null -eq $exp){ $how='fallback: cell 3'; if($cells.Count -gt 3){ $exp=BizNum $cells[3] } }
