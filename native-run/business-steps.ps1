@@ -557,11 +557,16 @@ function BizStocktakeFlow(){
     $ql=$(if($qb){[string]$qb.Current.Name}else{'(missing)'})
     Say "INFO stocktake flow: line grid headers from UIA ($($hnames.Count))=[$($hnames -join ' | ')] (not used for the assertion)"
     Check ($ql -like '*العدد الفعلي بوحدة السطر*') "stocktake flow: the count box is labelled العدد الفعلي بوحدة السطر (label read [$ql])"
+    # l369: the positional fallback is deleted. It guessed cell 3 whenever the header could not be matched, which is why the same exe read [12] in one job and [] in the other; a guess standing where a read should be is not evidence, and a wrong baseline would make the counted-column assertion compare against a number nobody verified.
     $exp=$null
     if($hix -ge 0 -and $hix -lt $cells.Count){ $exp=BizNum $cells[$hix] }
-    $how="header index $hix"; if($null -eq $exp){ $how='fallback: cell 3'; if($cells.Count -gt 3){ $exp=BizNum $cells[3] } }
-    Say "DIAG stocktake flow: expected read=[$exp] via $how"
-    if($null -eq $exp -or $exp -lt 1){ BizOpsSkip "stocktake flow: the expected quantity could not be read from the line cells"; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
+    Say "DIAG stocktake flow: expected read=[$exp] via header index $hix (no positional fallback)"
+    if($null -eq $exp -or $exp -lt 1){
+      Say "DIAG stocktake flow: the expected-quantity header did not match. Header names ($($hnames.Count))=[$($hnames -join ' | ')]"
+      Say "DIAG stocktake flow: the line row cells ($($cells.Count))=[$($cells -join ' | ')]"
+      BizOpsSkip "stocktake flow: header [الرصيد عند بدء الجرد] was not found in the line grid (expected index $hix), so the expected quantity was not read and the five dependent checks do not run"
+      BizCloseHard $sw $stTitle 'StocktakeBatches'; return
+    }
     try{ $lg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
     $cnt=[int]($exp-1); [void](BizSetText $sw 'StocktakeQuantity' ([string]$cnt)); [void](BizSetText $sw 'StocktakeReason' 'Synthetic count difference')
     $cb=ProcBtn $sw '*حفظ عد*'; if(-not $cb){ BizOpsSkip 'stocktake flow: the save-count button was not found'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
