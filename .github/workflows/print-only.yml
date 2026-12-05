@@ -13,8 +13,8 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l367-TRIAL-candidate-win-x64.zip'
-          $pinZip='68586827f365027ab543bce79b75cf4d97a6f053dfb677c1f589391ffac81bf2'
+          $zip='./POS-l377-TRIAL-candidate-win-x64.zip'
+          $pinZip='c0fdf99a1b253ae004085a1b3c7922d1d4fc128937ad443674e39292b42171a7'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -31,7 +31,7 @@ jobs:
         env:
           POS_PRINT_ONLY: '1'
           OFAG_BUSINESS: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l367-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-print') -ExpectZipSha 68586827f365027ab543bce79b75cf4d97a6f053dfb677c1f589391ffac81bf2 -ExpectExeSha 09caf100870f3252183ef41f6e694db99cf4e925ad9d6e4406868bbb4e0855bd -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l377-TRIAL-candidate-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-print') -ExpectZipSha c0fdf99a1b253ae004085a1b3c7922d1d4fc128937ad443674e39292b42171a7 -ExpectExeSha 76ac3ad84938383571a1ecc4d3d6daeb2ad16e58087277e470a401f1662d6f6a -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check before upload
         if: always()
         shell: pwsh
