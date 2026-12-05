@@ -26,6 +26,26 @@ $script:crashDumps=0
 function DumpCrashLog($why){ try{ $script:crashDumps=[int]$script:crashDumps+1; $cf=Join-Path ([System.IO.Path]::GetTempPath()) 'OneForAllGood-crash.log'; if(-not (Test-Path $cf)){ Say "DIAG crash log ($why): no file at $cf"; return }; $ct=@(Get-Content $cf -Tail 60 -ErrorAction SilentlyContinue); Say "DIAG crash log ($why): $cf has $($ct.Count) tail lines"; foreach($cl in $ct){ $t=[string]$cl; if($t.Length -gt 300){ $t=$t.Substring(0,300) }; Say "CRASHLOG $t" }; Copy-Item $cf (Join-Path $OutDir ('crash-log-'+$script:crashDumps+'.txt')) -Force -ErrorAction SilentlyContinue }catch{ Say "INFO crash log ($why) read failed: $($_.Exception.Message)" } }
 function FindModal(){ foreach($w in (TopWins $p.Id)){ if($w.Current.ClassName -eq '#32770'){ if(([string]$w.Current.Name) -like '*لم يتم الإجراء*' -and [int]$script:crashDumps -lt 3){ DumpCrashLog 'error dialog shown' }; return $w } }
   $c=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window); foreach($m in @($main.FindAll($TS::Descendants,$c))){ $hasBtn=$false; foreach($k in @($m.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(@('1','2','6','7') -contains $k.Current.AutomationId -and $k.Current.ClassName -ne 'tooltips_class32' -and ([string]$k.Current.Name) -match '^&?(Yes|No|OK|Cancel|نعم|لا|موافق|إلغاء)$'){ $hasBtn=$true } }; if($hasBtn){ return $m } }; return $null }
+# l369: the sign-in refusal dialog. Runs 47484094811 and 47493781832 showed a permission dialog (لم يتم الإجراء / هذا الحساب لا يملك صلاحية هذا الإجراء) about 3 s after an Inventory sign-in, raised inside Login_Click's Run() wrapper by RefreshCore, and again after every navigation, which blocked the tail of both runs. This asserts it is absent, and it PASSES only when the app has settled: the rail must have rendered, which is an app fact rather than a sleep, and the dialog is looked for on every pass of that wait so one that appears during the settle window is caught rather than missed.
+function AssertNoRefusalDialog($tag){
+  $dlg=FindModal
+  if($dlg){ $t=''; try{ $t=(@(WinBoxStatics $dlg) -join ' / ') }catch{}; Say "FAIL $tag a permission dialog is open (title=[$([string]$dlg.Current.Name)] text=[$t])"; Shot "dlg-$tag"; $script:fails++; return $false }
+  $rail=@(); $end=(Get-Date).AddSeconds(25)
+  do{
+    $dlg=FindModal
+    if($dlg){ $t=''; try{ $t=(@(WinBoxStatics $dlg) -join ' / ') }catch{}; Say "FAIL $tag a permission dialog opened while the page was settling (title=[$([string]$dlg.Current.Name)] text=[$t])"; Shot "dlg-$tag"; $script:fails++; return $false }
+    try{ $rail=@(RailItems) }catch{ $rail=@() }
+    if(@($rail).Count -gt 0){ break }
+    Start-Sleep -Milliseconds 500
+  }while((Get-Date) -lt $end)
+  if(@($rail).Count -eq 0){ Say "FAIL $tag the rail never rendered within 25 s, so the absence of a dialog could not be established"; $script:fails++; return $false }
+  $dlg=FindModal
+  if($dlg){ $t=''; try{ $t=(@(WinBoxStatics $dlg) -join ' / ') }catch{}; Say "FAIL $tag a permission dialog is open after the page settled (title=[$([string]$dlg.Current.Name)] text=[$t])"; Shot "dlg-$tag"; $script:fails++; return $false }
+  $wins=@(); foreach($w in @(TopWins $p.Id)){ try{ $wins += [string]$w.Current.ClassName }catch{ $wins += '?' } }
+  Say "PASS $tag no permission dialog after sign-in (rail $(@($rail).Count) items, top-level windows: $($wins -join ','))"
+  return $true
+}
+
 function Halt($why){ $script:everHalted=$true; if(-not $script:halt){ $script:halt=$true; Say "HALT $why; all dependent actions are skipped"; try{ DumpLockLog "halt" }catch{} } }
 # one exit verdict for the whole run: any failure, any halt that ever happened (sticky, never cleared), any NOTEXECUTED step or an abort makes the exit non-zero
 function Verdict(){ if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or ([int]$script:notexec -gt 0) -or $script:abort){ return 1 }; return 0 }
