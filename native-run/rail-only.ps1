@@ -173,30 +173,43 @@ function RO_GuardProbe($label,$homeLabel){
 # never fitted them. They are the rail's action buttons. What matters for a colleague is which way of activating one works:
 # a screen reader sends SelectionItem.Select or Toggle, a keyboard sends Space on the focused button, a mouse sends a click.
 # Each way is tried once and the app's own state says whether anything happened.
+function RO_Wins(){
+  # every top-level window of the app, dialog class included, so an action that opens a window is not missed because the
+  # window is a #32770 that the Roots() helper leaves out
+  $o=@()
+  try{ foreach($w in (TopWins $p.Id)){ $o+=([string]$w.Current.ClassName+'|'+[string]$w.Current.Name) } }catch{}
+  return ($o -join ' ; ') }
+function RO_VisN(){
+  # how many controls the app itself says are visible, from its own state file: an action that opens a panel inside the
+  # same page changes this number even when no window appears and no tab moves
+  $js=StateRead
+  if(-not $js){ return -1 }
+  try{ return @($js.controls.PSObject.Properties | Where-Object { $_.Value.visible }).Count }catch{ return -1 } }
 function RO_ActionTest($label,$tab0,$n0,$w0){
   $pats='?'
   $it=RO_Fresh $label
   if($it.El){ $pats=Patterns $it.El }
-  $res=@()
-  # keyboard: focus the button and press Space, which is what a keyboard-only colleague does
+  $wins0=RO_Wins; $vis0=RO_VisN
+  # keyboard: focus the button and press Space, which is what a keyboard-only colleague does on a radio button
   $it=RO_Fresh $label; $sp=$false
   if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$true }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
-  Start-Sleep -Milliseconds 1800
-  $tabK=RO_Tab; $nK=@(RailItems).Count; $wK=@(Roots).Count
-  Say ("ACTION {0} rail-only: patterns=[{1}] space_sent={2} windows={3} tab=[{4}] items={5}" -f $label,$pats,$sp,$wK,$tabK,$nK)
-  $keyOk=($tabK -ne $tab0) -or ($nK -ne $n0) -or ($wK -gt $w0)
+  Start-Sleep -Milliseconds 1600
+  $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN
+  Say ("ACTION {0} rail-only: patterns=[{1}] space_sent={2} tab=[{3}] items={4} visible_controls={5} windows=[{6}]" -f $label,$pats,$sp,$tabK,$nK,$visK,$winsK)
+  $keyOk=($tabK -ne $tab0) -or ($nK -ne $n0) -or ($winsK -ne $wins0) -or ($visK -ne $vis0 -and $vis0 -ge 0 -and $visK -ge 0)
   # pointer: one real click at the item centre, which is what a mouse user does
   $it=RO_Fresh $label; $ck=$false
   if($it.El){ try{ $b=$it.El.Current.BoundingRectangle; if($b.Width -gt 0 -and $b.Height -gt 0){ $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); $ck=$true } }catch{ Say "INFO rail-only: [$label] click failed: $($_.Exception.Message)" } }
-  Start-Sleep -Milliseconds 2000
+  Start-Sleep -Milliseconds 2200
   Neutral
-  $tabC=RO_Tab; $nC=@(RailItems).Count; $wC=@(Roots).Count
-  Say ("ACTION {0} rail-only: click_sent={1} windows={2} tab=[{3}] items={4}" -f $label,$ck,$wC,$tabC,$nC)
-  $clickOk=($tabC -ne $tabK) -or ($nC -ne $nK) -or ($wC -gt $wK)
+  $tabC=RO_Tab; $nC=@(RailItems).Count; $winsC=RO_Wins; $visC=RO_VisN
+  Say ("ACTION {0} rail-only: click_sent={1} tab=[{2}] items={3} visible_controls={4} windows=[{5}]" -f $label,$ck,$tabC,$nC,$visC,$winsC)
+  Shot ("act-"+$label)
+  $clickOk=($tabC -ne $tabK) -or ($nC -ne $nK) -or ($winsC -ne $winsK) -or ($visC -ne $visK -and $visK -ge 0 -and $visC -ge 0)
   $verdict='NEITHER'
   if($keyOk -and $clickOk){ $verdict='BOTH' } elseif($keyOk){ $verdict='KEYBOARD_ONLY' } elseif($clickOk){ $verdict='POINTER_ONLY' }
-  if($verdict -eq 'NEITHER'){ Say "FAIL rail-only: [$label] is a rail action button and neither Space on the focused button nor a real click did anything the app reports (windows $w0 then $wK then $wC, tab [$tab0] then [$tabK] then [$tabC], items $n0 then $nK then $nC)"; $script:fails++ }
-  else { Say "ACTIONANSWER rail-only: [$label] reacted to $verdict (Space moved it: $keyOk, click moved it: $clickOk); the screen reader path was SelectionItem.Select in pass 1 and it did not move the app" }
+  if($verdict -eq 'NEITHER'){ Say "FAIL rail-only: [$label] is a rail action button and neither Space on the focused button nor a real click changed anything the app reports (tab [$tab0]/[$tabK]/[$tabC], rail items $n0/$nK/$nC, visible controls $vis0/$visK/$visC, windows [$wins0] then [$winsK] then [$winsC])"; $script:fails++ }
+  else { Say "ACTIONANSWER rail-only: [$label] reacted to $verdict (Space: $keyOk, click: $clickOk); the screen reader path in pass 1 was SelectionItem.Select and it changed no tab, no counter and no rail item" }
   return [pscustomobject]@{ Verdict=$verdict; Key=$keyOk; Click=$clickOk; Patterns=$pats } }
 # The rail is rebuilt by the app itself on some schedule, and every rebuild makes a cached element handle stale, so the
 # question "was the rail rebuilt underneath the attempt" needs a rate rather than a guess: one page item's runtime id is
