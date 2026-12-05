@@ -154,6 +154,36 @@ function StTierList($tag){
     Shot "staff-$tag-tier-picker"
   }catch{ Say "FAIL staff: tier picker $tag : $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
+# l370: open the price tiers window on a product and read its grid. That window needs the pricing area, which
+# RoleRules marks not grantable, so only an Owner or a Manager can reach it. The grid must show at least one row
+# (a synthetic tier is added when the product has none) and no dialog may appear.
+function StPriceTiers($tag){
+  try{
+    if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-tiers" 'ProductGrid')){ Say "NOTEXECUTED staff: $tag could not open the Products page for the price tiers window"; return }
+    $rows=@(RowsIn $main 'ProductGrid'); Say "DIAG staff: $tag product rows=$($rows.Count)"
+    if($rows.Count -lt 1){ Say "NOTEXECUTED staff: $tag there is no product row to open the price tiers window on"; return }
+    try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "INFO staff: $tag product select failed: $($_.Exception.Message)" }
+    StMore $true
+    $b=ById $main 'PriceTiersButton' 3
+    if(-not $b){ Say "NOTEXECUTED staff: $tag PriceTiersButton is not reachable"; Shot "staff-$tag-no-tiers-button"; StMore $false; return }
+    try{ try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL staff: $tag price tiers invoke: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 3
+    $w=WinByTitle 'شرائح الأسعار' 10
+    Check ($null -ne $w) "staff: $tag opens the price tiers window on a product"
+    if(-not $w){ Shot "staff-$tag-tiers-missing"; StMore $false; return }
+    $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows before=$($t0.Count)"
+    if($t0.Count -lt 1){
+      [void](StVal $w 'TierName' 'Synthetic Tier'); [void](StVal $w 'TierPrice' '90'); [void](StClick $w 'TierSave')
+      Start-Sleep 2; $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows after adding one=$($t0.Count)" }
+    $mm=$null; try{ $mm=FindModal }catch{}
+    if($mm){ Say "INFO staff: $tag a dialog appeared over the price tiers window [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'price-tiers') }
+    Shot "staff-$tag-price-tiers"
+    Check ($t0.Count -ge 1) "staff: $tag the price tiers grid shows at least one row"
+    Check ($null -eq $mm) "staff: $tag opening the price tiers window raised no dialog"
+    try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1
+    StMore $false; [void](BringFg) }
+  catch{ Say "FAIL staff: $tag price tiers step: $($_.Exception.Message)"; $script:fails++ } }
+
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
   $tmpI='Iy5-Native-Temp-I1'; $ownI='Jz6-Native-Own-I2'
@@ -182,11 +212,13 @@ function StaffSteps(){
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
   $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
-  # l369: an Inventory colleague granted the sales area (the second half of the guard fix)
+  # l370: an inventory colleague granted the sales area, the case the l369 guard fixed. The app must sign in with no
+  # refusal dialog, the Sales page must show the sellable stock list, and the tier picker must be present.
   $okI=(StVal $sw 'StaffUser' 'natinv1') -and (StTypePw $sw 'StaffTempPassword' $tmpI) -and (StCombo $sw 'StaffRole' 1) -and (StCombo $sw 'StaffArea_sales' 2)
-  if($okI){ Shot 'staff-3c-inventory-form'; [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
-    $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row)) "staff: the Inventory colleague granted the sales area is created (cells: $((@($r6.cells)) -join ' | '))" }
-  else { Say 'INFO staff: the Inventory colleague form could not be filled; the tier picker check will report itself' }
+  if(-not $okI){ Say 'NOTEXECUTED staff: could not fill the inventory colleague form'; Shot 'staff-fill-inventory-failed' }
+  else { [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
+    $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row) -and (@($r6.cells) -contains '1 بند')) "staff: the inventory colleague with the sales grant is created and the list shows 1 personal item (cells: $((@($r6.cells)) -join ' | '))"
+    Shot 'staff-4b-inventory-created' }
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -217,6 +249,7 @@ function StaffSteps(){
   Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
   StScreens 'manager' $false
   StAreas 'manager-control' $true $true $true
+  StPriceTiers 'manager-control'
   if(-not (Logout)){ return }
   # manager 2: personal refunds and pricing denials (already signed out above)
   $s6=StLoginTry 'natmgr2' $tmpM2 'manager2-temp'; Check ($s6 -eq 'forced') "staff: the second manager's temporary password opens the forced change window (state $s6)"
@@ -228,12 +261,27 @@ function StaffSteps(){
   if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
   StAreas 'manager2' $false $false $false $false
   if(-not (Logout)){ return }
-  # l369: Inventory with a sales grant: no dialog at sign-in and a populated tier picker
+  # l370: the inventory colleague granted sales signs in, and the two l369 paths are read on screen.
   if($okI){
-    $s7=StLoginTry 'natinv1' $tmpI 'inventory-temp'; Check ($s7 -eq 'forced') "staff: the Inventory colleague's temporary password opens the forced change window (state $s7)"
-    if($s7 -eq 'forced'){ $chg7=StChangeForced $ownI 'inventory'; Check $chg7 'staff: choosing a proper new password signs the Inventory colleague in'
-      if($chg7){ Start-Sleep 2; Shot 'staff-8c-inventory-in'; StTierList 'inventory'; if(-not (Logout)){ return } } else { StRecover; return } }
-    else { StRecover; return }
+  $s7=StLoginTry 'natinv1' $tmpI 'inventory-temp'; Check ($s7 -eq 'forced') "staff: the inventory colleague's temporary password opens the forced change window (state $s7)"
+  if($s7 -eq 'forced'){
+    $chg7=StChangeForced $ownI 'inventory'; Check $chg7 'staff: choosing a proper new password signs the inventory colleague in'
+    if($chg7){ Start-Sleep 2; Shot 'staff-11-inventory-in'
+      $mi=$null; try{ $mi=FindModal }catch{}
+      Check ($null -eq $mi) 'staff: signing in as an inventory colleague granted sales raises no refusal dialog'
+      if($mi){ Say "INFO staff: dialog after the inventory sign-in [$((@(WinBoxStatics $mi)) -join ' / ')]"; try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
+      $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: inventory+sales in-app screen state [$ui]"
+      Check ($ui -match 'price_tiers_button=Collapsed') 'staff: the price tiers button stays collapsed for an inventory colleague, because the pricing area is not grantable for that role'
+      if(NavTo @('البيع','Sales') 'staff-inventory-sales' 'StockGrid'){ Start-Sleep 1
+        $sg=@(RowsIn $main 'StockGrid'); Say "DIAG staff: inventory+sales sales stock rows=$($sg.Count)"; Shot 'staff-11b-inventory-sales-page'
+        Check ($sg.Count -ge 1) 'staff: an inventory colleague granted sales sees the sellable stock list on the Sales page (the l369 guard)'
+        $tr=ById $main 'SaleTier' 3; $ti=0; if($tr){ try{ $ti=@($tr.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))).Count }catch{} }
+        Say "INFO staff: inventory+sales tier picker found=$([bool]$tr) items=$ti"
+        Check ($tr -ne $null) 'staff: the tier picker is present for an inventory colleague granted sales (the l369 guard on the tier list)'
+        StTierList 'inventory' }
+      else { Say 'NOTEXECUTED staff: the Sales page did not open for the inventory colleague' }
+      [void](Logout) } else { StRecover; return } }
+  else { StRecover; return }
   }
   # the temporary password no longer works after the change
   $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"

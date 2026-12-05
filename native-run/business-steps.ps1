@@ -496,6 +496,9 @@ Check ($null -eq $left) "business: [$title] is closed and no separate window wit
   [void](BringFg) }
 function BizCloseLeft($markerId,$tag){ $l=BizFindById $markerId; if($l){ Say "INFO ${tag}: a separate window with $markerId was left open by an earlier step; closing it"; BizCloseHard $l $markerId $markerId } else { Say "INFO ${tag}: no leftover separate window with $markerId (a page of the main window is not a leftover window)" } }
 function BizHeaderIndex($root,$gridId,$like){ try{ $g=ById $root $gridId 3; if(-not $g){ return -1 }; $i=0; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ if(([string]$h.Current.Name) -like $like){ return $i }; $i++ } }catch{}; return -1 }
+function BizGridHeaders($root,$gridId){ try{ $g=ById $root $gridId 3; if(-not $g){ return @() }; return @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { [string]$_.Current.Name }) }catch{ return @() } }
+# l370: a cell named "<header>: <value>" is read by its own column name; returns the value text, or $null when no cell carries that header.
+function BizCellByName($cells,$header){ if(-not $header){ return $null }; foreach($c in @($cells)){ $s=[string]$c; if($s.StartsWith($header + ':')){ return $s.Substring($header.Length + 1).Trim() } }; return $null }
 function BizArNorm($t){ $s=[string]$t; if(-not $s){ return '' }; $s=[regex]::Replace($s,'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]',''); $s=[regex]::Replace($s,'\u0640',''); $s=[regex]::Replace($s,'[\u0622\u0623\u0625\u0671]',[string][char]0x0627); return $s.Trim() }
 function BizHeaderNames($root,$gridId){ $o=@(); try{ $g=ById $root $gridId 3; if(-not $g){ return ,$o }; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ $o+=[string]$h.Current.Name } }catch{}; return ,$o }
 function BizHeaderIndexNorm($names,$want){ $w=BizArNorm $want; $n=@($names); for($i=0;$i -lt $n.Count;$i++){ if((BizArNorm $n[$i]) -eq $w){ return $i } }; return -1 }
@@ -600,6 +603,8 @@ function BizStocktakeFlow(){
     # Headers are now matched after stripping Arabic marks, and the counted-header assertion always runs and reports pass or fail.
     $hnames=@(BizHeaderNames $sw 'StocktakeLines')
     $hix=BizHeaderIndexNorm $hnames 'الرصيد عند بدء الجرد'; $cix=BizHeaderIndexNorm $hnames 'العد الفعلي'
+    $heads=@(BizGridHeaders $sw 'StocktakeLines'); Say "DIAG stocktake flow: line header names ($(($heads | Where-Object { $_ -ne '' }).Count)) [$(($heads | Where-Object { $_ -ne '' }) -join ' | ')]"
+    $junk=@($cells | Where-Object { $_ -match 'System\.(Data\.DataRowView|Object\[\])|Column Display Index' }); Say "DIAG stocktake flow: cells that report a type name instead of a value: $($junk.Count)"
     Say "DIAG stocktake flow: line headers ($($hnames.Count))=[$($hnames -join ' | ')]; expected index=$hix counted index=$cix (matched after stripping Arabic marks)"
     # l368: the grid header row comes back from UIA as one object ("System.Object[]"), so a header-index assertion could
     # never pass and told us nothing about the screen. The count box is found by its AutomationId and its own label is
@@ -611,7 +616,14 @@ function BizStocktakeFlow(){
     # l369: the positional fallback is deleted. It guessed cell 3 whenever the header could not be matched, which is why the same exe read [12] in one job and [] in the other; a guess standing where a read should be is not evidence, and a wrong baseline would make the counted-column assertion compare against a number nobody verified.
     $exp=$null
     if($hix -ge 0 -and $hix -lt $cells.Count){ $exp=BizNum $cells[$hix] }
-    Say "DIAG stocktake flow: expected read=[$exp] via header index $hix (no positional fallback)"
+    $hdrExp=$(if($hix -ge 0 -and $hix -lt @($hnames).Count){ [string]$hnames[$hix] } else { '' })
+    if($hdrExp){ $byName=BizNum (BizCellByName $cells $hdrExp); if($null -ne $byName){ $exp=$byName } }
+    Say "DIAG stocktake flow: expected read=[$exp] via header index $hix, header name [$hdrExp] (no positional fallback)"
+    # l370: the grid must expose its header row and its cell values to UI Automation by name; a type name or a column index is a failure, not a skip.
+    Check ($hix -ge 0) "stocktake flow: the line grid exposes its header row by name; the expected-quantity column is found at index $hix (headers read: $((@($hnames) | Where-Object { $_ -ne '' }) -join ' | '))"
+    Check (@($junk).Count -eq 0) 'stocktake flow: every line cell carries a value, not a type name (no DataRowView and no Column Display Index text)'
+    Check (($null -ne $exp) -and ($exp -ge 1)) "stocktake flow: the expected-quantity cell is read by its column name [$hdrExp] and carries a real number [$exp]"
+    Check ($cix -ge 0) "stocktake flow: the counted column header (العدّ الفعلي) is found by name at index $cix"
     if($null -eq $exp -or $exp -lt 1){
       Say "DIAG stocktake flow: the expected-quantity header did not match. Header names ($($hnames.Count))=[$($hnames -join ' | ')]"
       Say "DIAG stocktake flow: the line row cells ($($cells.Count))=[$($cells -join ' | ')]"
@@ -625,6 +637,7 @@ function BizStocktakeFlow(){
     $mt2=@(); try{ foreach($te in @($sw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $nm=[string]$te.Current.Name; if($nm -like '*حفظ العد*' -or $nm -like '*ح*فظ العد*'){ $mt2+=$nm } } }catch{}
     Check ($mt2.Count -ge 1) "stocktake flow: saving a count of $cnt (expected $exp) says the count was recorded and the stock did not change"
     $cells2=@(RowCells (@(RowsIn $sw 'StocktakeLines'))[0]); Say "DIAG stocktake flow: line cells after count [$($cells2 -join ' | ')]"; Shot 'biz-stocktake-counted'
+    if($hdrCnt=$(if($cix -ge 0 -and $cix -lt @($hnames).Count){ [string]$hnames[$cix] } else { '' })){ $byName2=BizCellByName $cells2 $hdrCnt; if($null -ne $byName2){ Check ((BizNum $byName2) -eq $cnt) "stocktake flow: the counted cell is read by its column name [$hdrCnt] and shows the saved count $cnt" } }
     # l367: read the counted value back from the count-history table, on the row that carries our reason text, so the check does not depend on the line table's cell order (some cells come back as DataRowView objects).
     $hg=@(RowsIn $sw 'StocktakeHistory'); if($hg.Count -eq 1 -and $null -eq $hg[0]){ $hg=@() }
     $hrow=$null; foreach($hr in $hg){ $cc=@(RowCells $hr); if(@($cc | Where-Object { ([string]$_) -like '*Synthetic count difference*' }).Count -gt 0){ $hrow=$cc; break } }
