@@ -136,7 +136,20 @@ function PrintOnlyRun(){
       if($lines -ge 5){ break }
       $before=@(Rows 'CartGrid').Count
       $typed=$false
-      try{ BringFg | Out-Null; $sc2=Pick 'ScanCode' 4; if($sc2){ $sc2.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true } }catch{ Say "INFO print-only: scanning $code threw: $($_.Exception.Message)" }
+      # l378h (run 47571588756): the app answered four of the five scans with "لا يوجد باركود مطابق برصيد صالح"
+      # (no barcode with valid stock). SR-SLOW was the only one that landed, and the scan box keeps its text, so the
+      # next SendKeys appends to the previous code and the lookup finds nothing. The box is cleared with ^a and the
+      # value is read back after typing, so a stale or truncated code is visible in the log instead of looking like a
+      # stock problem.
+      try{ BringFg | Out-Null; $sc2=Pick 'ScanCode' 4; if($sc2){
+        $vp=$null; try{ $vp=$sc2.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern) }catch{}
+        $pre=''; if($vp){ try{ $pre=[string]$vp.Current.Value }catch{} }
+        $sc2.SetFocus(); Start-Sleep -Milliseconds 300
+        [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 150
+        [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 250
+        $post=''; if($vp){ try{ $post=[string]$vp.Current.Value }catch{} }
+        Say "SCANTYPE code=$code box_before=[$pre] box_after_type=[$post]"
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true } }catch{ Say "INFO print-only: scanning $code threw: $($_.Exception.Message)" }
       if(-not $typed){ Say "FAIL print-only: the ScanCode box was not found, so $code was never scanned"; $script:fails++; continue }
       Start-Sleep -Milliseconds 1300
       $md=ModalDismiss "five-line-$code"
