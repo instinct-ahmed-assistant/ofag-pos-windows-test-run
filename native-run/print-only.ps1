@@ -94,6 +94,25 @@ function PO_Hook($h){
     $gr=if($m.Groups[7].Success){ [int]$m.Groups[7].Value } else { -1 }
     $o[$w]=[pscustomobject]@{ page=[double]$m.Groups[3].Value; content=[double]$m.Groups[5].Value; pages=[int]$m.Groups[6].Value; grown=$gr; how=$m.Groups[8].Value } }
   return $o }
+# l378k: after a print phase the rail can come back with elements but no labels (run 47573370821: 19 RadioButtons, all
+# unnamed and offscreen, zero TabItems, so NavTo could not find البيع). This records what the tree looks like at once,
+# after re-anchoring the main window, and after waiting, and it will not navigate until an item has a label. The three
+# lines say which of the two causes it was: cached (labels return on re-anchor) or unrealised (labels return on time).
+function PO_RailBack($tag){
+  $r0=@(RailItems); $l0=@($r0 | Where-Object { $_.Label }).Count
+  Say "RAILBACK $tag at_once items=$($r0.Count) labelled=$l0 offscreen=$(@($r0 | Where-Object { $_.Off }).Count)"
+  if($l0 -gt 0){ return $true }
+  ReanchorMain "RAILBACK $tag"
+  $r1=@(RailItems); $l1=@($r1 | Where-Object { $_.Label }).Count
+  Say "RAILBACK $tag after_reanchor items=$($r1.Count) labelled=$l1 offscreen=$(@($r1 | Where-Object { $_.Off }).Count)"
+  if($l1 -gt 0){ Say "RAILBACK $tag the labels came back when the main window was re-found, so the tree was cached, not unrealised"; return $true }
+  $end=(Get-Date).AddSeconds(30); $n=0; $r2=@(); $l2=0
+  do{ Start-Sleep -Milliseconds 500; $n++; $r2=@(RailItems); $l2=@($r2 | Where-Object { $_.Label }).Count }while($l2 -eq 0 -and (Get-Date) -lt $end)
+  Say "RAILBACK $tag after_wait polls=$n items=$($r2.Count) labelled=$l2 offscreen=$(@($r2 | Where-Object { $_.Off }).Count)"
+  if($l2 -gt 0){ Say "RAILBACK $tag the labels came back after $([math]::Round($n*0.5,1)) s of waiting, so the tree was unrealised and filled in"; return $true }
+  Say "FAIL $tag the rail never came back with a label (items=$($r2.Count), labelled=0 after 30 s), so no navigation was attempted"
+  $script:fails++
+  return $false }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
   PO_Step 'sale-scan'
@@ -139,12 +158,7 @@ function PrintOnlyRun(){
       # the ladder is one line, two lines, five lines printed in this same run, and the growth per line must agree
       # between the two steps. Nothing here compares against a ceiling.
       PO_Step 'sale-2-two-lines'
-      # l378k: after a print phase the rail can still be rebuilding (run 47573370821 saw zero TabItems and 19 unnamed
-      # offscreen items). Wait for it to report at least one item before navigating, and log what it reported.
-      $railEnd=(Get-Date).AddSeconds(30); $rw=@()
-      do{ $rw=@(RailItems); if($rw.Count -gt 0){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $railEnd)
-      Say "DIAG print-only: rail items before navigation=$($rw.Count)"
-      [void](NavTo @('البيع') 'two-line-pos' 'ScanCode')
+      if(PO_RailBack 'two-line-pos'){ [void](NavTo @('البيع') 'two-line-pos' 'ScanCode') }
       $c2=@(Rows 'CartGrid').Count
       Say "DIAG print-only: cart rows at the start of the two-line sale=$c2"
       Check ($c2 -eq 0) "print-only: the cart is empty before the two-line sale starts (rows=$c2)"
@@ -196,12 +210,7 @@ function PrintOnlyRun(){
     # come from five distinct barcodes instead: the seeder's own products, scanned the way a scanner scans them.
     # Each scan is confirmed by the cart row count rising; a product that does not land is logged and skipped.
     # l378f: the print step leaves the app on the Products page, so the sale page is opened again here.
-    # l378k: after a print phase the rail can still be rebuilding (run 47573370821 saw zero TabItems and 19 unnamed
-    # offscreen items). Wait for it to report at least one item before navigating, and log what it reported.
-    $railEnd=(Get-Date).AddSeconds(30); $rw=@()
-    do{ $rw=@(RailItems); if($rw.Count -gt 0){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $railEnd)
-    Say "DIAG print-only: rail items before navigation=$($rw.Count)"
-    [void](NavTo @('البيع') 'five-line-pos' 'ScanCode')
+    if(PO_RailBack 'five-line-pos'){ [void](NavTo @('البيع') 'five-line-pos' 'ScanCode') }
     PO_Step 'sale-2-five-products'
     $rows0=@(Rows 'CartGrid').Count
     Say "DIAG print-only: cart rows at the start of the five-line sale=$rows0 (0 wanted, the first sale was paid)"
