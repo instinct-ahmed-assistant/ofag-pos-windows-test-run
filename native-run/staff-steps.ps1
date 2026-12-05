@@ -1,0 +1,337 @@
+﻿# l321 step list for per-person permissions, the staff accounts window and the forced first password. Dot-sourced by trial-l118-fresh.ps1 after the roles block (default on; env OFAG_STAFF=0 turns it off). Uses the driver's helpers. Synthetic accounts and passwords only; passwords are never logged.
+function StVal($w,$id,$text){ $e=ById $w $id 5; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($text); return $true }catch{ Say "INFO staff: set $id failed: $($_.Exception.Message)"; return $false } }
+function StClick($w,$id){ $e=ById $w $id 5; if(-not $e){ Say "INFO staff: $id not found"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: invoke $id failed: $($_.Exception.Message)"; return $false } }
+function StText($w,$id){ $e=ById $w $id 3; if($e){ return [string]$e.Current.Name } else { return '(missing)' } }
+function StFg($w){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]([int]$w.Current.NativeWindowHandle)) }catch{}; Start-Sleep -Milliseconds 500; return (FgOurs) }
+function StTypePw($w,$id,$text){ $e=ById $w $id 5; if(-not $e){ return $false }; [void](StFg $w); try{ $e.SetFocus() }catch{}; Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
+  $tr=TypeSecret $text { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }; return [bool]$tr.ok }
+function StCombo($w,$id,$idx){ $c=ById $w $id 5; if(-not $c){ return $false }
+  try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 600
+    $items=@($c.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
+    if($items.Count -le $idx){ Say "INFO staff: combo $id has $($items.Count) items, wanted index $idx"; try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}; return $false }
+    $items[$idx].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500
+    try{ $c.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}; Start-Sleep -Milliseconds 300; return $true
+  }catch{ Say "INFO staff: combo $id failed: $($_.Exception.Message)"; return $false } }
+function StRow($w,$user){ $g=ById $w 'StaffGrid' 5; if(-not $g){ return @() }
+  foreach($r in @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))){ $cells=@(CellNames $r); if($cells -contains $user){ return @{ row=$r; cells=$cells } } }
+  return @() }
+function StPick($w,$user){ $r=StRow $w $user; if(-not $r.row){ return $false }; try{ $r.row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: pick $user failed: $($_.Exception.Message)"; return $false } }
+function StForced(){ return (WinByTitle 'كلمة المرور المؤقتة' 6) }
+function StLoginTry($user,$pw,$tag){
+  $u=ById $main 'LoginUsername' 15; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
+  if(-not ($u -and $pb -and $lb)){ Say "INFO staff: $tag login ids not found"; return 'noids' }
+  [void](BringFg); try{ $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user) }catch{}
+  $pb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
+  $tr=TypeSecret $pw { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }
+  if(-not $tr.ok){ Say "INFO staff: $tag typing incomplete $($tr.typed)/$($tr.expected)"; return 'typing' }
+  try{ $lb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ return 'noinvoke' }
+  Start-Sleep 3
+  $fw=StForced; if($fw){ return 'forced' }
+  $md=FindModal; if($md){ Shot "dlg-staff-$tag-rejected"; try{ $md.SetFocus() }catch{}; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800; return 'rejected' }
+  $t=ById $main 'Tabs' 8; if($t -and -not $t.Current.IsOffscreen){ return 'tabs' }
+  Shot "dlg-staff-$tag-unknown"; try{ $names=@(TopWins $p.Id | ForEach-Object { "[$($_.Current.Name)|$($_.Current.ClassName)]" }); Say "DIAG staff: $tag state unknown; top-level windows of the app: $($names -join ' ')" }catch{ Say "INFO staff: window dump failed: $($_.Exception.Message)" }
+  try{ DumpLockLog "staff-$tag-unknown" }catch{}
+  return 'unknown' }
+function StChangeForced($newPw,$tag){
+  $fw=StForced; if(-not $fw){ return $false }
+  if(-not (StTypePw $fw 'PwNew' $newPw)){ return $false }
+  if(-not (StTypePw $fw 'PwConfirm' $newPw)){ return $false }
+  Shot "staff-$tag-forced-filled"
+  if(-not (StClick $fw 'PwSave')){ return $false }
+  Start-Sleep 3
+  $t=ById $main 'Tabs' 10; return [bool]($t -and -not $t.Current.IsOffscreen) }
+function StProbe($tag){ $r=StateCmd 'permprobe' 'x'; Say "INFO staff: $tag in-app probe [$r]"; return [string]$r }
+function StScreens($tag,$wantProcurement){
+  $rail=@(RailItemsEnglish); $labels=@($rail | ForEach-Object { if($_.Label){ $_.Label } else { $_.Raw } }); Say "INFO staff: $tag rail has $($labels.Count) items: $($labels -join ' | ')"
+  $hasPage=(@($labels | Where-Object { $_ -match 'Products|الأصناف والمشتريات' }).Count -ge 1)
+  $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
+  $nav=NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'
+  $btn=ById $main 'ProcurementOpenButton' 2; if(-not $btn){ $btn=ExpandMoreQuiet 'ProcurementOpenButton' }
+  Shot "staff-$tag-inventory-page"
+  Check ($hasPage -and $nav) "staff: $tag has the Products and Purchasing page in the rail and can open it (rail $hasPage, opened $nav)"
+  if($wantProcurement){
+    Check ($btn -ne $null) "staff: $tag (personal purchasing GRANT) sees the Procurement button on that page (UI Automation)"
+    Check ($ui -match 'procurement_button=Visible') "staff: $tag in-app state agrees: Procurement button Visible" }
+  else {
+    Check ($btn -eq $null) "staff: $tag (personal purchasing DENY) does not see the Procurement button on that page (UI Automation; absent from the tree)"
+    Check ($ui -match 'procurement_button=Collapsed' -and $ui -match 'receive_button=Collapsed') "staff: $tag in-app state agrees: Procurement and Receive buttons Collapsed" } }
+function StAreas($tag,$wantRefund,$wantPricing,$wantRep,$wantAlt=$true){
+  $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
+  $rv=$(if($wantRefund){ 'Visible' } else { 'Collapsed' }); $pv=$(if($wantPricing){ 'Visible' } else { 'Collapsed' })
+  Check ($ui -match "refund_button=$rv" -and $ui -match "area_refunds=$(if($wantRefund){'True'}else{'False'})") "staff: $tag in-app state: refund button $rv, refunds area $(if($wantRefund){'allowed'}else{'denied'})"
+  Check ($ui -match "price_tiers_button=$pv" -and $ui -match "area_pricing=$(if($wantPricing){'True'}else{'False'})") "staff: $tag in-app state: price tiers button $pv, pricing area $(if($wantPricing){'allowed'}else{'denied'})"
+  # l326: report, stock-report and controlled-register buttons follow the personal rules (in-app state; not UI Automation)
+  $bv=$(if($wantRep){ 'Visible' } else { 'Collapsed' }); $bt=$(if($wantRep){'True'}else{'False'})
+  Check ($ui -match "report_center_button=$bv" -and $ui -match "reports_window_button=$bv" -and $ui -match "area_reports=$bt") "staff: $tag in-app state: report center and reports buttons $bv, reports area $bt"
+  Check ($ui -match "controlled_register_button=$bv" -and $ui -match "controlled_toggle_button=$bv" -and $ui -match "area_controlled=$bt") "staff: $tag in-app state: controlled register buttons $bv, controlled area $bt"
+  Check ($ui -match "stock_rate_button=$bv" -and $ui -match "area_stock_reports=$bt") "staff: $tag in-app state: stock-rate button $bv, stock reports area $bt"
+  $sx=$(if($wantRep){ 'Visible' } else { 'Collapsed' }); Check ($ui -match "sales_export_button=$sx") "staff: $tag in-app state: sales and shifts export button $sx (needs sales and cash)"
+  $av=$(if($wantAlt){ 'Visible' } else { 'Collapsed' }); Check ($ui -match "alternatives_button=$av" -and $ui -match "area_alternatives=$(if($wantAlt){'True'}else{'False'})") "staff: $tag in-app state: alternatives button $av, alternatives area $(if($wantAlt){'allowed'}else{'denied'})"
+  Check ($ui -match 'item_card_button=Visible') "staff: $tag in-app state: the item card button stays visible (items not denied)"
+  [void](NavTo @('البيع','Sales') "staff-$tag-sales" 'StockGrid')
+  $b=ById $main 'RefundButton' 2; Shot "staff-$tag-sales-page"
+  if($wantRefund){ Say "INFO staff: $tag RefundButton found by UI Automation: $($b -ne $null) (in-app state is the check; the button can sit below the fold)" }
+  else { Check ($b -eq $null) "staff: $tag (personal refunds DENY) does not see the full-refund button on the Sales page (UI Automation; absent from the tree)" }
+  # l332: the Inventory page as a picture, and the denied buttons absent from the UI Automation tree (collapsed controls are not in the tree)
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-inv" 'InvSearchBox'){ Shot "staff-$tag-inventory-page"; StInvPictures "staff-$tag"; StMore $true  # l334: the action buttons are collapsed (absent from UIA) until InvMoreExpander is expanded, so the absence checks below only mean something while it is open
+    foreach($bn in @('ReportCenterButton','ReportsWindowButton','StockRateButton','ControlledRegisterButton','ControlledToggleButton')){ $be=ById $main $bn 2
+      if($wantRep){ Say "INFO staff: $tag $bn found by UI Automation: $($be -ne $null) (in-app state is the check; it can sit below the fold)" } else { Check ($be -eq $null) "staff: $tag (personal reports/controlled/stock-report denials) does not see $bn on the Inventory page (UI Automation; absent from the tree)" } }; StMore $false; StSidePanel $tag $wantAlt }
+  else { Say "INFO staff: $tag could not open the Inventory page for the picture" } }
+# l344: open the Inventory side panel (it starts collapsed and is absent from UIA), take a picture, and check the alternatives button against the item card button, which proves the panel is open. UIA presence only; the in-app state check in StAreas is the other evidence.
+function StSidePanel($tag,$wantAlt){ try{ $tg=ById $main 'InvPanelToggleButton' 2; if(-not $tg){ Say "INFO staff: $tag InvPanelToggleButton not found for the side panel picture"; return }
+    $ic=ById $main 'ItemCardButton' 2; $opened=$false; if(-not $ic){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; $opened=$true; $ic=ById $main 'ItemCardButton' 2 }
+    if($ic){ $is=[string](StateCmd 'invside' 'x'); Say "INFO staff: $tag in-app invside [$is]"; Start-Sleep -Milliseconds 700; $ab=ById $main 'AlternativesButton' 2; Shot "staff-$tag-inventory-sidepanel"; if($wantAlt){ Check ($ab -ne $null) "staff: $tag sees the alternatives button in the open Inventory side panel (UI Automation; the item card button is present, so the panel is open)" } else { Check ($ab -eq $null) "staff: $tag (personal alternatives DENY) does not see the alternatives button in the open Inventory side panel while the item card button is present (UI Automation)" } }
+    else { Say "NOTEXECUTED staff: $tag side panel did not open, so the alternatives button check was not made" }
+    if($opened){ $tg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 600 }
+  }catch{ Say "INFO staff: $tag side panel step: $($_.Exception.Message)" } }
+# l332: open a window from the Inventory page by its button, take a picture, close it with the Window pattern. Pictures only; failures are INFO, not FAIL.
+function StWinShot($btnId,$tag){ try{ $b=ById $main $btnId 3; if(-not $b){ Say "INFO staff: $btnId not found for the $tag picture"; return }
+    try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}
+    $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Shot $tag
+    foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -eq '#32770'){ continue }; if([object]::ReferenceEquals($w,$main)){ continue }; if([string]$w.Current.NativeWindowHandle -eq [string]$main.Current.NativeWindowHandle){ continue }; $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 800 }catch{} }
+  }catch{ Say "INFO staff: $tag picture step error $($_.Exception.Message)" } }
+# l332b: scroll the Inventory page so the report/controlled button group is on screen, then take pictures (top of the scroller, then the group). Denied buttons are collapsed, so an always-shown neighbour is the anchor.
+function StInvPictures($tag){ $ec=$null; try{
+    # l334: the action buttons live in InvMoreOverlay/InvMoreScroll (200 px high, own scroll bar), which is Collapsed until the InvMoreExpander (header: كل الإجراءات) is expanded, so they are absent from UIA until then. l333 looked for them without expanding it.
+    $x=ById $main 'InvMoreExpander' 3
+    if(-not $x){ Say "INFO staff: $tag InvMoreExpander not found for the Inventory picture"; Shot "$tag-inventory-noexpander"; return }
+    $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if([string]$ec.Current.ExpandCollapseState -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 1200 }
+    $sc=ById $main 'InvMoreScroll' 3; $sp=$null
+    if($sc){ try{ $sp=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{} }
+    Say "INFO staff: $tag InvMoreScroll found=$([bool]$sc) scrollable=$(if($sp){ $sp.Current.VerticallyScrollable } else { 'n/a' })"
+    foreach($pct in @(0,50,100)){ $im=StateCmd 'invmore' "$pct"; Start-Sleep -Milliseconds 900; Say "INFO staff: $tag in-app invmore $pct%: [$im]"; Shot "$tag-inventory-inapp-$pct" }  # l337: the same scroller driven from inside the app (measured), because the UI Automation scroll of l334 showed only the add-item form
+    foreach($pct in @(0,50,100)){ if($sp -and $sp.Current.VerticallyScrollable){ try{ $sp.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$pct); Start-Sleep -Milliseconds 700 }catch{ Say "INFO staff: $tag scroll $pct failed $($_.Exception.Message)" } }
+      Shot "$tag-inventory-more-$pct"; if(-not ($sp -and $sp.Current.VerticallyScrollable)){ break } }
+    $seen=@(); foreach($bn in @('DayReviewButton','ReportCenterButton','AskButton','ReportsWindowButton','ItemToolsButton','BusinessToolsButton','LoyaltyButton')){ if(ById $main $bn 1){ $seen+=$bn } }
+    Say "INFO staff: $tag buttons found by UI Automation after expanding: $($seen -join ',')"
+  }catch{ Say "INFO staff: $tag inventory picture error $($_.Exception.Message)" }
+  }
+function StMore($open){ try{ $x=ById $main 'InvMoreExpander' 2; if($x){ $e=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); $st=[string]$e.Current.ExpandCollapseState; if($open -and $st -ne 'Expanded'){ $e.Expand(); Start-Sleep -Milliseconds 1000 } elseif((-not $open) -and $st -eq 'Expanded'){ $e.Collapse(); Start-Sleep -Milliseconds 700 } } }catch{ Say "INFO staff: StMore error $($_.Exception.Message)" } }
+function StRecover(){
+  try{ if(StForced){ [void](StCancelForced 'recover') } }catch{}
+  try{ $md=FindModal; if($md){ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 } }catch{}
+  try{ $lo=ById $main 'LogoutButton' 3; if($lo -and -not $lo.Current.IsOffscreen){ [void](Logout) } }catch{}
+  [void](Login 'owner' $pwOwner 'owner-after-staff') }
+function StCancelForced($tag){ $fw=StForced; if(-not $fw){ Say "INFO staff: $tag forced window already gone before Cancel"; try{ DumpLockLog "staff-$tag-gone" }catch{}; return $false }
+  $c=ById $fw 'PwCancel' 3
+  if($c){ try{ $c.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: PwCancel invoke failed: $($_.Exception.Message)" } }
+  try{ $fw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 1200; Say "INFO staff: $tag forced window closed with the window Close pattern (PwCancel not found)"; return $true }catch{ Say "INFO staff: window Close failed: $($_.Exception.Message)" }
+  return $false }
+function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') 'staff-admin-page' 'NewUsername')){ Say 'INFO staff: the Administration page did not open'; return $false }
+  $e=ById $main 'StaffAccountsButton' 3
+  if($e){ try{ try{ $e.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 500 }catch{}; $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: UIA invoke of StaffAccountsButton failed: $($_.Exception.Message)" } }
+  $r=StateCmd 'invoke' 'StaffAccountsButton'; Say "INFO staff: StaffAccountsButton opened by the in-app invoke (not out-of-process UI Automation): [$r]"; return ($r -like '*=invoked') }
+function StTierList($tag){
+  # l369: the second half of the guard fix at 6ae8503. An Inventory colleague granted the sales area
+  # must get the tier names in the Sales page picker (SaleTier) instead of a list holding only the
+  # blank entry, and signing in must not raise the refusal dialog. Read from the picker's own items.
+  try{
+    $md=$null; try{ $md=FindModal }catch{}
+    Check ($null -eq $md) "staff: $tag signing in opens no error dialog"
+    if($md){ $script:curModal=$md; [void](ModalDismiss "tier-$tag"); return }
+    if(-not (NavTo @('البيع','Sales') "tier-$tag-sales" 'StockGrid')){ Say "NOTEXECUTED staff: $tag the Sales page did not open"; return }
+    $cb=Pick 'SaleTier' 5
+    Check ($null -ne $cb) "staff: $tag sees the tier picker on the Sales page"
+    if(-not $cb){ return }
+    $all=@()
+    # l375 (main's decision after l374): the picker is filled by the app asynchronously, so read it with a retry loop
+    # and print the item count of every attempt, instead of reading once after a fixed sleep. l374: dpi read 0 items
+    # three seconds after the picker appeared and failed twice; flow read 3 items thirteen seconds after the same
+    # picker on the same build and passed. The count per attempt makes that visible in the log.
+    for($att=1;$att -le 6;$att++){
+      $names=@()
+      try{
+        $cbr=$cb.Current.BoundingRectangle
+        $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 1000
+        $allLi=@()
+        foreach($w in @(AllWinsDeep)){
+          $li=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
+          foreach($it in $li){ try{ $r=$it.Current.BoundingRectangle; $allLi+=[pscustomobject]@{N=[string]$it.Current.Name;X=$r.X;Y=$r.Y;W=$r.Width;H=$r.Height} }catch{} }
+        }
+        # l376: near box first, then a wide box. l375 run 47543938734: dpi read 0 items on six attempts while
+        # flow read 3 on its first, same build and same user, so at 125% the popup is not where the near box looks.
+        foreach($i in $allLi){ if(($i.X -ge ($cbr.X - 40)) -and ($i.X -le ($cbr.X + $cbr.Width + 40)) -and ($i.Y -ge ($cbr.Y - 20)) -and ($i.Y -le ($cbr.Y + 420))){ $names+=$i.N } }
+        $nearN=@($names | Where-Object { $_ -and $_.Trim() -ne '' }).Count
+        if($nearN -eq 0){
+          foreach($i in $allLi){ if(($i.X -ge ($cbr.X - 260)) -and ($i.X -le ($cbr.X + $cbr.Width + 260)) -and ($i.Y -ge ($cbr.Y - 80)) -and ($i.Y -le ($cbr.Y + 900))){ $names+=$i.N } }
+          Say "DIAG staff: $tag tier picker near box empty; wide box found $(@($names | Where-Object { $_ -and $_.Trim() -ne '' }).Count) named item(s) among $($allLi.Count) list items in the tree"
+        }
+        if($nearN -eq 0 -and @($names | Where-Object { $_ -and $_.Trim() -ne '' }).Count -eq 0 -and $allLi.Count -gt 0){ Say "DIAG staff: $tag tier picker list items in the tree ($($allLi.Count)): $((@($allLi | Select-Object -First 12 | ForEach-Object { '['+$_.N+'@'+[int]$_.X+','+[int]$_.Y+' '+[int]$_.W+'x'+[int]$_.H+']' })) -join ' ')" }
+        try{ $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{}
+      }catch{ Say "INFO staff: $tag tier picker expand failed: $($_.Exception.Message)" }
+      $all=@($names | Select-Object -Unique)
+      Say "DIAG staff: $tag tier picker read attempt $att items ($($all.Count)) = [$($all -join ' | ')]"
+      if(@($all | Where-Object { $_ -and ($_.ToString().Trim() -ne '') }).Count -ge 1){ break }
+      Start-Sleep -Milliseconds 1500
+    }
+    $real=@($all | Where-Object { $_ -and ($_.ToString().Trim() -ne '') })
+    Say "DIAG staff: $tag tier picker items ($($all.Count)) = [$($all -join ' | ')]"
+    Check ($real.Count -ge 1) "staff: $tag the tier picker is populated for an Inventory colleague granted sales ($($real.Count) named entry/entries: $($real -join ', '))"
+    Check (@($real | Where-Object { $_ -like '*Insurance*' }).Count -ge 1) "staff: $tag the Insurance tier saved by the owner is offered in that picker"
+    Shot "staff-$tag-tier-picker"
+  }catch{ Say "FAIL staff: tier picker $tag : $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
+# l370: open the price tiers window on a product and read its grid. That window needs the pricing area, which
+# RoleRules marks not grantable, so only an Owner or a Manager can reach it. The grid must show at least one row
+# (a synthetic tier is added when the product has none) and no dialog may appear.
+function StPriceTiers($tag){
+  try{
+    if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-tiers" 'ProductGrid')){ Say "NOTEXECUTED staff: $tag could not open the Products page for the price tiers window"; return }
+    $rows=@(RowsIn $main 'ProductGrid'); Say "DIAG staff: $tag product rows=$($rows.Count)"
+    if($rows.Count -lt 1){ Say "NOTEXECUTED staff: $tag there is no product row to open the price tiers window on"; return }
+    try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{ Say "INFO staff: $tag product select failed: $($_.Exception.Message)" }
+    StMore $true
+    $b=ById $main 'PriceTiersButton' 3
+    if(-not $b){ Say "NOTEXECUTED staff: $tag PriceTiersButton is not reachable"; Shot "staff-$tag-no-tiers-button"; StMore $false; return }
+    try{ try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL staff: $tag price tiers invoke: $($_.Exception.Message)"; $script:fails++; return }
+    Start-Sleep 3
+    $w=WinByTitle 'شرائح الأسعار' 10
+    Check ($null -ne $w) "staff: $tag opens the price tiers window on a product"
+    if(-not $w){ Shot "staff-$tag-tiers-missing"; StMore $false; return }
+    $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows before=$($t0.Count)"
+    if($t0.Count -lt 1){
+      # l370b: SetPriceTier refuses any tier price above the product's normal price, so a fixed 90 was rejected on any
+      # product cheaper than 90 and the grid stayed empty with the reason only in TierMessage. Read the normal price off
+      # the window's own header line, enter one below it, and print the message whenever the grid is still empty.
+      $base=$null
+      try{ foreach($t in @($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $nm=[string]$t.Current.Name; if($nm -match 'السعر العادي\s*([0-9][0-9\.]*)'){ $base=[decimal]($matches[1] -replace ',',''); break } } }catch{}
+      $tierPrice='1'; if(($null -ne $base) -and ($base -gt 1)){ $tierPrice=[string]([math]::Floor($base) - 1) }
+      Say "DIAG staff: $tag product normal price read from the window [$base], tier price entered [$tierPrice]"
+      [void](StVal $w 'TierName' 'Synthetic Tier'); [void](StVal $w 'TierPrice' $tierPrice); [void](StClick $w 'TierSave')
+      Start-Sleep 2; $t0=@(RowsIn $w 'TierGrid'); Say "DIAG staff: $tag tier rows after adding one at [$tierPrice]=$($t0.Count)"
+      if($t0.Count -lt 1){ Say "DIAG staff: $tag tier message after the save attempt [$(StText $w 'TierMessage')]" } }
+    $mm=$null; try{ $mm=FindModal }catch{}
+    if($mm){ Say "INFO staff: $tag a dialog appeared over the price tiers window [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'price-tiers') }
+    Shot "staff-$tag-price-tiers"
+    Check ($t0.Count -ge 1) "staff: $tag the price tiers grid shows at least one row"
+    Check ($null -eq $mm) "staff: $tag opening the price tiers window raised no dialog"
+    try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1
+    StMore $false; [void](BringFg) }
+  catch{ Say "FAIL staff: $tag price tiers step: $($_.Exception.Message)"; $script:fails++ } }
+
+function StaffSteps(){
+  Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
+  $tmpI='Iy5-Native-Temp-I1'; $ownI='Jz6-Native-Own-I2'
+  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $tmpM2='Gx3-Native-Temp-M3'; $ownM2='Hw2-Native-Own-M4'; $ownC2='Fv4-Native-Own-C4'
+  $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
+  if(-not (StOpenStaff)){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
+  $sw=WinByTitle 'حسابات الموظفين' 12
+  if(-not $sw){ Say 'FAIL staff: the staff accounts window did not open'; $script:fails++; StRecover; return }
+  Check ($true) 'staff: the staff accounts window opens from the Administration page'; Shot 'staff-1-open'
+  # account 1: a cashier with one personal permission (purchasing: allowed)
+  $okA=(StVal $sw 'StaffUser' 'natcash1') -and (StTypePw $sw 'StaffTempPassword' $tmpC) -and (StCombo $sw 'StaffArea_purchasing' 2)
+  if(-not $okA){ Say 'NOTEXECUTED staff: could not fill the cashier form'; Shot 'staff-fill-cashier-failed'; StRecover; return }
+  Shot 'staff-2-cashier-form'
+  [void](StClick $sw 'StaffCreate'); $m1=StText $sw 'StaffMessage'; Say "INFO staff: message after create cashier [$m1]"
+  Check ($m1 -like '*تم إنشاء الحساب*natcash1*') 'staff: creating the cashier shows the success message'
+  $r1=StRow $sw 'natcash1'; Check (($r1.row) -and (@($r1.cells) -contains '1 بند') -and (@($r1.cells) -contains 'نشط')) "staff: the list shows natcash1 active with 1 personal item (cells: $((@($r1.cells)) -join ' | '))"
+  # account 2: a manager with one personal denial (purchasing: denied)
+  $okB=(StVal $sw 'StaffUser' 'natmgr1') -and (StTypePw $sw 'StaffTempPassword' $tmpM) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_purchasing' 1)
+  if(-not $okB){ Say 'NOTEXECUTED staff: could not fill the manager form'; Shot 'staff-fill-manager-failed'; StRecover; return }
+  Shot 'staff-3-manager-form'
+  [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
+  Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
+  $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
+  $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1) -and (StCombo $sw 'StaffArea_cash' 1) -and (StCombo $sw 'StaffArea_stock_control' 1) -and (StCombo $sw 'StaffArea_alternatives' 1)
+  if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
+  Shot 'staff-3b-manager2-form'
+  [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
+  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  # l370: an inventory colleague granted the sales area, the case the l369 guard fixed. The app must sign in with no
+  # refusal dialog, the Sales page must show the sellable stock list, and the tier picker must be present.
+  $okI=(StVal $sw 'StaffUser' 'natinv1') -and (StTypePw $sw 'StaffTempPassword' $tmpI) -and (StCombo $sw 'StaffRole' 1) -and (StCombo $sw 'StaffArea_sales' 2)
+  if(-not $okI){ Say 'NOTEXECUTED staff: could not fill the inventory colleague form'; Shot 'staff-fill-inventory-failed' }
+  else { [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
+    $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row) -and (@($r6.cells) -contains '1 بند')) "staff: the inventory colleague with the sales grant is created and the list shows 1 personal item (cells: $((@($r6.cells)) -join ' | '))"
+    Shot 'staff-4b-inventory-created' }
+  Shot 'staff-4-both-created'
+  if(-not (Logout)){ return }
+  # cashier: temporary password forces a change
+  $s1=StLoginTry 'natcash1' $tmpC 'cashier-temp'; Check ($s1 -eq 'forced') "staff: the cashier's temporary password opens the forced change window instead of the app (state $s1)"
+  if($s1 -ne 'forced'){ StRecover; return }
+  Shot 'staff-5-forced-window'
+  $cx=StCancelForced 'cashier'; Check $cx 'staff: the forced window was still open after sign-in and closed with Cancel'; Start-Sleep 2
+  $lb=ById $main 'LoginUsername' 5; $t0=ById $main 'Tabs' 2; Check (($lb -ne $null) -and -not ($t0 -and -not $t0.Current.IsOffscreen)) 'staff: leaving the forced window keeps the person signed out'
+  $s1b=StLoginTry 'natcash1' $tmpC 'cashier-temp2'; if($s1b -ne 'forced'){ Say "FAIL staff: second sign-in with the temporary password (state $s1b)"; $script:fails++; StRecover; return }
+  $fw=StForced; $shortOk=(StTypePw $fw 'PwNew' 'short1') -and (StTypePw $fw 'PwConfirm' 'short1'); [void](StClick $fw 'PwSave'); $pm=StText $fw 'PwMessage'; Say "INFO staff: message after a too-short new password [$pm]"
+  Check ($shortOk -and $pm -ne '' -and $pm -ne '(missing)' -and (StForced)) 'staff: a too-short new password is refused and the window stays open'
+  Shot 'staff-6-short-refused'
+  $chg=StChangeForced $ownC 'cashier'; Check $chg 'staff: choosing a proper new password signs the cashier in'
+  if(-not $chg){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-7-cashier-in'
+  StScreens 'cashier' $true
+  $pc=StProbe 'cashier'
+  Check ($pc -match 'natcash1/Cashier' -and $pc -match 'purchasing=allowed' -and $pc -match 'items=allowed') 'staff: Core allows the cashier the purchasing area through the personal permission'
+  Check ($pc -match 'reports=refused') 'staff: Core still refuses the cashier the financial reports (not granted)'
+  if(-not (Logout)){ return }
+  # manager: a personal denial
+  $s2=StLoginTry 'natmgr1' $tmpM 'manager-temp'; Check ($s2 -eq 'forced') "staff: the manager's temporary password opens the forced change window (state $s2)"
+  if($s2 -ne 'forced'){ StRecover; return }
+  $chg2=StChangeForced $ownM 'manager'; Check $chg2 'staff: choosing a proper new password signs the manager in'
+  if(-not $chg2){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-8-manager-in'
+  $pm2=StProbe 'manager'
+  Check ($pm2 -match 'natmgr1/Manager' -and $pm2 -match 'purchasing=refused' -and $pm2 -match 'items=allowed') 'staff: Core refuses the manager the purchasing area through the personal denial and keeps the rest'
+  StScreens 'manager' $false
+  StAreas 'manager-control' $true $true $true
+  StPriceTiers 'manager-control'
+  if(-not (Logout)){ return }
+  # manager 2: personal refunds and pricing denials (already signed out above)
+  $s6=StLoginTry 'natmgr2' $tmpM2 'manager2-temp'; Check ($s6 -eq 'forced') "staff: the second manager's temporary password opens the forced change window (state $s6)"
+  if($s6 -ne 'forced'){ StRecover; return }
+  $chg6=StChangeForced $ownM2 'manager2'; Check $chg6 'staff: choosing a proper new password signs the second manager in'
+  if(-not $chg6){ StRecover; return }
+  Start-Sleep 2; Shot 'staff-8b-manager2-in'
+  $md2=$null; try{ $md2=FindModal }catch{}; Check (-not $md2) 'staff: signing in as the second manager (personal reports, controlled, stock-report, cash and stocktake denials) opens no error dialog'
+  if($md2){ try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
+  StAreas 'manager2' $false $false $false $false
+  if(-not (Logout)){ return }
+  # l370: the inventory colleague granted sales signs in, and the two l369 paths are read on screen.
+  if($okI){
+  $s7=StLoginTry 'natinv1' $tmpI 'inventory-temp'; Check ($s7 -eq 'forced') "staff: the inventory colleague's temporary password opens the forced change window (state $s7)"
+  if($s7 -eq 'forced'){
+    $chg7=StChangeForced $ownI 'inventory'; Check $chg7 'staff: choosing a proper new password signs the inventory colleague in'
+    if($chg7){ Start-Sleep 2; Shot 'staff-11-inventory-in'
+      $mi=$null; try{ $mi=FindModal }catch{}
+      Check ($null -eq $mi) 'staff: signing in as an inventory colleague granted sales raises no refusal dialog'
+      if($mi){ Say "INFO staff: dialog after the inventory sign-in [$((@(WinBoxStatics $mi)) -join ' / ')]"; try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800 }catch{} }
+      $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: inventory+sales in-app screen state [$ui]"
+      Check ($ui -match 'price_tiers_button=Collapsed') 'staff: the price tiers button stays collapsed for an inventory colleague, because the pricing area is not grantable for that role'
+      if(NavTo @('البيع','Sales') 'staff-inventory-sales' 'StockGrid'){ Start-Sleep 1
+        $sg=@(RowsIn $main 'StockGrid'); Say "DIAG staff: inventory+sales sales stock rows=$($sg.Count)"; Shot 'staff-11b-inventory-sales-page'
+        Check ($sg.Count -ge 1) 'staff: an inventory colleague granted sales sees the sellable stock list on the Sales page (the l369 guard)'
+        $tr=ById $main 'SaleTier' 3; $ti=0; if($tr){ try{ $ti=@($tr.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))).Count }catch{} }
+        Say "INFO staff: inventory+sales tier picker found=$([bool]$tr) items=$ti"
+        Check ($tr -ne $null) 'staff: the tier picker is present for an inventory colleague granted sales (the l369 guard on the tier list)'
+        StTierList 'inventory' }
+      else { Say 'NOTEXECUTED staff: the Sales page did not open for the inventory colleague' }
+      [void](Logout) } else { StRecover; return } }
+  else { StRecover; return }
+  }
+  # the temporary password no longer works after the change
+  $s3=StLoginTry 'natcash1' $tmpC 'cashier-old-temp'; Check ($s3 -eq 'rejected') "staff: the old temporary password is rejected after the cashier changed it (state $s3)"
+  if($s3 -eq 'tabs' -or $s3 -eq 'forced'){ StRecover; return }
+  if(-not (Login 'owner' $pwOwner 'owner-staff2')){ return }
+  # owner: reset the cashier, disable the manager
+  [void](StOpenStaff); $sw=WinByTitle 'حسابات الموظفين' 12
+  if(-not $sw){ Say 'FAIL staff: the staff accounts window did not reopen'; $script:fails++; StRecover; return }
+  $pk=StPick $sw 'natcash1'; Check $pk 'staff: the owner can pick natcash1 in the list'
+  if($pk){ Shot 'staff-9-cashier-picked'; try{ $ssp=$null; foreach($sc in @($sw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Pane))))){ try{ $q=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($q.Current.VerticallyScrollable){ $ssp=$q; break } }catch{} }; if($ssp){ $ssp.SetScrollPercent(-1,100); Start-Sleep -Milliseconds 800; $ac=ById $sw 'StaffArea_alternatives' 5; Check ($ac -ne $null) 'staff: the permissions editor lists the 15th area (alternatives) after scrolling to the bottom'; Shot 'staff-9b-areas-bottom'; $ssp.SetScrollPercent(-1,0); Start-Sleep -Milliseconds 400 } else { Say 'NOTEXECUTED staff: no vertically scrollable element found for the areas picture' } }catch{ Say "INFO staff: areas scroll step: $($_.Exception.Message)" }
+    $okR=StTypePw $sw 'StaffTempPassword' $rstC; [void](StClick $sw 'StaffReset'); $m3=StText $sw 'StaffMessage'; Say "INFO staff: message after reset [$m3]"
+    Check ($okR -and $m3 -like '*تم تعيين كلمة مرور مؤقتة*natcash1*') 'staff: the owner sets a new temporary password for the cashier' }
+  $pk2=StPick $sw 'natmgr1'; Check $pk2 'staff: the owner can pick natmgr1 in the list'
+  if($pk2){ [void](StClick $sw 'StaffToggleActive'); $m4=StText $sw 'StaffMessage'; Say "INFO staff: message after disable [$m4]"
+    $r4=StRow $sw 'natmgr1'; Check (($m4 -like '*تم تعطيل*natmgr1*') -and ($r4.row) -and (@($r4.cells) -contains 'معطّل')) "staff: the owner disables the manager and the list shows it (cells: $((@($r4.cells)) -join ' | '))"; Shot 'staff-10-manager-disabled' }
+  if(-not (Logout)){ return }
+  $s4=StLoginTry 'natcash1' $rstC 'cashier-reset'; Check ($s4 -eq 'forced') "staff: after the owner's reset the cashier is forced to choose a new password again (state $s4)"
+  if($s4 -eq 'forced'){ $chg3=StChangeForced $ownC2 'cashier2'; Check $chg3 'staff: the cashier signs in after choosing the new password'
+    if($chg3){ $pc2=StProbe 'cashier-after-reset'; Check ($pc2 -match 'purchasing=allowed') 'staff: the cashier keeps the personal permission after the reset'; [void](Logout) } else { StRecover; return } }
+  elseif($s4 -eq 'tabs'){ StRecover; return }
+  $s5=StLoginTry 'natmgr1' $ownM 'manager-disabled'; Check ($s5 -eq 'rejected') "staff: the disabled manager cannot sign in (state $s5)"
+  if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }
+  [void](Login 'owner' $pwOwner 'owner-after-staff')
+  # l332: owner pictures of three windows that had none (day review, report center, stock rate)
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StInvPictures 'staff-owner'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
+  Say 'INFO staff: step list ends; the owner is signed in again' }
