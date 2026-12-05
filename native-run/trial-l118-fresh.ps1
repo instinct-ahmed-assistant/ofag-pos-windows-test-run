@@ -103,34 +103,48 @@ function SafeRailClickOk($el,$tag){
     $lo=ById $main 'LogoutButton' 0; if($lo){ $l=$lo.Current.BoundingRectangle; if(-not $l.IsEmpty -and $cx -ge ($l.X-6) -and $cx -le ($l.X+$l.Width+6) -and $cy -ge ($l.Y-6) -and $cy -le ($l.Y+$l.Height+6)){ Say "DIAG $tag click guard: point is on the lock/logout button; click skipped"; return $false } }
     return $true
   }catch{ Say "DIAG $tag click guard error (click skipped): $($_.Exception.Message)"; return $false } }
-# l378: the rail virtualizes its items. l376 lost 89 minutes to this: an unrealized rail item reports an empty
-# BoundingRectangle, so SelectionItemPattern.Select() does nothing, Space does nothing and the click guard refuses
-# to click, and each page then cost about four minutes through the retry ladder before saying nothing. Scroll the
-# rail to the item first, assert it has bounds, and stop with the reason when it does not.
+# l378: the rail is a scroll container of virtualized items. Existence is not visibility: l376 lost 89 minutes and
+# l378-print lost its only chance to an item that HAD bounds (788,464 208x32) but sat outside the rail viewport, so
+# Select() did nothing, Space did nothing and the click guard refused. Before any Select(), compare the item rect
+# against the rail's own viewport rect and scroll unless the item is fully inside it; re-find the element after
+# scrolling and re-check. Log the item rect, the viewport rect and the offset on every navigation, pass or fail.
 function RailScrollContainer($el){
   try{ $w=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $a=$w.GetParent($el)
     while($a -and -not [object]::ReferenceEquals($a,$main) -and $a.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window){
       $ok=$false; try{ $ok=[bool]$a.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticallyScrollable }catch{}
       if($ok){ return $a }; $a=$w.GetParent($a) } }catch{}
   return $null }
-function BoundsText($el){ try{ $b=$el.Current.BoundingRectangle; if($b.IsEmpty){ return 'empty' }; return ("{0},{1} {2}x{3}" -f (SafeI $b.X),(SafeI $b.Y),(SafeI $b.Width),(SafeI $b.Height)) }catch{ return 'unreadable' } }
-function RailItemRealized($el){ try{ $b=$el.Current.BoundingRectangle; return ((-not $b.IsEmpty) -and $b.Width -ge 5 -and $b.Height -ge 5) }catch{ return $false } }
+function RectText($r){ try{ if($null -eq $r -or $r.IsEmpty){ return 'empty' }; return ("{0},{1} {2}x{3}" -f (SafeI $r.X),(SafeI $r.Y),(SafeI $r.Width),(SafeI $r.Height)) }catch{ return 'unreadable' } }
 function RailOffset($sp){ if(-not $sp){ return 'n/a' }; try{ return [string][math]::Round([double]$sp.Current.VerticalScrollPercent,1) }catch{ return 'n/a' } }
-function RealizeRailItem($el,$tag,$labels){
-  if(RailItemRealized $el){ Say "DIAG realize $tag rail item already realized bounds=$(BoundsText $el)"; return $el }
-  $cont=RailScrollContainer $el
-  if(-not $cont){ Say "INFO realize $tag the rail item has no bounds ($(BoundsText $el)) and the rail has no scrollable ancestor"; return $null }
-  $sp=$null; try{ $sp=$cont.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) }catch{ Say "INFO realize $tag the rail scroll pattern is not available: $($_.Exception.Message)" }
-  Say "DIAG realize $tag rail item bounds=$(BoundsText $el) at scroll offset $(RailOffset $sp)%; scrolling the rail"
-  try{ $el.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 350 }catch{ Say "INFO realize $tag ScrollItemPattern.ScrollIntoView failed: $($_.Exception.Message)" }
-  if(RailItemRealized $el){ Say "DIAG realize $tag rail item realized after ScrollIntoView at offset $(RailOffset $sp)% bounds=$(BoundsText $el)"; return $el }
-  if(-not $sp){ Say "INFO realize $tag the rail item still has no bounds ($(BoundsText $el)) and the rail cannot be scrolled"; return $null }
+function RailInside($el,$cont){
+  try{ $b=$el.Current.BoundingRectangle
+    if($b.IsEmpty -or $b.Width -lt 5 -or $b.Height -lt 5){ return $false }
+    if(-not $cont){ return $true }
+    $c=$cont.Current.BoundingRectangle; if($c.IsEmpty){ return $true }
+    return (($b.Y -ge ($c.Y+2)) -and (($b.Y+$b.Height) -le ($c.Y+$c.Height-2))) }catch{ return $false } }
+function RefindRail($el,$tag,$labels){
+  try{ if($el){ $bb=$el.Current.BoundingRectangle; if(-not $bb.IsEmpty -and $bb.Width -ge 5){ return $el } } }catch{}
+  try{ $rr=@(RailDiag "refind-$tag"); $ii=@(RailMatch @($rr | ForEach-Object { $_.Label }) $labels); $mm=@($ii | ForEach-Object { $rr[$_] })
+    if($mm.Count -eq 1){ Say "DIAG rail $tag item re-found after the tree changed"; return $mm[0].El } }catch{}
+  return $null }
+function EnsureRailVisible($el,$tag,$labels){
+  $cont=RailScrollContainer $el; $sp=$null
+  try{ if($cont){ $sp=$cont.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } }catch{ Say "INFO rail $tag the rail scroll pattern is not available: $($_.Exception.Message)" }
+  $v=if($cont){ $cont.Current.BoundingRectangle } else { $null }
+  Say "DIAG rail $tag before any scroll: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $v) offset=$(RailOffset $sp)"
+  if(RailInside $el $cont){ Say "DIAG rail $tag item is fully inside the rail viewport; no scroll needed"; return $el }
+  if(-not $cont){ Say "INFO rail $tag item is not visible and the rail has no scrollable ancestor"; return $null }
+  try{ $el.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 350 }catch{ Say "INFO rail $tag ScrollItemPattern.ScrollIntoView failed: $($_.Exception.Message)" }
+  $el=RefindRail $el $tag $labels
+  if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag after ScrollIntoView: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); fully inside"; return $el }
+  Say "DIAG rail $tag after ScrollIntoView: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); still not fully inside, stepping the scroll"
+  if(-not $sp){ Say "INFO rail $tag the rail cannot be scrolled stepwise"; return $null }
   foreach($pct in @(0,15,30,45,60,75,90,100)){
-    try{ $sp.SetScrollPercent(-1,[double]$pct); Start-Sleep -Milliseconds 400 }catch{ Say "INFO realize $tag SetScrollPercent $pct failed: $($_.Exception.Message)" }
-    if(RailItemRealized $el){ Say "DIAG realize $tag rail item realized at scroll offset $pct% bounds=$(BoundsText $el)"; return $el }
-    $rr=@(RailDiag "realize-$tag-$pct"); $ii=@(RailMatch @($rr | ForEach-Object { $_.Label }) $labels); $mm=@($ii | ForEach-Object { $rr[$_] })
-    if($mm.Count -eq 1 -and (RailItemRealized $mm[0].El)){ Say "DIAG realize $tag rail item re-found and realized at scroll offset $pct% bounds=$(BoundsText $mm[0].El)"; return $mm[0].El } }
-  Say "INFO realize $tag the rail item was never realized: bounds $(BoundsText $el) at every scroll offset from 0 to 100%"
+    try{ $sp.SetScrollPercent(-1,[double]$pct); Start-Sleep -Milliseconds 400 }catch{ Say "INFO rail $tag SetScrollPercent $pct failed: $($_.Exception.Message)" }
+    $el=RefindRail $el $tag $labels
+    if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag at offset $pct%: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); fully inside"; return $el }
+    Say "DIAG rail $tag at offset $pct%: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}) viewport=$(RectText $cont.Current.BoundingRectangle); not fully inside" }
+  Say "INFO rail $tag item never became fully visible inside the rail viewport"
   return $null }
 $script:lastNav=$null; $script:inRestore=$false
 function DumpLockLog($tag){ try{ $ll=Join-Path ([System.IO.Path]::GetTempPath()) 'OneForAllGood-lock.log'; if(Test-Path $ll){ $lt=Get-Content -Raw $ll; if($lt.Length -gt 4000){ $lt=$lt.Substring($lt.Length-4000) }; Say "DIAG $tag app lock log: $($lt -replace '\r?\n',' | ')" } else { Say "DIAG $tag app lock log: file not present (no lock was recorded by the app)" } }catch{ Say "INFO $tag lock log unreadable: $($_.Exception.Message)" } }
@@ -370,8 +384,8 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   if($m.Count -ne 1){ Say "NOTEXECUTED $tag rail item with label in [$($labels -join ',')]: found $($m.Count) (need exactly 1)"; Shot "dlg-$tag-rail-not-found"; Halt "$tag rail item"; return $false }
   $rb=$m[0].El; Say "INFO $tag rail item patterns=$(Patterns $rb) offscreen=$($m[0].Off)"
   $script:navTries++
-  $rb=RealizeRailItem $rb $tag $labels
-  if(-not $rb){ Say "FAIL $tag navigation not attempted: the rail item could not be realized, so Select() and Space could not work (see the realize $tag lines above for the bounds and the scroll offsets tried)"; $script:fails++; Halt "$tag navigation"; return $false }
+  $rb=EnsureRailVisible $rb $tag $labels
+  if(-not $rb){ Say "FAIL $tag navigation not attempted: the rail item is not fully inside the rail viewport, so Select() and Space cannot reach it (see the rail $tag lines above for the item rect, the viewport rect and the offsets tried)"; $script:fails++; Halt "$tag navigation"; return $false }
   # l375 (measured): time the app's own page-open instead of inferring it. Select() is called once and the page element
   # is then polled every 100 ms with no fallback in between, so the two numbers below say (a) whether Select() alone
   # brings the page up and (b) how long the app takes once a real key press is used. l374's 36 s and 59 s figures were
@@ -381,15 +395,19 @@ function NavTo($labels,$tag,$pageId,$topId=$null){
   $upSel=$null
   for($pi=0;$pi -lt 12;$pi++){ Start-Sleep -Milliseconds 100; $pe=ById $main $pageId 0; if($pe -and (InWin $pe)){ $upSel=[int]((Get-Date)-$tSel).TotalMilliseconds; break } }
   if($null -ne $upSel){ Say "DIAG nav ${tag}: page element $pageId was inside the window $upSel ms after Select() (100 ms poll, no fallback)" } else { Say "DIAG nav ${tag}: page element $pageId was NOT inside the window 1200 ms after Select() (100 ms poll, no fallback); Select() alone does not bring this page up" }
+  if($null -eq $upSel){ Say "FINDING $tag SelectionItemPattern.Select() did not bring page $pageId up within 1200 ms although the rail item is fully inside the rail viewport; that is app behaviour, not visibility, and it is recorded here rather than retried silently" }
   if(PageUp $pageId $topId $rb){ ReanchorMain "after $tag"; $script:navSel+=@("$tag=$([int]((Get-Date)-$tSel).TotalMilliseconds)ms"); Say "TAB $tag via SelectionItemPattern; page element $pageId visible (+$([int]((Get-Date)-$tSel).TotalMilliseconds) ms after Select)"; return $true }
   $tKey=Get-Date
-  try{ $rb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep -Milliseconds 200 }catch{ Say "INFO $tag focus/space failed: $($_.Exception.Message)" }
+  try{ $rb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep -Milliseconds 200 }catch{ Say "DIAG $tag focus refused (the app says the item cannot take focus, which is the same fact as not being visible): $($_.Exception.Message)" }
   $upKey=$null
   for($pi=0;$pi -lt 100;$pi++){ Start-Sleep -Milliseconds 100; $pe=ById $main $pageId 0; if($pe -and (InWin $pe)){ $upKey=[int]((Get-Date)-$tKey).TotalMilliseconds; break } }
   if($null -ne $upKey){ Say "DIAG nav ${tag}: after focus+Space the page element $pageId appeared $upKey ms after the key press (100 ms poll)" } else { Say "DIAG nav ${tag}: after focus+Space the page element $pageId did not appear within 10000 ms of the key press" }
   if(PageUp $pageId $topId $rb){ Say "TAB $tag via focus+Space; page element $pageId visible (+$([int]((Get-Date)-$tSel).TotalMilliseconds) ms after Select, +$([int]((Get-Date)-$tKey).TotalMilliseconds) ms after the key)"; return $true }
   Say "INFO $tag Space did not bring the page up; one real mouse click at the rail item centre"; Shot "dlg-$tag-after-space"
   $tClk=Get-Date
+  $rb=RefindRail $rb $tag $labels
+  if($rb){ $rb=EnsureRailVisible $rb $tag $labels }
+  if(-not $rb){ Say "FAIL $tag the rail item is not visible before the click (see the rail $tag lines); the click was not attempted"; $script:fails++; Halt "$tag navigation"; return $false }
   try{ if(-not (SafeRailClickOk $rb $tag)){ throw "mouse click skipped: target not safely inside the rail viewport" }; $b=$rb.Current.BoundingRectangle; $x=(SafeI ($b.X+$b.Width/2)); $y=(SafeI ($b.Y+$b.Height/2)); [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 300; [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 1800; Neutral }catch{ Say "FAIL $tag mouse click failed: $($_.Exception.Message)" }
   if(PageUp $pageId $topId $rb){ Say "TAB $tag via one mouse click; page element $pageId visible (+$([int]((Get-Date)-$tClk).TotalMilliseconds) ms after the click)"; return $true }
   for($wr=1;$wr -le 10;$wr++){ Start-Sleep -Seconds 1; ReanchorMain "wait-retry $wr $tag"; if(PageUp $pageId $topId $rb){ Say "TAB $tag page element $pageId visible after wait-retry $wr (about $wr s late)"; return $true } }
