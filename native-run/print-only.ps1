@@ -144,7 +144,12 @@ function PO_HeaderCheck($path,$tag){
       $frag=@($runs | Where-Object { $_.t.Length -gt 0 -and $w.Contains($_.t) })
       $fl=@($frag | ForEach-Object { "[$($_.t)] at x=$([math]::Round($_.x,1)) y=$([math]::Round($_.y,2))" })
       Say "FAIL print-only: the header word [$w] is split across runs on the $tag receipt ($($frag.Count) fragment(s): $($fl -join ' ; '))"
-      $script:fails++ } }
+      $script:fails++ }
+    # every header run is logged with its position, whole or fragment, so the record carries where each header sits at
+    # each paper width without this harness claiming a column width it has not measured.
+    $hw=@()
+    foreach($r in $runs){ foreach($w in $words){ if($r.t.Contains($w) -or ($r.t.Length -gt 0 -and $w.Contains($r.t))){ $hw+=$r; break } } }
+    foreach($r in ($hw | Sort-Object -Property y,x)){ Say ("HEADERRUN {0} [{1}] x={2} y={3}" -f $tag,$r.t,[math]::Round($r.x,1),[math]::Round($r.y,2)) } }
   catch{ Say "INFO print-only: the header check on $tag could not read the page: $($_.Exception.Message)" } }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
