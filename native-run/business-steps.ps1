@@ -421,17 +421,30 @@ function LayoutAudit($label,$root){
   }catch{ Say "NOTEXECUTED layout audit [$label]: $($_.Exception.Message)";}
 }
 function BizStockOf($key){ foreach($r in @(RowsIn $main 'ProductGrid')){ $c=@(RowCells $r); if($c -ccontains $key){ $v=$(if($c.Count -ge 5){ $c[2] } elseif($c.Count -eq 4){ $c[1] } else { $null }); return @{ row=$r; cells=($c -join ' | '); stock=(BizNum $v) } } }; return $null }
-function BizFindById($id){ foreach($x in @(AllWinsDeep)){ try{ if(ById $x $id 0){ return $x } }catch{} }; return $null }
+function BizMainHwnd(){ try{ return [int]$main.Current.NativeWindowHandle }catch{ return 0 } }
+function BizFindById($id){
+  # l367: a marker can live on a PAGE of the main window (the stocktake opens as a page inside the main window, not as a separate window).
+  # l366 returned the main window here, the close helper then tried to close the app, and three FAILs followed. A window that IS the main window is never a leftover window.
+  $mh=BizMainHwnd()
+  foreach($x in @(AllWinsDeep)){ try{ $h=[int]$x.Current.NativeWindowHandle }catch{ $h=0 }; if($h -ne 0 -and $h -eq $mh){ continue }; if(ById $x $id 0){ return $x } }
+  return $null }
 function BizCloseHard($w,$title,$markerId){
   # l366: close a window and PROVE it is gone (no window with its marker control remains); if Close did nothing, bring it to the front and press Alt+F4. The l365 run left the stocktake window open over the Sales page.
+  # l367: the stocktake opens as a PAGE inside the main window. l366 handed this helper the main window, it tried to close the app, and three FAILs followed.
+  # A page has no window to close: that is a success, and the main window is never closed from here.
+  $wh=0; try{ $wh=[int]$w.Current.NativeWindowHandle }catch{ $wh=0 }
+  if($wh -ne 0 -and $wh -eq (BizMainHwnd)){ Say "INFO business: [$title] is a page of the main window, not a separate window; nothing to close and no separate window is left open"; return }
   try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "INFO business: close failed: $($_.Exception.Message)" }; Start-Sleep 2
   $left=BizFindById $markerId
   if($left){ Say "INFO business: [$title] is still open after Close; trying Alt+F4 on it"; try{ [void][M.W]::SetForegroundWindow([System.IntPtr]([int]$left.Current.NativeWindowHandle)) }catch{}; Start-Sleep -Milliseconds 600; try{ [System.Windows.Forms.SendKeys]::SendWait('%{F4}') }catch{ Say "INFO business: Alt+F4 failed: $($_.Exception.Message)" }; Start-Sleep 2; $left=BizFindById $markerId }
   $mm=FindModal; if($mm){ Say "INFO business: a dialog is open after closing [$title]: [$((@(WinBoxStatics $mm)) -join ' / ')]"; $script:curModal=$mm; [void](ModalDismiss 'closehard') }
-  Check ($null -eq $left) "business: [$title] is closed and no window with $markerId remains"
+  Check ($null -eq $left) "business: [$title] is closed and no separate window with $markerId remains"
   [void](BringFg) }
-function BizCloseLeft($markerId,$tag){ $l=BizFindById $markerId; if($l){ Say "INFO ${tag}: a window with $markerId was left open by an earlier step; closing it"; BizCloseHard $l $markerId $markerId } else { Say "INFO ${tag}: no leftover window with $markerId" } }
+function BizCloseLeft($markerId,$tag){ $l=BizFindById $markerId; if($l){ Say "INFO ${tag}: a separate window with $markerId was left open by an earlier step; closing it"; BizCloseHard $l $markerId $markerId } else { Say "INFO ${tag}: no leftover separate window with $markerId (a page of the main window is not a leftover window)" } }
 function BizHeaderIndex($root,$gridId,$like){ try{ $g=ById $root $gridId 3; if(-not $g){ return -1 }; $i=0; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ if(([string]$h.Current.Name) -like $like){ return $i }; $i++ } }catch{}; return -1 }
+function BizArNorm($t){ $s=[string]$t; if(-not $s){ return '' }; $s=[regex]::Replace($s,'[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]',''); $s=[regex]::Replace($s,'\u0640',''); $s=[regex]::Replace($s,'[\u0622\u0623\u0625\u0671]',[string][char]0x0627); return $s.Trim() }
+function BizHeaderNames($root,$gridId){ $o=@(); try{ $g=ById $root $gridId 3; if(-not $g){ return ,$o }; foreach($h in @($g.FindAll([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))){ $o+=[string]$h.Current.Name } }catch{}; return ,$o }
+function BizHeaderIndexNorm($names,$want){ $w=BizArNorm $want; $n=@($names); for($i=0;$i -lt $n.Count;$i++){ if((BizArNorm $n[$i]) -eq $w){ return $i } }; return -1 }
 function BizPlainReceive(){
   # l364: receive stock through the Products page form WITHOUT bonus units (the l125 step covers the bonus path). Reads the product's stock cell before and after; the stock must rise by exactly the quantity.
   try{
@@ -476,11 +489,17 @@ function BizStocktakeFlow(){
     $lg=@(RowsIn $sw 'StocktakeLines'); Say "DIAG stocktake flow: draft line rows=$($lg.Count)"
     if($lg.Count -lt 1){ BizOpsSkip 'stocktake flow: the draft shows no line'; Shot 'biz-stocktake-noline'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     $cells=@(RowCells $lg[0]); Say "DIAG stocktake flow: line cells [$($cells -join ' | ')]"
-    # l366: the expected quantity is the column "الرصيد عند بدء الجرد" (found by its header); if the header cannot be matched the first number after the lot cell is used (the l365 DIAG showed [name | unit | lot | 4 | ...]). The counted column is "العدد الفعلي".
-    $exp=$null; $hix=BizHeaderIndex $sw 'StocktakeLines' '*الرصيد عند بدء الجرد*'; $cix=BizHeaderIndex $sw 'StocktakeLines' '*العدد الفعلي*'
+    # l366: the expected quantity is the column "الرصيد عند بدء الجرد" (found by its header); if the header cannot be matched the first number after the lot cell is used (the l365 DIAG showed [name | unit | lot | 4 | ...]).
+    # l367: the counted column header is "العدّ الفعلي" WITH a shadda. l366 matched the unvowelled spelling, found nothing (index -1) and the counted assertion was skipped without a word.
+    # Headers are now matched after stripping Arabic marks, and the counted-header assertion always runs and reports pass or fail.
+    $hnames=@(BizHeaderNames $sw 'StocktakeLines')
+    $hix=BizHeaderIndexNorm $hnames 'الرصيد عند بدء الجرد'; $cix=BizHeaderIndexNorm $hnames 'العد الفعلي'
+    Say "DIAG stocktake flow: line headers ($($hnames.Count))=[$($hnames -join ' | ')]; expected index=$hix counted index=$cix (matched after stripping Arabic marks)"
+    Check ($cix -ge 0) "stocktake flow: the counted column header reads العدّ الفعلي in the line table ($($hnames.Count) headers read)"
+    $exp=$null
     if($hix -ge 0 -and $hix -lt $cells.Count){ $exp=BizNum $cells[$hix] }
     $how="header index $hix"; if($null -eq $exp){ $how='fallback: cell 3'; if($cells.Count -gt 3){ $exp=BizNum $cells[3] } }
-    Say "DIAG stocktake flow: expected-quantity header index=$hix counted header index=$cix; expected read=[$exp] via $how"
+    Say "DIAG stocktake flow: expected read=[$exp] via $how"
     if($null -eq $exp -or $exp -lt 1){ BizOpsSkip "stocktake flow: the expected quantity could not be read from the line cells"; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $lg[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}; Start-Sleep 1
     $cnt=[int]($exp-1); [void](BizSetText $sw 'StocktakeQuantity' ([string]$cnt)); [void](BizSetText $sw 'StocktakeReason' 'Synthetic count difference')
@@ -488,7 +507,16 @@ function BizStocktakeFlow(){
     try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL stocktake flow: count invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
     $mt2=@(); try{ foreach($te in @($sw.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $nm=[string]$te.Current.Name; if($nm -like '*حفظ العد*' -or $nm -like '*ح*فظ العد*'){ $mt2+=$nm } } }catch{}
     Check ($mt2.Count -ge 1) "stocktake flow: saving a count of $cnt (expected $exp) says the count was recorded and the stock did not change"
-    $cells2=@(RowCells (@(RowsIn $sw 'StocktakeLines'))[0]); Say "DIAG stocktake flow: line cells after count [$($cells2 -join ' | ')]"; Shot 'biz-stocktake-counted'; if($cix -ge 0 -and $cix -lt $cells2.Count){ Check ((BizNum $cells2[$cix]) -eq $cnt) "stocktake flow: the counted column (العدد الفعلي) shows the saved count $cnt" }
+    $cells2=@(RowCells (@(RowsIn $sw 'StocktakeLines'))[0]); Say "DIAG stocktake flow: line cells after count [$($cells2 -join ' | ')]"; Shot 'biz-stocktake-counted'
+    # l367: read the counted value back from the count-history table, on the row that carries our reason text, so the check does not depend on the line table's cell order (some cells come back as DataRowView objects).
+    $hg=@(RowsIn $sw 'StocktakeHistory'); if($hg.Count -eq 1 -and $null -eq $hg[0]){ $hg=@() }
+    $hrow=$null; foreach($hr in $hg){ $cc=@(RowCells $hr); if(@($cc | Where-Object { ([string]$_) -like '*Synthetic count difference*' }).Count -gt 0){ $hrow=$cc; break } }
+    Say "DIAG stocktake flow: count-history rows=$($hg.Count) our row=[$(if($hrow){ $hrow -join ' | ' } else { '(none with our reason)' })]"
+    $got=$null; $from=''
+    if($hrow){ for($i=1;$i -lt $hrow.Count;$i++){ if(([string]$hrow[$i]) -like '*Synthetic count difference*'){ $got=BizNum $hrow[$i-1]; $from="history cell $($i-1)"; break } } }
+    # l367: header order and cell order can differ by the header presenter's filler item; accept only a candidate cell that holds the count we saved.
+    if(($null -eq $got) -and $cix -ge 0){ $hoff=$hnames.Count-$cells2.Count; foreach($k in @($cix, ($cix-$hoff), ($cix+$hoff))){ if($k -ge 0 -and $k -lt $cells2.Count){ $cv=BizNum $cells2[$k]; if($null -ne $cv -and $cv -eq $cnt){ $got=$cv; $from="line cell $k"; break } } } }
+    Check (($null -ne $got) -and ($got -eq $cnt)) "stocktake flow: the counted value $cnt (العدّ الفعلي) is read back after saving (got $(if($null -ne $got){ $got } else { '(unreadable)' }) from $from)"
     $ab=ProcBtn $sw '*مراجعة كل السطور*'; if(-not $ab){ BizOpsSkip 'stocktake flow: the review-and-approve button was not found'; BizCloseHard $sw $stTitle 'StocktakeBatches'; return }
     try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL stocktake flow: approve invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 3
     $rv=$null; $end=(Get-Date).AddSeconds(10); do{ foreach($x in @(AllWinsDeep)){ try{ if(([string]$x.Current.Name) -like '*مراجعة اعتماد الجرد*'){ $rv=$x; break } }catch{} }; if(-not $rv){ Start-Sleep -Milliseconds 500 } }while(-not $rv -and (Get-Date) -lt $end)

@@ -1634,10 +1634,20 @@ if(Login 'owner' $pwOwner 'owner'){
         $g=ById $sw 'StationGrid' 5; $rows=@(); if($g){ $rows=@($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
         Check ($rows.Count -ge 1) "network link: the search returns stock rows from the host ($($rows.Count) rows)"
         if($rows.Count -ge 1){
-          $nrow=$rows[0]; try{ foreach($rr in $rows){ $cc=@(RowCells $rr); if($cc.Count -gt 0 -and @($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $nrow=$rr; break } } }catch{}; Say "DIAG network: selling row [$((@(RowCells $nrow)) -join ' | ')] (l232: a controlled SR-EDGE line is skipped)"; try{ $nrow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "FAIL network: select row: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 1
-          SetV 'StationUnits' '1'; Clk 'StationAddButton'; Start-Sleep 3; Say "DIAG network add status: [$(StatusT)]"
-          $cb=ById $sw 'StationCart' 3; $ci=@(); if($cb){ $ci=@($cb.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))) }
-          Check ($ci.Count -ge 1) "network link: the FEFO pick from the host fills the cart ($($ci.Count) line)"; Shot '96-net-cart'
+          # l367: the station grid lists every product the host matches in name order, and the first ones have no sellable stock (l366 tried "Synthetic Expiry Seed", stock 0, and the host correctly refused: not enough unexpired stock).
+          # Pick the row by asking the host: try the candidates, add one unit, and keep the first row the host actually puts in the cart. A controlled SR-EDGE line is never tried (l232).
+          $cand=@(); foreach($rr in $rows){ $cc=@(RowCells $rr); if($cc.Count -eq 0){ continue }; if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -gt 0){ continue }; $pos=0; foreach($ix in @(4,5)){ if($ix -lt $cc.Count){ $v=[string]$cc[$ix]; if($v -match '^\d+(\.\d+)?$' -and [decimal]$v -gt 0){ $pos++ } } }; $cand+=[pscustomobject]@{ row=$rr; cells=($cc -join ' | '); pos=$pos } }
+          $cand=@($cand | Sort-Object -Property pos -Descending)
+          Say "DIAG network: $($cand.Count) candidate rows of $($rows.Count) (SR-EDGE lines skipped; rows that show a positive number in the stock columns are tried first)"
+          $ci=@(); $sold=$null; $attempt=0
+          foreach($cd in $cand){ $attempt++
+            try{ $cd.row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO network: select row $attempt failed: $($_.Exception.Message)" }; Start-Sleep 1
+            SetV 'StationUnits' '1'; Clk 'StationAddButton'; Start-Sleep 3
+            $stAdd=StatusT; $cb=ById $sw 'StationCart' 3; $ci=@(); if($cb){ $ci=@($cb.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))) }
+            Say "DIAG network: attempt $attempt row [$($cd.cells)] -> cart lines=$($ci.Count) status=[$stAdd]"
+            if($ci.Count -ge 1){ $sold=$cd; break } }
+          if($sold){ Say "DIAG network: selling row [$($sold.cells)] (attempt $attempt of $($cand.Count); l232: a controlled SR-EDGE line is never tried)" }
+          Check ($ci.Count -ge 1) "network link: the FEFO pick from the host fills the cart ($($ci.Count) line, from $attempt attempt(s) of $($cand.Count) candidate rows)"; Shot '96-net-cart'
           Clk 'StationSellButton'; Start-Sleep 4; $re=ById $sw 'StationReceipt' 3; $rt=if($re){ [string]$re.Current.Name } else { '(missing)' }; Say "DIAG network receipt: [$rt]"; Shot '97-net-sold'
           Check ($rt -like '*الإيصال*الإجمالي*cashier1*') 'network link: the sale completed on the host and its receipt came back to the station'
         }
