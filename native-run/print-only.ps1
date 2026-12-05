@@ -88,9 +88,11 @@ function PO_ParseXps($tag){
 function PO_Hook($h){
   $o=@{}
   if(-not $h){ return $o }
-  foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)/how=(\w+)')){
+  # l379 adds /grown=N before /how= and how can read measured+grown, so both report shapes parse here.
+  foreach($m in [regex]::Matches($h,'(\d+):page=([\d.]+)x([\d.]+)/([a-z_]+)=([\d.]+)/pages=(-?\d+)(?:/grown=(\d+))?/how=([\w+]+)')){
     $w=[int]$m.Groups[1].Value
-    $o[$w]=[pscustomobject]@{ page=[double]$m.Groups[3].Value; content=[double]$m.Groups[5].Value; pages=[int]$m.Groups[6].Value; how=$m.Groups[7].Value } }
+    $gr=if($m.Groups[7].Success){ [int]$m.Groups[7].Value } else { -1 }
+    $o[$w]=[pscustomobject]@{ page=[double]$m.Groups[3].Value; content=[double]$m.Groups[5].Value; pages=[int]$m.Groups[6].Value; grown=$gr; how=$m.Groups[8].Value } }
   return $o }
 function PrintOnlyRun(){
   Say "DIAG print-only: starting (no layout sweep, no pages sweep); app window [$([string]$main.Current.Name)]"
@@ -255,7 +257,8 @@ function PrintOnlyRun(){
         if($k.how -eq 'fallback'){ Say "FAIL print-only: the $w mm page of the $stag sale fell back to the old fixed height (how=fallback)"; $script:fails++ }
         Check ($k.pages -eq 1) "print-only: the app's own paginator makes one page of the $w mm receipt on the $stag sale (pages=$($k.pages), how=$($k.how))"
         $d=[math]::Round([double]$f.h_mm-$k.content,1)
-        Say ("PADDING $stag width_mm={0} file_mm={1} content_mm={2} padding_mm={3}" -f $w,$f.h_mm,$k.content,$d)
+        Say ("PADDING $stag width_mm={0} file_mm={1} content_mm={2} padding_mm={3} grown_mm={4} how={5}" -f $w,$f.h_mm,$k.content,$d,$k.grown,$k.how)
+        if($k.grown -gt 0){ Say ("GROWN $stag width_mm={0} grown_mm={1} note=[the page box grew past the measured content until the paginator stopped splitting]" -f $w,$k.grown) }
         if(-not $pad.ContainsKey($w)){ $pad[$w]=$d }
         else { Check ([math]::Abs($d-$pad[$w]) -le 1.0) "print-only: the $w mm page keeps the same padding over its content as the one-line page on the $stag sale ($d vs $($pad[$w]) mm, within 1 mm)" }
         Say ("SANITY {0} width_mm={1} height_mm={2} note=[279.0 is the old fixed height; this line only says it is not that]" -f $stag,$w,$f.h_mm)
