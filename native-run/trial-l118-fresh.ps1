@@ -29,7 +29,25 @@ function FindModal(){ foreach($w in (TopWins $p.Id)){ if($w.Current.ClassName -e
 function Halt($why){ $script:everHalted=$true; if(-not $script:halt){ $script:halt=$true; Say "HALT $why; all dependent actions are skipped"; try{ DumpLockLog "halt" }catch{} } }
 # one exit verdict for the whole run: any failure, any halt that ever happened (sticky, never cleared), any NOTEXECUTED step or an abort makes the exit non-zero
 function Verdict(){ if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or ([int]$script:notexec -gt 0) -or $script:abort){ return 1 }; return 0 }
-function Guard($tag){ if($script:halt){ Say "SKIPPED $tag (halted)"; return $false }; if(FindModal){ Halt "$tag blocked: an unexpected modal is open"; Shot "dlg-unexpected-before-$tag"; return $false }; return $true }
+# l368: a permission refusal is the app working, not an obstacle. A role without the right gets a modal titled
+# لم يتم الإجراء with the body هذا الحساب لا يملك صلاحية هذا الإجراء. That is an expected state: it is
+# asserted, dismissed with موافق and the run continues, so a correct refusal no longer halts every dependent action behind it.
+function RefusalBody($m){ try{ foreach($t in @(WinBoxStatics $m)){ if([string]$t -like '*لا يملك صلاحية*'){ return [string]$t } } }catch{}; return '' }
+function DismissRefusal($m,$tag){
+  $b=RefusalBody $m
+  if(-not $b){ return $false }
+  Say "DIAG $tag refusal body: [$($b -replace '\s+',' ')]"
+  Check ($b -like '*هذا الحساب لا يملك صلاحية هذا الإجراء*') "$tag permissions: the app refuses an action this role may not take"
+  $ok=$null
+  try{ foreach($k in @($m.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$k.Current.Name) -match '^&?\s*موافق$'){ $ok=$k; break } } }catch{}
+  if(-not $ok){ Say "WARN $tag refusal: the موافق button was not found"; return $false }
+  try{ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN $tag refusal: invoke موافق failed: $($_.Exception.Message)"; return $false }
+  Start-Sleep -Milliseconds 900
+  if(FindModal){ Say "WARN $tag refusal: a modal is still open after موافق"; return $false }
+  Say "INFO $tag refusal dismissed, continuing"
+  return $true
+}
+function Guard($tag){ if($script:halt){ Say "SKIPPED $tag (halted)"; return $false }; $m=FindModal; if($m){ if(DismissRefusal $m $tag){ return $true }; Halt "$tag blocked: an unexpected modal is open"; Shot "dlg-unexpected-before-$tag"; return $false }; return $true }
 $script:ssTries=@{}
 # l144: lock diagnostics and re-login. The app writes every lock reason to %TEMP%\OneForAllGood-lock.log; print it, and if the login form is showing (account was locked) sign in again as owner, at most 3 times per run, and log it. A re-login does not restore the page that was open, so the caller still reports its own result.
 # l149: restart between big sections so every Sales-dependent block starts on the FIRST page entry after a fresh login (v44-v48: after leaving Sales and re-entering it the UIA tree kept the previous page). The database persists across the restart (shift, stock and sales state continue). Not run when the run is halted; a failed relaunch or login is a FAIL and halts, never silent.
@@ -1470,6 +1488,7 @@ if(Login 'owner' $pwOwner 'owner'){
             Check ($cl.Count -ge 1 -and $cl.Count -lt $ownerLabels.Count) "cashier role: the rail shows fewer pages than the owner ($($cl.Count) vs $($ownerLabels.Count))"
             Check (-not (@($cl | Where-Object { $_ -match 'Administration|Backup|Payroll|الإدارة|مسودة الرواتب' }).Count)) 'cashier role: no administration or payroll page in the rail'
             Check (@($cl | Where-Object { $_ -match '[A-Za-z]' -and $_ -notmatch '[\u0600-\u06FF]' }).Count -ge 1) 'english mode: at least one rail label is English'
+            if(Get-Command BizRefusalTest -ErrorAction SilentlyContinue){ BizRefusalTest 'permissions-cashier' } else { Say 'INFO permissions-cashier: BizRefusalTest is not loaded (business steps off)' }
             $lo2=FindLogout 5; if($lo2){ try{ $lo2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 }
             $lg2=ById $main 'LangButton' 8; if($lg2){ try{ $lg2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 }
             [void](Login 'owner' $pwOwner 'owner-after-roles')
