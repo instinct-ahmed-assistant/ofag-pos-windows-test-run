@@ -113,7 +113,8 @@ function BizReceiptSizes(){
     if($rows.Count -lt 1){ Say 'NOTEXECUTED receipt sizes: no sale row to print'; return }
     try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
     $cells=@(RowCells $rows[0]); $saleId=$null
-    foreach($c in $cells){ if(([string]$c) -match '^[0-9a-fA-F]{6,12}$'){ $saleId=[string]$c; break } }
+    if($script:forceSaleId){ $saleId=[string]$script:forceSaleId; Say "DIAG receipt sizes: the invoice number comes from the sale step that just ran [$saleId], not from the sales grid row [$($cells -join ' | ')]" }
+    else { foreach($c in $cells){ if(([string]$c) -match '^[0-9a-fA-F]{6,12}$'){ $saleId=[string]$c; break } } }
     if(-not $saleId){ $saleId=$script:lastSaleId; if($saleId){ Say "DIAG receipt sizes: no invoice id in the sale row cells [$($cells -join ' | ')], so the number read from the receipt preview barcode is used [$saleId]" } }
     if(-not $saleId){ Say "DIAG receipt sizes: no invoice id among the first sale row cells [$($cells -join ' | ')] and none from the receipt preview"; Say 'NOTEXECUTED receipt sizes: the invoice number could not be read from the sales grid or the receipt preview'; return }
     Say "DIAG receipt sizes: printing invoice $saleId at 210 then at 80"

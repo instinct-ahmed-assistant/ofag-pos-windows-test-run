@@ -119,19 +119,57 @@ function PrintOnlyRun(){
     $hook=StateCmd 'receiptpage' ''
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
     foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force } }
-    PO_Step 'sale-2-scan5'
-    $before=@(Rows 'CartGrid').Count
-    for($k=0;$k -lt 4;$k++){
-      try{ BringFg | Out-Null; $sc2=Pick 'ScanCode' 3; if($sc2){ $sc2.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('SR-FAST'); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 900 } }catch{ Say "INFO print-only: extra scan $($k+1) failed: $($_.Exception.Message)" } }
-    $after=@(Rows 'CartGrid').Count
-    Say "DIAG print-only: cart rows before the extra scans=$before after=$after (five lines wanted)"
-    Check ($after -ge 5) "print-only: four more scans make the cart five lines or more (rows=$after)"
+    # l378f (Main, 5 Dec): five different stocked products, not one product scanned five times. The earlier version
+    # re-scanned SR-FAST, the cart incremented the single line instead of adding four, and the run printed the same
+    # invoice twice and then compared two identical documents. Each line here is a different stock row added with the
+    # app's own add-selected button, and the cart is asserted to hold five different products before it pays.
+    # l378f: the print step left the app on the Products page, so the sale page is opened again before the second sale.
+    [void](NavTo @('البيع') 'five-line-pos' 'ScanCode')
+    PO_Step 'sale-2-five-products'
+    $rows0=@(Rows 'CartGrid').Count
+    Say "DIAG print-only: cart rows at the start of the five-line sale=$rows0 (0 wanted, the first sale was paid)"
+    Check ($rows0 -eq 0) "print-only: the cart is empty before the five-line sale starts (rows=$rows0)"
+    $sr=@(Rows 'StockGrid')
+    Say "DIAG print-only: stock grid rows available=$($sr.Count)"
+    if($sr.Count -lt 5){ Say "FAIL print-only: the five-line sale needs five stocked products and the stock grid offers $($sr.Count)"; $script:fails++ }
+    $want=[math]::Min(5,$sr.Count)
+    for($k=0;$k -lt $want;$k++){
+      $row=$sr[$k]; $cells=@(CellNames $row)
+      $nm=if($cells.Count -gt 1){ ([string]($cells[1])) } else { '' }
+      Say "DIAG print-only: stock row $($k+1) name=[$nm] cells=[$($cells -join ' | ')]"
+      $sel=$false
+      try{ $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO print-only: stock row $($k+1) Select() threw: $($_.Exception.Message)" }
+      Start-Sleep -Milliseconds 700
+      if(IsSel $row){ $sel=$true }
+      if(-not $sel){ [void](ClickRow $row $false); Start-Sleep -Milliseconds 700; if(IsSel $row){ $sel=$true } }
+      if(-not $sel){ Say "FAIL print-only: stock row $($k+1) [$nm] would not select, so it was never added to the cart"; $script:fails++; continue }
+      $ab=Pick 'AddCartButton' 4
+      if(-not $ab){ Say 'FAIL print-only: the add-selected button (AddCartButton) is not on the sale page'; $script:fails++; continue }
+      try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: add-selected invoke threw: $($_.Exception.Message)"; try{ $ab.SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait(' ') }catch{} }
+      Start-Sleep -Milliseconds 900
+      $md=ModalDismiss "five-line-add-$($k+1)"
+      if($md){ Say "DIAG print-only: the app answered the add of [$nm] with the dialog above" }
+      Say "CARTADD line=$($k+1) name=[$nm] cart_rows=$(@(Rows 'CartGrid').Count)"
+    }
+    $cart=@(Rows 'CartGrid')
+    Say "DIAG print-only: cart rows after the adds=$($cart.Count)"
+    $names=@(); $i=0
+    foreach($r in $cart){ $c=@(CellNames $r); $i++; Say "CARTLINE $i=[$($c -join ' | ')]"; if($c.Count -gt 1){ $names+=([string]($c[1])) } }
+    Check ($cart.Count -ge 5) "print-only: five adds put five lines in the cart (rows=$($cart.Count))"
+    $distinct=@($names | Where-Object { $_ } | Sort-Object -Unique)
+    Say "DISTINCTLINES count=$($distinct.Count) names=[$(($distinct) -join ' , ')]"
+    Check ($distinct.Count -ge 5) "print-only: the cart holds five different products before it pays (distinct=$($distinct.Count) of 5, rows=$($cart.Count))"
     PO_Step 'sale-2-pay'
     $pay2=Pick 'Pay' 4
     if($pay2){ try{ $pay2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: second Pay invoke failed: $($_.Exception.Message)" } }
     $m2=WaitModal 10
     if($m2){ $script:curModal=$m2; $d2=ModalDescs $m2; $y2=XPickButton $d2 'yes'; if($y2){ [void](PressDesc $y2 'po-sale2' 'Yes'); Start-Sleep 2; Say 'DIAG print-only: second sale confirmed' } else { Say 'FAIL print-only: the second sale confirmation Yes button was not identified'; $script:fails++ } }
     else { Say 'FAIL print-only: the second sale confirmation did not open'; $script:fails++ }
+    $poInv2=PO_LastInvoice
+    if($poInv2){ $script:lastSaleId=$poInv2; $script:forceSaleId=$poInv2; Say "DIAG print-only: the five-line sale is invoice [$poInv2] and the print is tied to it" }
+    else { Say 'FAIL print-only: the five-line sale produced no invoice number, so the print cannot be tied to it'; $script:fails++ }
+    if($poInv -and $poInv2){ Say ("SALEIDCOMPARE one_line_invoice={0} five_line_invoice={1}" -f $poInv,$poInv2); Check ($poInv2 -ne $poInv) "print-only: the five-line sale is a different invoice from the one-line sale ($poInv then $poInv2)" }
+    else { Say 'NOTEXECUTED print-only: both invoice numbers were not read, so the different-invoice guard did not run' }
     PO_Step 'receipt-print-2'
     BizReceiptSizes
     $five=PO_ParseXps 'five-line'
@@ -150,6 +188,13 @@ function PrintOnlyRun(){
     if($one[80] -and $five[80]){
       $h1=[double]$one[80].h_mm; $h2=[double]$five[80].h_mm
       Say ("XPSCOMPARE width=80 one_line_height_mm={0} five_line_height_mm={1} delta_mm={2}" -f $h1,$h2,[math]::Round($h2-$h1,1))
+      # l378f: delta 0 between two prints of the same sale must not read as a pass. The two files are hashed first, and
+      # an identical pair fails loudly instead of being compared.
+      $f1=Join-Path $OutDir 'receipt1-80.xps'; $f2=Join-Path $OutDir 'receipt-80.xps'; $s1=''; $s2=''
+      if((Test-Path $f1) -and (Test-Path $f2)){ $s1=(Get-FileHash $f1 -Algorithm SHA256).Hash; $s2=(Get-FileHash $f2 -Algorithm SHA256).Hash; Say ("XPSHASH one_line_80={0} five_line_80={1} identical={2}" -f $s1.Substring(0,16),$s2.Substring(0,16),($s1 -eq $s2)) }
+      else { Say "INFO print-only: the two 80 mm files are not both on disk (one=$(Test-Path $f1) five=$(Test-Path $f2)), so the identical-document guard has nothing to compare" }
+      if($s1 -and $s2 -and ($s1 -eq $s2)){ Say 'FAIL print-only: the five-line print is the one-line document byte for byte, so the comparison is void and the five-line number is not measured'; $script:fails++ }
+      else { Check (($s1 -ne '') -and ($s1 -ne $s2)) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' }
       Check (($h2-$h1) -gt 3.0) "print-only: a five-line sale gets a taller 80 mm page than a one-line sale ($h1 mm then $h2 mm)" }
     else { Say 'NOTEXECUTED print-only: the two-length comparison needs both XPS sets' } }
   PO_Step 'done'
