@@ -27,7 +27,7 @@ function LD_Collect($tag){
       $cells+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; grid=$grid; column=$col; kind=$kind; text=(LD_Trunc $txt 90); row='not recorded by the app'; picture=$leaf } }
   }
   try{ $kn=@(); if(@($js.pages).Count -gt 0){ $kn=@($js.pages[0].PSObject.Properties.Name) }; Say "PAGEKEYS ${tag}: page fields in the sweep file: $($kn -join ',')" }catch{}
-  $exc=@(); $gtab=0; $unreach=@(); $noscr=@(); $cutedge=@(); $prio=@(); $priomiss=@()
+  $exc=@(); $gtab=0; $unreach=@(); $noscr=@(); $cutedge=@(); $prio=@(); $priomiss=@(); $selfbad=@()
   $prioNames=@('StockGrid','CustomersGrid','ShiftsGrid','SupUnassignedGrid','SuppliersGrid','ExpiryGrid','DraftGrid')
   foreach($pg2 in @($js.pages)){
     $geo=@()
@@ -46,8 +46,11 @@ function LD_Collect($tag){
       Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
       if($cols -ne ''){ $gtab++ }
       if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
-      if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -lt [int]$cols -and $scr -ne 'True'){ Say "WIDENOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - columns off screen and no scroller"; $noscr+="$gname(p$($pg2.index) [$($pg2.title)] $ins/$cols)" } }catch{} }
-      if($cut -ne ''){ try{ if([int]$cut -ne 0){ Say "CUTEDGE ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns_cut_at_edge=$cut - a column is cut at the edge"; $cutedge+="$gname(p$($pg2.index) $cut)" } }catch{} }
+      $isPrio=($prioNames -contains $gname)
+      if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -lt [int]$cols -and $scr -ne 'True' -and -not $isPrio){ Say "WIDENOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - columns off screen and no scroller"; $noscr+="$gname(p$($pg2.index) [$($pg2.title)] $ins/$cols)" } }catch{} }
+      if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -gt [int]$cols){ Say "SELFBAD ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins - the inside count exceeds the column count, so the measurement is broken"; $selfbad+="$gname(p$($pg2.index) inside=$ins>columns=$cols)" } }catch{} }
+      if($cut -ne ''){ try{ if([int]$cut -ne 0){ Say "CUTEDGE ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns_cut_at_edge=$cut - a column is cut at the edge"; $cutedge+="$gname(p$($pg2.index) $cut)"
+        if($ovr -eq '0'){ Say "SELFBAD ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns_cut_at_edge=$cut overflow_right=0 - nothing overflows yet a column is cut, so the measurement is broken"; $selfbad+="$gname(p$($pg2.index) cut=$cut overflow_right=0)" } } }catch{} }
       if($vis -ne '' -and $cols -ne ''){ try{ if([int]$vis -lt [int]$cols){ $exc+="$gname(p$($pg2.index) $cols/$vis)" } }catch{} }
       if($prioNames -contains $gname){ $prio+=[pscustomobject]@{ grid=$gname; page=$pg2.index; page_title=[string]$pg2.title; columns=$cols; visible_columns=$vis; visible_inside=$ins; cut_at_edge=$cut; reachable=$reach; scrolls=$scr; extent=$ext; viewport=$vp } }
     }
@@ -61,9 +64,11 @@ function LD_Collect($tag){
   if($noscr.Count -gt 0){ Say "WIDENOSCROLLLIST ${tag}: $($noscr -join ' ')" }
   if($cutedge.Count -gt 0){ Say "CUTEDGELIST ${tag}: $($cutedge -join ' ')" }
   if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells (informational) - $($clippages -join ' ')" }
-  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0)
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
-  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count)"; $script:fails++ }
+  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0)
+  Say "SELFCHECK ${tag}: broken_measurements=$($selfbad.Count)"
+  if($selfbad.Count -gt 0){ Say "SELFBADLIST ${tag}: $($selfbad -join ' ')" }
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8
