@@ -277,6 +277,24 @@ function RO_RebuildRate($label,$sec){
   $d=@($ids | Select-Object -Unique)
   Say ("REBUILDRATE rail-only: [{0}] samples={1} distinct={2} ids=[{3}]" -f $label,$ids.Count,$d.Count,($d -join ' '))
   return $d.Count }
+# l381: the seven window entries are Buttons now, so an enumeration of RadioButtons cannot see them and gates 2 and 3
+# would silently test nothing. They live inside the rail's scroll container, so the container is found first; if it is
+# not there, the same right-hand geometry test RailItems uses is applied to Buttons instead.
+function RO_RailActions(){
+  $o=@()
+  $tc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+  $cont=$null
+  try{ $cont=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'NavRailScroll'))) }catch{}
+  $found=@()
+  if($cont){ try{ $found=@($cont.FindAll($TS::Descendants,$tc)) }catch{ $found=@() } }
+  if($found.Count -eq 0){
+    $mr=$main.Current.BoundingRectangle
+    try{ foreach($b in @($main.FindAll($TS::Descendants,$tc))){ $br=$b.Current.BoundingRectangle; if(-not $br.IsEmpty -and -not $mr.IsEmpty -and ($br.X+$br.Width/2) -gt ($mr.X+0.75*$mr.Width)){ $found+=$b } } }catch{}
+    Say 'RAILACTIONS INFO rail-only: the rail scroll container was not found, so the window buttons were taken from the right-hand side of the window by geometry' }
+  foreach($b in $found){
+    $t=@($b.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name })
+    $o+=[pscustomobject]@{ El=$b; Label=(RailLabel $t); Off=$b.Current.IsOffscreen } }
+  return $o }
 function RailOnlyRun(){
   Say 'DIAG rail-only: starting; no layout sweep runs before these assertions (main, 5 Dec)'
   $t0=Get-Date
@@ -301,6 +319,11 @@ function RailOnlyRun(){
     Say "DIAG rail-only: the rail reports no items yet at $([int]((Get-Date)-$rw).TotalSeconds)s; waiting for it to render"
     Start-Sleep -Milliseconds 700 }
   if($labels.Count -eq 0){ Say 'FAIL rail-only: the rail never reported an item within 30 s of the sign-in'; $script:fails++ }
+  $acts=@(RO_RailActions)
+  $actLabels=@($acts | ForEach-Object { $_.Label } | Where-Object { $_ -ne '' -and -not $map0.ContainsKey($_) })
+  Say ("RAILACTIONS rail-only: the rail reports {0} Button(s) and {1} of them are window entries: [{2}]" -f $acts.Count,$actLabels.Count,($actLabels -join ' | '))
+  if($actLabels.Count -eq 0){ Say 'FAIL rail-only: none of the seven window buttons was found in the rail, so gates 2 and 3 could not run'; $script:fails++ }
+  if($actLabels.Count -gt 0){ $labels=@($labels+$actLabels) }
   Say "DIAG rail-only: the app reports $($labels.Count) rail items; the rail is re-enumerated before each one"
   RO_Churn 15
   $rr0=RO_RebuildRate $labels[0] 15
