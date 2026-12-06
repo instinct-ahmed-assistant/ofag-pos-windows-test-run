@@ -33,16 +33,25 @@ function LD_Collect($tag){
   foreach($l in ($st | Select-Object -First 300)){ Say "TABLEFIT ${tag} $l" }
   $dash=@($js.pages | Where-Object { $_.PSObject.Properties['dashboard_pages'] })
   foreach($d in $dash){
-    Say "DASHBOARD ${tag} page $($d.index) [$($d.title)] cut=$([bool]$d.cut) clip_windows=$($d.clip_windows.visible)/$($d.clip_windows.counted) dashboard_pages=$(@($d.dashboard_pages).Count)"
+    $dw=''; try{ $dw=("window=$($d.window.w)x$($d.window.h) workarea=[$($d.window.workarea -join ',')]") }catch{ $dw='window=not recorded' }
+    Say "DASHBOARD ${tag} page $($d.index) [$($d.title)] cut=$([bool]$d.cut) $dw clip_windows=$($d.clip_windows.visible)/$($d.clip_windows.counted) dashboard_pages=$(@($d.dashboard_pages).Count)"
     foreach($dp in @($d.dashboard_pages)){
       $dcl=@($dp.clipped); $dsc=@($dp.scrolling); $dpic=[string]$dp.picture; $dlf=''; if($dpic){ $dlf=Split-Path $dpic -Leaf }
-      Say "DASHBOARDTAB ${tag} tab $($dp.tab) [$($dp.title)] clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] picture=$dlf"
+      $dgr=''; try{ $dgr=[string]$dp.grid }catch{}
+      $dst=@(); try{ if($dp.PSObject.Properties['settle']){ $dst=@($dp.settle) } }catch{}
+      Say "DASHBOARDTAB ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] settle_lines=$($dst.Count) picture=$dlf"
+      if($dst.Count -eq 0){ Say "DASHBOARDSETTLE ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] EMPTY - no fit line yet, hidden columns unknown" }
+      foreach($sl in ($dst | Select-Object -First 40)){ Say "DASHBOARDSETTLE ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] $sl" }
       foreach($x in $dcl){ Say "DASHBOARDCLIP ${tag} tab $($dp.tab) [$($dp.title)] $(LD_Trunc $x 160)" }
     }
     foreach($dp in @($d.dashboard_pages)){ $dpic=[string]$dp.picture; if($dpic){ $src=Join-Path $ld (Split-Path $dpic -Leaf); if(Test-Path $src){ Copy-Item $src (Join-Path $dashp (Split-Path $dpic -Leaf)) -Force } } }
   }
   if(Test-Path $ld){ foreach($f in @(Get-ChildItem -Path $ld -Filter 'page-150-*.png' -ErrorAction SilentlyContinue)){ Copy-Item $f.FullName (Join-Path $dashp $f.Name) -Force } }
   if($dash.Count -eq 0){ Say "DASHBOARD ${tag}: no dashboard record in the sweep file" }
+  $ss=@(); try{ if($js.PSObject.Properties['settle']){ $ss=@($js.settle) } }catch{}
+  $ssr=@($ss | Where-Object { ([string]$_) -match '^RdbGrid_' })
+  Say "SWEEPSETTLE ${tag}: sweep-level settle lines=$($ss.Count) RdbGrid_ lines=$($ssr.Count)"
+  foreach($sl in ($ssr | Select-Object -First 40)){ Say "SWEEPSETTLE ${tag} $sl" }
   try{ $wl=@(); foreach($w in @(AllWinsDeep)){ try{ $wl+=("[{0}|{1}|{2},{3},{4}x{5}]" -f $w.Current.Name,$w.Current.ClassName,(SafeI $w.Current.BoundingRectangle.X),(SafeI $w.Current.BoundingRectangle.Y),(SafeI $w.Current.BoundingRectangle.Width),(SafeI $w.Current.BoundingRectangle.Height)) }catch{} }; Say "WINDOWS ${tag}: top-level windows of the app after this sweep ($($wl.Count)): $($wl -join ' ')" }catch{ Say "INFO layout-detail: window list failed: $($_.Exception.Message)" }
   try{ if($stt -and $stt.PSObject.Properties['windows']){ Say ("WINDOWSTATE ${tag}: app-reported windows " + (($stt.windows | ConvertTo-Json -Compress -Depth 4))) } }catch{}
   try{
