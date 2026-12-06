@@ -1,4 +1,4 @@
-name: "POS l387 CANDIDATE layout sweep detail at 125 percent (manual run, synthetic data only)"
+name: "POS l388 CANDIDATE layout sweep detail at 125 percent (manual run, synthetic data only)"
 on:
   workflow_dispatch:
 permissions:
@@ -16,15 +16,15 @@ jobs:
       - name: Source of record for this run
         shell: pwsh
         run: |
-          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-source-private branch l387 commit 4fb11b2 (l386 6545f43 plus the dashboard picture and settle patch). This is a diagnostic candidate, not a release; it is fetched from a pre-release asset that is deleted after the run. No app code is changed by this run."
-          "This run tests the l387 CANDIDATE bytes (not a release), downloaded from the pre-release asset at run time rather than committed: zip 3a8c175d434b26db0128ce6e49bfc68fef7c2c93d9f094eea34b0af646e006e8, TRIAL exe 9c44c8dfb055b31a114918928184091c5826a20073d47a41aec61b5640b160d8."
+          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-source-private branch l388 commit 68d91ea (l387 4fb11b2 plus the report-grid scroll rule and its offline test). This is a diagnostic candidate, not a release; it is fetched from a pre-release asset that is deleted after the run. No app code is changed by this run."
+          "This run tests the l388 CANDIDATE bytes (not a release), downloaded from the pre-release asset at run time rather than committed: zip ffa4153a212f674099d569097e9e18e62560e7bccbdac7e2150185d0265ba152, TRIAL exe aaa2a68068ff833e00cd7cad81b05c9058b7f5de3b7df812b8037943a286c8f7."
           "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
           "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
       - name: Fetch the released candidate (public release asset, sha256 pinned below)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l387-candidate/POS-TRIAL-win-x64.zip'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l388-candidate/POS-TRIAL-win-x64.zip'
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
           "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
@@ -33,7 +33,7 @@ jobs:
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
           $zip='./POS-TRIAL-win-x64.zip'
-          $pinZip='3a8c175d434b26db0128ce6e49bfc68fef7c2c93d9f094eea34b0af646e006e8'
+          $pinZip='ffa4153a212f674099d569097e9e18e62560e7bccbdac7e2150185d0265ba152'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -54,7 +54,7 @@ jobs:
         timeout-minutes: 45
         env:
           POS_LAYOUT_DETAIL: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 3a8c175d434b26db0128ce6e49bfc68fef7c2c93d9f094eea34b0af646e006e8 -ExpectExeSha 9c44c8dfb055b31a114918928184091c5826a20073d47a41aec61b5640b160d8 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha ffa4153a212f674099d569097e9e18e62560e7bccbdac7e2150185d0265ba152 -ExpectExeSha aaa2a68068ff833e00cd7cad81b05c9058b7f5de3b7df812b8037943a286c8f7 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check (l377 rule, never upload an empty path)
         if: always()
         shell: pwsh
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pos-l387-layout-sweep-detail
+          name: pos-l388-layout-sweep-detail
           path: ${{ runner.temp }}/evidence-dpi
           retention-days: 5
           if-no-files-found: warn

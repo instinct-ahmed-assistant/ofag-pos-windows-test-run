@@ -39,7 +39,12 @@ function LD_Collect($tag){
       $dcl=@($dp.clipped); $dsc=@($dp.scrolling); $dpic=[string]$dp.picture; $dlf=''; if($dpic){ $dlf=Split-Path $dpic -Leaf }
       $dgr=''; try{ $dgr=[string]$dp.grid }catch{}
       $dst=@(); try{ if($dp.PSObject.Properties['settle']){ $dst=@($dp.settle) } }catch{}
-      Say "DASHBOARDTAB ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] settle_lines=$($dst.Count) picture=$dlf"
+      $dpass=''; try{ $dpass=[string]$dp.pass }catch{}
+      $dg=$null; try{ $dg=([string]$dp.geometry) | ConvertFrom-Json }catch{}
+      $gcol='?'; $gvis='?'; $gdet='?'; $gscr='?'; $gext='?'; $gvp='?'
+      if($dg){ try{ $gcol=$dg.columns; $gvis=$dg.visible_columns; $gdet=$dg.row_details; $gscr=$dg.scrolls; $gext=$dg.extent; $gvp=$dg.viewport }catch{} }
+      Say "DASHBOARDTAB ${tag} pass=[$dpass] tab $($dp.tab) [$($dp.title)] grid=[$dgr] columns=$gcol visible_columns=$gvis row_details=$gdet scrolls=$gscr extent=$gext viewport=$gvp clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] settle_lines=$($dst.Count) picture=$dlf"
+      if(($gcol -ne '?') -and ($gvis -ne '?') -and ([int]$gvis -lt [int]$gcol)){ Say "DASHBOARDHIDDEN ${tag} pass=[$dpass] tab $($dp.tab) [$($dp.title)] grid=[$dgr] columns=$gcol visible_columns=$gvis - columns are hidden on this dashboard page" }
       if($dst.Count -eq 0){ Say "DASHBOARDSETTLE ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] EMPTY - no fit line yet, hidden columns unknown" }
       foreach($sl in ($dst | Select-Object -First 40)){ Say "DASHBOARDSETTLE ${tag} tab $($dp.tab) [$($dp.title)] grid=[$dgr] $sl" }
       foreach($x in $dcl){ Say "DASHBOARDCLIP ${tag} tab $($dp.tab) [$($dp.title)] $(LD_Trunc $x 160)" }
