@@ -28,6 +28,8 @@ function LD_Collect($tag){
   foreach($t in ($rank | Select-Object -First 12)){ Say "LAYOUTRANK ${tag} page $($t.page_index) [$($t.page)] clipped_entries=$($t.clipped_entries) scrolling=[$($t.scrolling_tables)] picture=$($t.picture)" }
   foreach($c0 in ($cells | Select-Object -First 300)){ Say "CLIPPED ${tag} page $($c0.page_index) [$($c0.page)] grid=$($c0.grid) column=[$($c0.column)] kind=[$($c0.kind)] text=[$($c0.text)]" }
   foreach($l in ($st | Select-Object -First 300)){ Say "TABLEFIT ${tag} $l" }
+  try{ $wl=@(); foreach($w in @(AllWinsDeep)){ try{ $wl+=("[{0}|{1}|{2},{3},{4}x{5}]" -f $w.Current.Name,$w.Current.ClassName,(SafeI $w.Current.BoundingRectangle.X),(SafeI $w.Current.BoundingRectangle.Y),(SafeI $w.Current.BoundingRectangle.Width),(SafeI $w.Current.BoundingRectangle.Height)) }catch{} }; Say "WINDOWS ${tag}: top-level windows of the app after this sweep ($($wl.Count)): $($wl -join ' ')" }catch{ Say "INFO layout-detail: window list failed: $($_.Exception.Message)" }
+  try{ if($stt -and $stt.PSObject.Properties['windows']){ Say ("WINDOWSTATE ${tag}: app-reported windows " + (($stt.windows | ConvertTo-Json -Compress -Depth 4))) } }catch{}
   return [pscustomobject]@{ cut=[int]$js.pages_with_cut_text; entries=$cells.Count; settle=$st.Count }
 }
 function LD_Run(){
