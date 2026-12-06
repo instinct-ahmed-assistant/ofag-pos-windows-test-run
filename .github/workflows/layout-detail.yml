@@ -1,0 +1,75 @@
+name: "POS l384 layout sweep detail at 125 percent (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [125]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-source-private branch l384 commit a1c4990. This run only runs the released app's own layout sweep and reshapes the result; no app code is changed."
+          "This run tests the RELEASED l384 bytes, downloaded from the release at run time rather than committed: zip 91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117, TRIAL exe 596f33969469a3cae6eeece2cbd1f4446867dec3ba6611b0b29922bb13131e91."
+          "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l384/POS-TRIAL-win-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight (fails fast before any app launch)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zip='./POS-TRIAL-win-x64.zip'
+          $pinZip='91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117'
+          $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+          "PASS zip sha256 matches the pin ($got)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          "PASS zip holds exactly the TRIAL exe"
+          Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
+          "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/layout-detail.ps1
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'App layout sweep with per-page clipped lists, TableFit log and worst-page pictures'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_LAYOUT_DETAIL: '1'
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117 -ExpectExeSha 596f33969469a3cae6eeece2cbd1f4446867dec3ba6611b0b29922bb13131e91 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Artifact path check (l377 rule, never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l384-layout-sweep-detail
+          path: ${{ runner.temp }}/evidence-dpi
+          retention-days: 5
+          if-no-files-found: warn
+
