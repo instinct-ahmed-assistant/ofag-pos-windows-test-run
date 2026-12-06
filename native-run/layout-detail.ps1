@@ -9,17 +9,18 @@ function LD_Collect($tag){
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }
-  $cells=@(); $rank=@()
+  $cells=@(); $rank=@(); $clippages=@()
   foreach($pg in @($js.pages)){
     $c=@($pg.clipped); $pic=''; try{ $pic=[string]$pg.picture }catch{}; $leaf=''; if($pic){ $leaf=Split-Path $pic -Leaf }
     $cw=-1; $cc=-1; try{ if($pg.PSObject.Properties['clip_windows']){ $cw=[int]$pg.clip_windows.visible; $cc=[int]$pg.clip_windows.counted } }catch{}
+    if($c.Count -gt 0){ $clippages+="$($pg.title)(p$($pg.index) $($c.Count))" }
     $rank+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; clipped_entries=$c.Count; picture=$leaf; scrolling_tables=((@($pg.scrolling)) -join ' ; '); clip_visible=$cw; clip_counted=$cc }
     foreach($s in $c){ $parts=([string]$s -split '\|',3); $grid=$parts[0]; $col=$(if($parts.Count -gt 1){ $parts[1] } else { '' }); $txt=$(if($parts.Count -gt 2){ $parts[2] } else { '' })
       $kind='cell text wider than its cell'; if($txt -match '^\[edge\] '){ $kind='cell partly outside the visible area (edge)'; $txt=$txt.Substring(7) } elseif($txt -match '\[need [0-9.]+ px, box'){ $kind='header: longest word wider than its box' }
       $cells+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; grid=$grid; column=$col; kind=$kind; text=(LD_Trunc $txt 90); row='not recorded by the app'; picture=$leaf } }
   }
   try{ $kn=@(); if(@($js.pages).Count -gt 0){ $kn=@($js.pages[0].PSObject.Properties.Name) }; Say "PAGEKEYS ${tag}: page fields in the sweep file: $($kn -join ',')" }catch{}
-  $exc=@(); $gtab=0
+  $exc=@(); $gtab=0; $gwide=0; $noscr=@(); $insidefail=@()
   foreach($pg2 in @($js.pages)){
     $geo=@()
     foreach($nm in @('geometry','tables','grids')){
@@ -27,12 +28,22 @@ function LD_Collect($tag){
     }
     if($geo.Count -eq 0){ Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] no per-table geometry in the record" }
     foreach($g in $geo){
-      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) row_details=$($g.row_details) scrolls=$($g.scrolls) extent=$($g.extent) viewport=$($g.viewport)"
+      $ins=''; foreach($inm in @('visible_inside','columns_inside','inside_columns','visible_in_viewport')){ try{ if($g.PSObject.Properties[$inm] -and ([string]$g.$inm) -ne ''){ $ins=[string]$g.$inm; break } }catch{} }
+      $insbit=''; if($ins -ne ''){ $insbit=" visible_inside=$ins" }
+      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) row_details=$($g.row_details) scrolls=$($g.scrolls) extent=$($g.extent) viewport=$($g.viewport)$insbit"
       if(([string]$g.visible_columns) -ne '' -and ([string]$g.columns) -ne ''){ $gtab++; if([int]$g.visible_columns -lt [int]$g.columns){ Say "STOPCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) - a column is hidden on this page"; $exc+="$($g.grid)(p$($pg2.index) $($g.columns)/$($g.visible_columns))" } }
+      if($ins -ne '' -and ([string]$g.columns) -ne ''){ try{ if([int]$ins -lt [int]$g.columns){ Say "INSIDECOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_inside=$ins - a column sits outside the viewport on this page"; $insidefail+="$($g.grid)(p$($pg2.index) $($g.columns)/$ins)" } }catch{} }
+      $ei=-1; $vi=-1; try{ $ei=[int]$g.extent; $vi=[int]$g.viewport }catch{ $ei=-1; $vi=-1 }
+      if($ei -gt $vi -and $vi -ge 0){ $gwide++; if([string]$g.scrolls -ne 'True'){ Say "NOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] extent=$ei viewport=$vi scrolls=$($g.scrolls) - wider than its viewport but not reading as scrolling"; $noscr+="$($g.grid)(p$($pg2.index) $ei/$vi)" } }
     }
   }
   Say "GEOMCHECK ${tag}: tables_read=$gtab tables_with_hidden_columns=$($exc.Count)"
   if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) - $($exc -join ' ')" }
+  if($insidefail.Count -gt 0){ Say "EXCEPTIONS ${tag} inside-viewport: $($insidefail.Count) - $($insidefail -join ' ')" }
+  if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells - $($clippages -join ' ')" }
+  $gatepass=($exc.Count -eq 0 -and $insidefail.Count -eq 0 -and $noscr.Count -eq 0 -and $clippages.Count -eq 0)
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab hidden_columns=$($exc.Count) outside_viewport=$($insidefail.Count) wider_than_viewport=$gwide wider_not_scrolling=$($noscr.Count) pages_with_clipped_cells=$($clippages.Count) clipped_entries_total=$($cells.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - hidden=$($exc.Count) outside_viewport=$($insidefail.Count) wider_not_scrolling=$($noscr.Count) pages_with_clipped=$($clippages.Count)"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8
