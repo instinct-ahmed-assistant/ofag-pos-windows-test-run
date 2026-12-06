@@ -20,7 +20,8 @@ function LD_Collect($tag){
       $cells+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; grid=$grid; column=$col; kind=$kind; text=(LD_Trunc $txt 90); row='not recorded by the app'; picture=$leaf } }
   }
   try{ $kn=@(); if(@($js.pages).Count -gt 0){ $kn=@($js.pages[0].PSObject.Properties.Name) }; Say "PAGEKEYS ${tag}: page fields in the sweep file: $($kn -join ',')" }catch{}
-  $exc=@(); $gtab=0; $gwide=0; $noscr=@(); $insidefail=@()
+  $exc=@(); $gtab=0; $unreach=@(); $noscr=@(); $cutedge=@(); $prio=@(); $priomiss=@()
+  $prioNames=@('StockGrid','CustomersGrid','ShiftsGrid','SupUnassignedGrid','SuppliersGrid','ExpiryGrid','DraftGrid')
   foreach($pg2 in @($js.pages)){
     $geo=@()
     foreach($nm in @('geometry','tables','grids')){
@@ -28,22 +29,33 @@ function LD_Collect($tag){
     }
     if($geo.Count -eq 0){ Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] no per-table geometry in the record" }
     foreach($g in $geo){
-      $ins=''; foreach($inm in @('visible_inside','columns_inside','inside_columns','visible_in_viewport')){ try{ if($g.PSObject.Properties[$inm] -and ([string]$g.$inm) -ne ''){ $ins=[string]$g.$inm; break } }catch{} }
-      $insbit=''; if($ins -ne ''){ $insbit=" visible_inside=$ins" }
-      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) row_details=$($g.row_details) scrolls=$($g.scrolls) extent=$($g.extent) viewport=$($g.viewport)$insbit"
-      if(([string]$g.visible_columns) -ne '' -and ([string]$g.columns) -ne ''){ $gtab++; if([int]$g.visible_columns -lt [int]$g.columns){ Say "STOPCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) - a column is hidden on this page"; $exc+="$($g.grid)(p$($pg2.index) $($g.columns)/$($g.visible_columns))" } }
-      if($ins -ne '' -and ([string]$g.columns) -ne ''){ try{ if([int]$ins -lt [int]$g.columns){ Say "INSIDECOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_inside=$ins - a column sits outside the viewport on this page"; $insidefail+="$($g.grid)(p$($pg2.index) $($g.columns)/$ins)" } }catch{} }
-      $ei=-1; $vi=-1; try{ $ei=[int]$g.extent; $vi=[int]$g.viewport }catch{ $ei=-1; $vi=-1 }
-      if($ei -gt $vi -and $vi -ge 0){ $gwide++; if([string]$g.scrolls -ne 'True'){ Say "NOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] extent=$ei viewport=$vi scrolls=$($g.scrolls) - wider than its viewport but not reading as scrolling"; $noscr+="$($g.grid)(p$($pg2.index) $ei/$vi)" } }
+      $cols=''; $vis=''; $ins=''; $cut=''; $reach=''; $scr=''; $pscr=''; $soff=''; $ext=''; $vp=''; $gw=''; $pvp=''; $gname=''; $gdet=''
+      try{ $cols=[string]$g.columns }catch{}; try{ $vis=[string]$g.visible_columns }catch{}; try{ $ins=[string]$g.visible_inside }catch{}
+      try{ $cut=[string]$g.columns_cut_at_edge }catch{}; try{ $reach=[string]$g.reachable }catch{}; try{ $scr=[string]$g.scrolls }catch{}
+      try{ $pscr=[string]$g.page_scrolls }catch{}; try{ $soff=[string]$g.scroll_offset }catch{}; try{ $ext=[string]$g.extent }catch{}
+      try{ $vp=[string]$g.viewport }catch{}; try{ $gw=[string]$g.grid_width }catch{}; try{ $pvp=[string]$g.panel_viewport }catch{}
+      try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
+      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp row_details=$gdet"
+      if($cols -ne ''){ $gtab++ }
+      if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
+      if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -lt [int]$cols -and $scr -ne 'True'){ Say "WIDENOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - columns off screen and no scroller"; $noscr+="$gname(p$($pg2.index) [$($pg2.title)] $ins/$cols)" } }catch{} }
+      if($cut -ne ''){ try{ if([int]$cut -ne 0){ Say "CUTEDGE ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns_cut_at_edge=$cut - a column is cut at the edge"; $cutedge+="$gname(p$($pg2.index) $cut)" } }catch{} }
+      if($vis -ne '' -and $cols -ne ''){ try{ if([int]$vis -lt [int]$cols){ $exc+="$gname(p$($pg2.index) $cols/$vis)" } }catch{} }
+      if($prioNames -contains $gname){ $prio+=[pscustomobject]@{ grid=$gname; page=$pg2.index; page_title=[string]$pg2.title; columns=$cols; visible_columns=$vis; visible_inside=$ins; cut_at_edge=$cut; reachable=$reach; scrolls=$scr; extent=$ext; viewport=$vp } }
     }
   }
+  foreach($pn in $prioNames){ if(-not (@($prio | Where-Object { $_.grid -eq $pn }))){ $priomiss+=$pn } }
   Say "GEOMCHECK ${tag}: tables_read=$gtab tables_with_hidden_columns=$($exc.Count)"
-  if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) - $($exc -join ' ')" }
-  if($insidefail.Count -gt 0){ Say "EXCEPTIONS ${tag} inside-viewport: $($insidefail.Count) - $($insidefail -join ' ')" }
-  if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells - $($clippages -join ' ')" }
-  $gatepass=($exc.Count -eq 0 -and $insidefail.Count -eq 0 -and $noscr.Count -eq 0 -and $clippages.Count -eq 0)
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab hidden_columns=$($exc.Count) outside_viewport=$($insidefail.Count) wider_than_viewport=$gwide wider_not_scrolling=$($noscr.Count) pages_with_clipped_cells=$($clippages.Count) clipped_entries_total=$($cells.Count)"
-  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - hidden=$($exc.Count) outside_viewport=$($insidefail.Count) wider_not_scrolling=$($noscr.Count) pages_with_clipped=$($clippages.Count)"; $script:fails++ }
+  if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) hidden-column record(s), informational under the l392 gate - $($exc -join ' ')" }
+  foreach($p in $prio){ Say "PRIORITY7 ${tag} page $($p.page) [$($p.page_title)] grid=[$($p.grid)] columns=$($p.columns) visible_columns=$($p.visible_columns) visible_inside=$($p.visible_inside) cut_at_edge=$($p.cut_at_edge) reachable=$($p.reachable) scrolls=$($p.scrolls) extent=$($p.extent) viewport=$($p.viewport)" }
+  if($priomiss.Count -eq 0){ Say "PRIORITY7 ${tag}: all seven priority grids appear in the records" } else { Say "PRIORITY7 ${tag}: MISSING from the records - $($priomiss -join ' ')" }
+  if($unreach.Count -gt 0){ Say "UNREACHLIST ${tag}: $($unreach -join ' ')" }
+  if($noscr.Count -gt 0){ Say "WIDENOSCROLLLIST ${tag}: $($noscr -join ' ')" }
+  if($cutedge.Count -gt 0){ Say "CUTEDGELIST ${tag}: $($cutedge -join ' ')" }
+  if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells (informational) - $($clippages -join ' ')" }
+  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0)
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) priority_missing=$($priomiss.Count)"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8

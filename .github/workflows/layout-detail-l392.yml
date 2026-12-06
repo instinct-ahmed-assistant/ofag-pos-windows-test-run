@@ -1,4 +1,4 @@
-name: "POS l391 CANDIDATE layout sweep detail at 125 percent (manual run, synthetic data only)"
+name: "POS l392 CANDIDATE layout sweep detail at 125 percent (manual run, synthetic data only)"
 on:
   workflow_dispatch:
 permissions:
@@ -16,15 +16,15 @@ jobs:
       - name: Source of record for this run
         shell: pwsh
         run: |
-          "SOURCE OF RECORD: the l391 build from the lead: the default flipped, so a grid hides a column only where a priority entry allows it and every other grid keeps all its columns and scrolls. TableFit.cs changed in this build. This is a diagnostic candidate, not a release; it is fetched from a pre-release asset that is deleted after the run. No app code is changed by this run."
-          "This run tests the l391 CANDIDATE bytes (not a release), downloaded from the pre-release asset at run time rather than committed: zip dbdc698dcf79c8e214239365146f8df4db59ee491a7ea38030275b96f0f21ecb, TRIAL exe 9b5c167876f920c48c044d89d352f916649226d52741274344203c2c3aa8f7fa."
+          "SOURCE OF RECORD: the l392 build from the lead: every table record now carries visible_inside, columns_cut_at_edge, reachable, scrolls, page_scrolls, scroll_offset, extent, viewport, grid_width and panel_viewport, measured by one path that covers main-window pages 0 to 11 as well as windows 100-116, the report and day-review windows and the dashboard pages; plus a TableFit fix for the two shapes that left a column unreachable. This is a diagnostic candidate, not a release; it is fetched from a pre-release asset that is deleted after the run. No app code is changed by this run."
+          "This run tests the l392 CANDIDATE bytes (not a release), downloaded from the pre-release asset at run time rather than committed: zip 9e4d57a796de82c911166923f8ddbeff9d803608e35b9f3d9cc4aebc03bf76ac, TRIAL exe 398c500a6b07861a4193c5042c85e0986cff6444a2796c7ad7e3dc71b1d78f78."
           "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
           "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
       - name: Fetch the released candidate (public release asset, sha256 pinned below)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l391-candidate/POS-TRIAL-win-x64.zip'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l392-candidate/POS-TRIAL-win-x64.zip'
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
           "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
@@ -33,7 +33,7 @@ jobs:
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
           $zip='./POS-TRIAL-win-x64.zip'
-          $pinZip='dbdc698dcf79c8e214239365146f8df4db59ee491a7ea38030275b96f0f21ecb'
+          $pinZip='9e4d57a796de82c911166923f8ddbeff9d803608e35b9f3d9cc4aebc03bf76ac'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -54,7 +54,7 @@ jobs:
         timeout-minutes: 45
         env:
           POS_LAYOUT_DETAIL: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha dbdc698dcf79c8e214239365146f8df4db59ee491a7ea38030275b96f0f21ecb -ExpectExeSha 9b5c167876f920c48c044d89d352f916649226d52741274344203c2c3aa8f7fa -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 9e4d57a796de82c911166923f8ddbeff9d803608e35b9f3d9cc4aebc03bf76ac -ExpectExeSha 398c500a6b07861a4193c5042c85e0986cff6444a2796c7ad7e3dc71b1d78f78 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check (l377 rule, never upload an empty path)
         if: always()
         shell: pwsh
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pos-l391-layout-sweep-detail
+          name: pos-l392-layout-sweep-detail
           path: ${{ runner.temp }}/evidence-dpi
           retention-days: 5
           if-no-files-found: warn
