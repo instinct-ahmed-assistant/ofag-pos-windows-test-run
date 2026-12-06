@@ -7,6 +7,11 @@ function LD_Collect($tag){
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   if(Test-Path $lf){ Copy-Item $lf (Join-Path $dest 'layout-sweep-raw.json') -Force; Say "RAWCOPY ${tag}: the app's sweep file kept before parsing ($((Get-Item $lf).Length) bytes)" } else { Say "RAWCOPY ${tag}: no sweep file at $lf" }
   $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{ Say "RAWPARSE ${tag}: the app's sweep file did not parse: $($_.Exception.Message)" }
+  if($js){ $rc=$null; try{ if($js.PSObject.Properties['record_check']){ $rc=$js.record_check } }catch{}
+    if($rc){ $rcp=''; $rcg=''; try{ $rcp=[string]$rc.pages }catch{}; try{ $rcg=[string]$rc.geometry_tables }catch{}
+      Say "RECORDCHECK ${tag}: the app parsed its own record before writing it - pages=$rcp geometry_tables=$rcg" }
+    else { Say "RECORDCHECK ${tag}: no record_check in the record" }
+    foreach($rn in @('json_invalid','raw_file','raw_text_file','raw_path')){ try{ if($js.PSObject.Properties[$rn] -and ([string]$js.$rn) -ne ''){ Say "RECORDSTUB ${tag}: the app reports $rn = $($js.$rn)" } }catch{} } }
   if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
@@ -37,7 +42,8 @@ function LD_Collect($tag){
       try{ $pscr=[string]$g.page_scrolls }catch{}; try{ $soff=[string]$g.scroll_offset }catch{}; try{ $ext=[string]$g.extent }catch{}
       try{ $vp=[string]$g.viewport }catch{}; try{ $gw=[string]$g.grid_width }catch{}; try{ $pvp=[string]$g.panel_viewport }catch{}
       try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
-      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp row_details=$gdet"
+      $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
+      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
       if($cols -ne ''){ $gtab++ }
       if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
       if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -lt [int]$cols -and $scr -ne 'True'){ Say "WIDENOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - columns off screen and no scroller"; $noscr+="$gname(p$($pg2.index) [$($pg2.title)] $ins/$cols)" } }catch{} }
