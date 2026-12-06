@@ -40,7 +40,7 @@ function LD_Collect($tag){
       $dgr=''; try{ $dgr=[string]$dp.grid }catch{}
       $dst=@(); try{ if($dp.PSObject.Properties['settle']){ $dst=@($dp.settle) } }catch{}
       $dpass=''; try{ $dpass=[string]$dp.pass }catch{}
-      $dg=$null; try{ $dg=([string]$dp.geometry) | ConvertFrom-Json }catch{}
+      $dg=$null; try{ $gv=$dp.geometry; if($gv -is [string]){ if($gv.Trim()){ $dg=$gv | ConvertFrom-Json } } elseif($gv){ $dg=$gv } }catch{}
       $gcol='?'; $gvis='?'; $gdet='?'; $gscr='?'; $gext='?'; $gvp='?'
       if($dg){ try{ $gcol=$dg.columns; $gvis=$dg.visible_columns; $gdet=$dg.row_details; $gscr=$dg.scrolls; $gext=$dg.extent; $gvp=$dg.viewport }catch{} }
       Say "DASHBOARDTAB ${tag} pass=[$dpass] tab $($dp.tab) [$($dp.title)] grid=[$dgr] columns=$gcol visible_columns=$gvis row_details=$gdet scrolls=$gscr extent=$gext viewport=$gvp clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] settle_lines=$($dst.Count) picture=$dlf"
