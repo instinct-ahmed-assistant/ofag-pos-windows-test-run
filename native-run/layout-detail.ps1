@@ -30,6 +30,26 @@ function LD_Collect($tag){
   foreach($l in ($st | Select-Object -First 300)){ Say "TABLEFIT ${tag} $l" }
   try{ $wl=@(); foreach($w in @(AllWinsDeep)){ try{ $wl+=("[{0}|{1}|{2},{3},{4}x{5}]" -f $w.Current.Name,$w.Current.ClassName,(SafeI $w.Current.BoundingRectangle.X),(SafeI $w.Current.BoundingRectangle.Y),(SafeI $w.Current.BoundingRectangle.Width),(SafeI $w.Current.BoundingRectangle.Height)) }catch{} }; Say "WINDOWS ${tag}: top-level windows of the app after this sweep ($($wl.Count)): $($wl -join ' ')" }catch{ Say "INFO layout-detail: window list failed: $($_.Exception.Message)" }
   try{ if($stt -and $stt.PSObject.Properties['windows']){ Say ("WINDOWSTATE ${tag}: app-reported windows " + (($stt.windows | ConvertTo-Json -Compress -Depth 4))) } }catch{}
+  try{
+    $fe=$null; try{ $fe=[System.Windows.Automation.AutomationElement]::FocusedElement }catch{}
+    if($fe){ $fn=''; $fc=''; $fw='none'; try{ $fn=[string]$fe.Current.Name; $fc=[string]$fe.Current.ClassName }catch{}
+      $wk=[System.Windows.Automation.TreeWalker]::ControlViewWalker; $qq=$fe; $hop=0
+      while($qq -and $hop -lt 25){ $pa=$null; try{ $pa=$wk.GetParent($qq) }catch{}; if(-not $pa){ break }
+        try{ $hnd=0; $hnd=[int]$pa.Current.NativeWindowHandle }catch{ $hnd=0 }
+        try{ if($hnd -ne 0 -or $pa.Current.ControlType.ProgrammaticName -eq 'ControlType.Window'){ $fw=("[{0}|{1}]" -f $pa.Current.Name,$pa.Current.ClassName) } }catch{}
+        $qq=$pa; $hop++ }
+      Say "FOCUS ${tag}: focused element [$fn|$fc] top window $fw"
+    } else { Say "FOCUS ${tag}: no focused element readable" }
+  }catch{ Say "INFO layout-detail: focus read failed: $($_.Exception.Message)" }
+  try{
+    $rdb=$null; $rdbw=$null
+    foreach($w in @(AllWinsDeep)){ try{ $rdb=$w.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'RdbGrid_top'))) }catch{ $rdb=$null }; if($rdb){ $rdbw=$w; break } }
+    if($rdb){ $go='?'; try{ $go=[string]$rdb.Current.IsOffscreen }catch{}
+      $wn='?'; $wc='?'; $wo='?'; $wr='?'
+      try{ $wn=[string]$rdbw.Current.Name; $wc=[string]$rdbw.Current.ClassName; $wo=[string]$rdbw.Current.IsOffscreen; $bb=$rdbw.Current.BoundingRectangle; $wr=("{0},{1},{2}x{3}" -f (SafeI $bb.X),(SafeI $bb.Y),(SafeI $bb.Width),(SafeI $bb.Height)) }catch{}
+      Say "RDBGRID ${tag}: RdbGrid_top FOUND; grid offscreen=$go; its top window [$wn|$wc] offscreen=$wo rect=$wr" }
+    else { Say "RDBGRID ${tag}: RdbGrid_top not found in any app window" }
+  }catch{ Say "INFO layout-detail: RdbGrid_top probe failed: $($_.Exception.Message)" }
   return [pscustomobject]@{ cut=[int]$js.pages_with_cut_text; entries=$cells.Count; settle=$st.Count }
 }
 function LD_Run(){
