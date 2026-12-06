@@ -24,6 +24,9 @@ function DW_Grid($sw){
   $out=@(); foreach($r in $rows){ $out+=,@(RowCells $r) }; return ,$out }
 function DW_Progress($sw){ $e=ById $sw 'StocktakeShelfProgress' 4; if(-not $e){ return $null }; $t=[string]$e.Current.Name; $n=@([regex]::Matches($t,'\d+') | ForEach-Object { [int]$_.Value }); return @{ text=$t; n=$n } }
 function DW_ShelfOf($cells){ $v=DW_Val $cells 'الرف'; if($null -eq $v){ return '' }; return $v }
+function DW_Raw($name){ try{ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png raw capture, no neutralising step, so an open popup stays open" }catch{ Say "WARN raw screenshot $name failed: $($_.Exception.Message)" } }
+function DW_Scroller($sw){ try{ foreach($e in @($sw.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $ok=$false; try{ $ok=[bool]$e.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticallyScrollable }catch{}; if($ok){ $r=$e.Current.BoundingRectangle; if($r.Height -gt 300){ return $e } } } }catch{}; return $null }
+function DW_Scroll($sw,$pct){ $e=DW_Scroller $sw; if(-not $e){ Say 'INFO drawer: no vertically scrollable area found in the stocktake window'; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1,[double]$pct); Start-Sleep -Milliseconds 700; return $true }catch{ Say "INFO drawer: scroll to $pct failed: $($_.Exception.Message)"; return $false } }
 function DW_Run(){
   $sw=DW_OpenStocktake; if(-not $sw){ return }
   $title=[string]$sw.Current.Name
@@ -62,7 +65,8 @@ function DW_Run(){
   Check ((BizHeaderIndexNorm $heads 'الرف') -ge 0) 'drawer: the lines grid exposes a column headed الرف'
   foreach($g in $grid){ Say "DIAG drawer: line cells [$($g -join ' | ')]" }
   # step 5: picker
-  $items=DW_Items $sw; Shot 'drawer-picker-open'
+  foreach($pc in 100,75){ if(DW_Scroll $sw $pc){ $it0=DW_Items $sw; DW_Raw "drawer-picker-popup-p$pc"; DW_Collapse $sw } }
+  $items=DW_Items $sw; DW_Raw 'drawer-picker-popup-current'
   Say "DIAG drawer: picker items ($($items.Count)) [$($items -join ' | ')]"
   Check ($items.Count -ge 1 -and $items[0] -like '*كل الأدراج*') 'drawer: the first picker entry is كل الأدراج'
   $bad=@($items | Select-Object -Skip 1 | Where-Object { $_ -notmatch ': معدود \d+ من \d+$' }); Check ($bad.Count -eq 0) "drawer: every later entry reads <shelf>: معدود N من M or بلا رف: معدود N من M (non-matching: $($bad.Count))"
@@ -88,7 +92,7 @@ function DW_Run(){
   # step 9/10: filters
   $beforeText=$pr.text
   [void](DW_Pick $sw 'S1:*'); Start-Sleep 1; $g1=DW_Grid $sw; $m1=0; foreach($it in $items){ if($it -like 'S1: معدود 0 من *'){ $m1=[int]([regex]::Match($it,'من (\d+)$').Groups[1].Value) } }
-  Shot 'drawer-s1-selected'
+  Shot 'drawer-s1-selected'; foreach($pc in 55,70,85,100){ if(DW_Scroll $sw $pc){ DW_Raw "drawer-s1-narrowed-p$pc" } }
   Check (($g1.Count -eq $m1) -and $m1 -ge 1) "drawer: S1 filter shows $($g1.Count) rows, entry said $m1"
   Check (@($g1 | Where-Object { (DW_ShelfOf $_) -ne 'S1' }).Count -eq 0) 'drawer: every row under the S1 filter has الرف = S1'
   $pr2=DW_Progress $sw; Check ($pr2.text -eq $beforeText) 'drawer: the progress line is unchanged by the filter (it summarises the whole count)'
