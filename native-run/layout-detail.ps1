@@ -3,9 +3,11 @@
 function LD_Trunc($t,$n){ $s=[string]$t; $s=($s -replace '[\r\n\t]+',' ').Trim(); if($s.Length -gt $n){ return $s.Substring(0,$n)+'...' } return $s }
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
-  $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{}
-  if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null }
-  $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag; $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+  $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  if(Test-Path $lf){ Copy-Item $lf (Join-Path $dest 'layout-sweep-raw.json') -Force; Say "RAWCOPY ${tag}: the app's sweep file kept before parsing ($((Get-Item $lf).Length) bytes)" } else { Say "RAWCOPY ${tag}: no sweep file at $lf" }
+  $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{ Say "RAWPARSE ${tag}: the app's sweep file did not parse: $($_.Exception.Message)" }
+  if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }
