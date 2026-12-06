@@ -38,7 +38,7 @@ jobs:
           "PASS zip holds exactly the TRIAL exe"
       - name: Parse gate (blocking, before any app launch)
         shell: pwsh
-        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/layout-detail.ps1,./native-run/drawer-steps.ps1
       - name: Login, a one-line sale, Operations window, invoice template tab, XPS at 210 and 80 mm, then a five-line sale and the same print (no layout sweep, no pages sweep)
         shell: pwsh
         timeout-minutes: 30
