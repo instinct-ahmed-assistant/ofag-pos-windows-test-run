@@ -5,14 +5,15 @@ function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
   $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{}
   if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null }
-  $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag; $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'
-  foreach($d in $dest,$worst,$allp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
+  $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag; $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+  foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }
   $cells=@(); $rank=@()
   foreach($pg in @($js.pages)){
     $c=@($pg.clipped); $pic=''; try{ $pic=[string]$pg.picture }catch{}; $leaf=''; if($pic){ $leaf=Split-Path $pic -Leaf }
-    $rank+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; clipped_entries=$c.Count; picture=$leaf; scrolling_tables=((@($pg.scrolling)) -join ' ; ') }
+    $cw=-1; $cc=-1; try{ if($pg.PSObject.Properties['clip_windows']){ $cw=[int]$pg.clip_windows.visible; $cc=[int]$pg.clip_windows.counted } }catch{}
+    $rank+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; clipped_entries=$c.Count; picture=$leaf; scrolling_tables=((@($pg.scrolling)) -join ' ; '); clip_visible=$cw; clip_counted=$cc }
     foreach($s in $c){ $parts=([string]$s -split '\|',3); $grid=$parts[0]; $col=$(if($parts.Count -gt 1){ $parts[1] } else { '' }); $txt=$(if($parts.Count -gt 2){ $parts[2] } else { '' })
       $kind='cell text wider than its cell'; if($txt -match '^\[edge\] '){ $kind='cell partly outside the visible area (edge)'; $txt=$txt.Substring(7) } elseif($txt -match '\[need [0-9.]+ px, box'){ $kind='header: longest word wider than its box' }
       $cells+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; grid=$grid; column=$col; kind=$kind; text=(LD_Trunc $txt 90); row='not recorded by the app'; picture=$leaf } }
@@ -24,10 +25,24 @@ function LD_Collect($tag){
   foreach($t in $top){ $k++; if($t.picture){ $src=Join-Path $ld $t.picture; if(Test-Path $src){ Copy-Item $src (Join-Path $worst (('{0:00}-' -f $k) + $t.picture)) -Force } } }
   $st=@(); $stt=StateRead; if($stt -and $stt.PSObject.Properties['settle']){ $st=@($stt.settle) }
   Set-Content -Path (Join-Path $dest 'tablefit-settle.txt') -Value $st -Encoding UTF8
-  Say "LAYOUTSWEEP ${tag}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent) clipped_entries=$($cells.Count) tablefit_lines_in_state_file=$($st.Count) worst_pictures=$(@(Get-ChildItem $worst -Filter *.png -ErrorAction SilentlyContinue).Count) all_pictures=$(@(Get-ChildItem $allp -Filter *.png -ErrorAction SilentlyContinue).Count)"
-  foreach($t in ($rank | Select-Object -First 12)){ Say "LAYOUTRANK ${tag} page $($t.page_index) [$($t.page)] clipped_entries=$($t.clipped_entries) scrolling=[$($t.scrolling_tables)] picture=$($t.picture)" }
+  Say "LAYOUTSWEEP ${tag}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent) clipped_entries=$($cells.Count) clip_scope=$($js.clip_scope) tablefit_lines_in_state_file=$($st.Count) worst_pictures=$(@(Get-ChildItem $worst -Filter *.png -ErrorAction SilentlyContinue).Count) all_pictures=$(@(Get-ChildItem $allp -Filter *.png -ErrorAction SilentlyContinue).Count)"
+  $pairs=@($rank | Where-Object { $_.clip_visible -ge 0 } | ForEach-Object { "($($_.clip_visible) visible/$($_.clip_counted) counted)" } | Sort-Object -Unique)
+  Say "CLIPSCOPE ${tag}: clip_scope=$($js.clip_scope) pages=$($rank.Count) windows_seen_vs_counted_per_page=$($pairs -join ' ')"
+  foreach($t in ($rank | Select-Object -First 12)){ Say "LAYOUTRANK ${tag} page $($t.page_index) [$($t.page)] clipped_entries=$($t.clipped_entries) clip_windows=$($t.clip_visible)/$($t.clip_counted) scrolling=[$($t.scrolling_tables)] picture=$($t.picture)" }
   foreach($c0 in ($cells | Select-Object -First 300)){ Say "CLIPPED ${tag} page $($c0.page_index) [$($c0.page)] grid=$($c0.grid) column=[$($c0.column)] kind=[$($c0.kind)] text=[$($c0.text)]" }
   foreach($l in ($st | Select-Object -First 300)){ Say "TABLEFIT ${tag} $l" }
+  $dash=@($js.pages | Where-Object { $_.PSObject.Properties['dashboard_pages'] })
+  foreach($d in $dash){
+    Say "DASHBOARD ${tag} page $($d.index) [$($d.title)] cut=$([bool]$d.cut) clip_windows=$($d.clip_windows.visible)/$($d.clip_windows.counted) dashboard_pages=$(@($d.dashboard_pages).Count)"
+    foreach($dp in @($d.dashboard_pages)){
+      $dcl=@($dp.clipped); $dsc=@($dp.scrolling); $dpic=[string]$dp.picture; $dlf=''; if($dpic){ $dlf=Split-Path $dpic -Leaf }
+      Say "DASHBOARDTAB ${tag} tab $($dp.tab) [$($dp.title)] clipped_entries=$($dcl.Count) sideways_scroll=[$($dsc -join ',')] picture=$dlf"
+      foreach($x in $dcl){ Say "DASHBOARDCLIP ${tag} tab $($dp.tab) [$($dp.title)] $(LD_Trunc $x 160)" }
+    }
+    foreach($dp in @($d.dashboard_pages)){ $dpic=[string]$dp.picture; if($dpic){ $src=Join-Path $ld (Split-Path $dpic -Leaf); if(Test-Path $src){ Copy-Item $src (Join-Path $dashp (Split-Path $dpic -Leaf)) -Force } } }
+  }
+  if(Test-Path $ld){ foreach($f in @(Get-ChildItem -Path $ld -Filter 'page-150-*.png' -ErrorAction SilentlyContinue)){ Copy-Item $f.FullName (Join-Path $dashp $f.Name) -Force } }
+  if($dash.Count -eq 0){ Say "DASHBOARD ${tag}: no dashboard record in the sweep file" }
   try{ $wl=@(); foreach($w in @(AllWinsDeep)){ try{ $wl+=("[{0}|{1}|{2},{3},{4}x{5}]" -f $w.Current.Name,$w.Current.ClassName,(SafeI $w.Current.BoundingRectangle.X),(SafeI $w.Current.BoundingRectangle.Y),(SafeI $w.Current.BoundingRectangle.Width),(SafeI $w.Current.BoundingRectangle.Height)) }catch{} }; Say "WINDOWS ${tag}: top-level windows of the app after this sweep ($($wl.Count)): $($wl -join ' ')" }catch{ Say "INFO layout-detail: window list failed: $($_.Exception.Message)" }
   try{ if($stt -and $stt.PSObject.Properties['windows']){ Say ("WINDOWSTATE ${tag}: app-reported windows " + (($stt.windows | ConvertTo-Json -Compress -Depth 4))) } }catch{}
   try{
