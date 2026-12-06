@@ -241,6 +241,17 @@ function RO_ActionTest($label,$tab0,$n0,$w0){
   if($invOk){ Say "ACTIONWINDOW rail-only: [$label] opened on Invoke: windows [$wins0] then [$winsI], visible controls $vis0 then $visI" }
   RO_CloseNew $wins0
   Start-Sleep -Milliseconds 900
+  # l382 (Main, 6 Dec): the window Invoke opened is not a top-level window, so RO_CloseNew cannot close it, and in
+  # 47587491965 the Space step therefore measured on top of an open window: the tree grew by the same amount on Invoke
+  # and again on Space. Leave the page first, so Space is tested from the state a colleague's keyboard would be in, and
+  # take the baseline after leaving.
+  $bk=@(RailItems)
+  if($bk.Count -gt 0 -and $bk[0].Label -ne $label){
+    $tbk=RO_Tab
+    try{ $bk[0].El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO rail-only: leaving the page before the Space step threw: $($_.Exception.Message)" }
+    [void](RO_WaitTab $tbk 4000); Start-Sleep -Milliseconds 700
+    $tabI=RO_Tab; $nI=@(RailItems).Count
+    Say ("ACTION {0} rail-only: left the window before the Space step, now tab=[{1}] main_elements={2}" -f $label,$tabI,(RO_DescN)) }
   $winsK0=RO_Wins; $visK0=RO_VisN; $descK0=RO_DescN
   $it=RO_ActFresh $label; $sp=$false
   if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; $hasFoc=$false; try{ $hasFoc=[bool]$it.El.Current.HasKeyboardFocus }catch{}; Say ("ACTION {0} rail-only: focus_set=True has_keyboard_focus={1}" -f $label,$hasFoc); [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$hasFoc }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
