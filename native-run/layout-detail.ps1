@@ -7,7 +7,9 @@ function LD_Collect($tag){
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   if(Test-Path $lf){ Copy-Item $lf (Join-Path $dest 'layout-sweep-raw.json') -Force; Say "RAWCOPY ${tag}: the app's sweep file kept before parsing ($((Get-Item $lf).Length) bytes)" } else { Say "RAWCOPY ${tag}: no sweep file at $lf" }
   $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{ Say "RAWPARSE ${tag}: the app's sweep file did not parse: $($_.Exception.Message)" }
-  if($js){ $rc=$null; try{ if($js.PSObject.Properties['record_check']){ $rc=$js.record_check } }catch{}
+  if($js){ $rs=''; $rf=''; try{ if($js.PSObject.Properties['records_serialized']){ $rs=[string]$js.records_serialized } }catch{}; try{ if($js.PSObject.Properties['record_failures']){ $rf=($js.record_failures | ConvertTo-Json -Compress -Depth 4) } }catch{}
+    if($rs -ne '' -or $rf -ne ''){ Say "SERIALIZER ${tag}: records_serialized=$rs record_failures=$rf" }
+    $rc=$null; try{ if($js.PSObject.Properties['record_check']){ $rc=$js.record_check } }catch{}
     if($rc){ $rcp=''; $rcg=''; try{ $rcp=[string]$rc.pages }catch{}; try{ $rcg=[string]$rc.geometry_tables }catch{}
       Say "RECORDCHECK ${tag}: the app parsed its own record before writing it - pages=$rcp geometry_tables=$rcg" }
     else { Say "RECORDCHECK ${tag}: no record_check in the record" }
