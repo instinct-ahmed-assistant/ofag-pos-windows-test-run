@@ -37,6 +37,15 @@ function RO_SyncCase($label){
   $before=@(RailItems).Count
   $u0=RO_UiState
   Say ("SYNCPAGE rail-only: before, rail items={0} tab=[{1}] rail_nav_checked={2} rail_sync_blocked={3}" -f $before,$(if($u0){$u0.sel_tab}else{RO_Tab}),$(if($u0){$u0.rail_nav_checked}else{'n/a'}),$(if($u0){$u0.rail_sync_blocked}else{'n/a'}))
+  # l382 (Main, 6 Dec): the run usually arrives here sitting on this very page, because it is the last page item PASS1
+  # drives, and selecting the page you are already on moves nothing. Run 47586649011 failed the case for that reason
+  # alone. Leave it first, so what is tested is Select() and not a no-op.
+  $leave=@(RailItems)
+  if($leave.Count -gt 0 -and $leave[0].Label -ne $label){
+    $tl=RO_Tab
+    try{ $leave[0].El.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "SYNCPAGE INFO rail-only: leaving to [$($leave[0].Label)] before the case threw: $($_.Exception.Message)" }
+    [void](RO_WaitTab $tl 4000); Start-Sleep -Milliseconds 600
+    Say ("SYNCPAGE rail-only: left the page before the case, now on tab=[{0}]" -f (RO_Tab)) }
   $item=RO_Fresh $label
   if(-not $item.El){ Say "SYNCPAGE FAIL rail-only: [$label] is not in the live rail ($($item.Hit) match of $($item.N) items), so the case cannot run"; $script:fails++; return }
   $tabBefore=RO_Tab
@@ -211,16 +220,16 @@ function RO_ActionTest($label,$tab0,$n0,$w0){
   # Invoke alone opens the window and that Space on the focused button also opens it. Both results are reported per item.
   $it=RO_ActFresh $label
   if(-not $it.El){ Say "ACTION rail-only: [$label] is not in the live rail ($($it.Hit) match of $($it.N) items)"; $script:fails++; return [pscustomobject]@{ Verdict='ABSENT'; Key=$false; Invoke=$false; Patterns='none' } }
+  $wins0=RO_Wins; $vis0=RO_VisN; $desc0=RO_DescN
   $pats=Patterns $it.El
   $type=[string]$it.El.Current.ControlType.ProgrammaticName
   $name=[string]$it.El.Current.Name
   $hasInv=($pats -like '*Invoke*')
   $hasSel=($pats -like '*SelectionItem*')
-  Say ("ACTION {0} rail-only: control_type={1} name=[{2}] patterns=[{3}]" -f $label,$type,$name,$pats)
+  Say ("ACTION {0} rail-only: control_type={1} name=[{2}] patterns=[{3}] before_main_elements={4} before_visible_controls={5} before_windows=[{6}] before_tab=[{7}]" -f $label,$type,$name,$pats,$desc0,$vis0,$wins0,$tab0)
   Check ($type -eq 'ControlType.Button') "rail-only: [$label] is reported as a Button, not a radio button (control_type=$type)"
   Check $hasInv "rail-only: [$label] exposes InvokePattern, so a screen reader can activate it (patterns=[$pats])"
   Check (-not $hasSel) "rail-only: [$label] no longer exposes SelectionItemPattern, so it does not claim to be a page (patterns=[$pats])"
-  $wins0=RO_Wins; $vis0=RO_VisN; $desc0=RO_DescN
   $inv=$false
   $it=RO_ActFresh $label
   if($it.El){ try{ $it.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $inv=$true }catch{ Say "INFO rail-only: [$label] Invoke() threw: $($_.Exception.Message)" } }
@@ -233,8 +242,8 @@ function RO_ActionTest($label,$tab0,$n0,$w0){
   RO_CloseNew $wins0
   Start-Sleep -Milliseconds 900
   $winsK0=RO_Wins; $visK0=RO_VisN; $descK0=RO_DescN
-  $it=RO_Fresh $label; $sp=$false
-  if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$true }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
+  $it=RO_ActFresh $label; $sp=$false
+  if($it.El){ try{ $it.El.SetFocus(); Start-Sleep -Milliseconds 350; $hasFoc=$false; try{ $hasFoc=[bool]$it.El.Current.HasKeyboardFocus }catch{}; Say ("ACTION {0} rail-only: focus_set=True has_keyboard_focus={1}" -f $label,$hasFoc); [System.Windows.Forms.SendKeys]::SendWait(' '); $sp=$hasFoc }catch{ Say "INFO rail-only: [$label] focus or Space failed: $($_.Exception.Message)" } }
   Start-Sleep -Milliseconds 2200
   $tabK=RO_Tab; $nK=@(RailItems).Count; $winsK=RO_Wins; $visK=RO_VisN; $descK=RO_DescN
   Say ("ACTION {0} rail-only: space_sent={1} tab=[{2}] items={3} visible_controls={4} main_elements={5} windows=[{6}]" -f $label,$sp,$tabK,$nK,$visK,$descK,$winsK)
@@ -244,6 +253,7 @@ function RO_ActionTest($label,$tab0,$n0,$w0){
   Start-Sleep -Milliseconds 900
   Neutral
   Check $invOk "rail-only: [$label] opens its window on InvokePattern.Invoke alone (main-window elements $desc0 then $descI, windows [$wins0] then [$winsI], visible controls $vis0 then $visI)"
+  if(-not $sp){ Say "NOTEXECUTED rail-only: [$label] Space was never sent, so the keyboard result for this item is unknown"; $script:notexec++ }
   Check $keyOk "rail-only: [$label] also reacts to Space on the focused button (main-window elements $descK0 then $descK, windows [$winsK0] then [$winsK], visible controls $visK0 then $visK)"
   $verdict='BOTH'
   if($invOk -and -not $keyOk){ $verdict='INVOKE_ONLY' }
