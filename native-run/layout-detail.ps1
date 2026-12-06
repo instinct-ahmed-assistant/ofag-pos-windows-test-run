@@ -19,6 +19,7 @@ function LD_Collect($tag){
       $cells+=[pscustomobject]@{ page_index=$pg.index; page=$pg.title; grid=$grid; column=$col; kind=$kind; text=(LD_Trunc $txt 90); row='not recorded by the app'; picture=$leaf } }
   }
   try{ $kn=@(); if(@($js.pages).Count -gt 0){ $kn=@($js.pages[0].PSObject.Properties.Name) }; Say "PAGEKEYS ${tag}: page fields in the sweep file: $($kn -join ',')" }catch{}
+  $exc=@(); $gtab=0
   foreach($pg2 in @($js.pages)){
     $geo=@()
     foreach($nm in @('geometry','tables','grids')){
@@ -27,9 +28,11 @@ function LD_Collect($tag){
     if($geo.Count -eq 0){ Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] no per-table geometry in the record" }
     foreach($g in $geo){
       Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) row_details=$($g.row_details) scrolls=$($g.scrolls) extent=$($g.extent) viewport=$($g.viewport)"
-      if(([string]$g.visible_columns) -ne '' -and ([string]$g.columns) -ne ''){ if([int]$g.visible_columns -lt [int]$g.columns){ Say "STOPCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) - a column is hidden on this page" } }
+      if(([string]$g.visible_columns) -ne '' -and ([string]$g.columns) -ne ''){ $gtab++; if([int]$g.visible_columns -lt [int]$g.columns){ Say "STOPCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($g.grid)] columns=$($g.columns) visible_columns=$($g.visible_columns) - a column is hidden on this page"; $exc+="$($g.grid)(p$($pg2.index) $($g.columns)/$($g.visible_columns))" } }
     }
   }
+  Say "GEOMCHECK ${tag}: tables_read=$gtab tables_with_hidden_columns=$($exc.Count)"
+  if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) - $($exc -join ' ')" }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8
