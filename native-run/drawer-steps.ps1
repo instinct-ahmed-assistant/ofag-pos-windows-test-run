@@ -14,7 +14,7 @@ function DW_OpenStocktake(){
 function DW_Items($sw){
   $names=@(); $cb=ById $sw 'StocktakeShelf' 4; if(-not $cb){ return $null }
   try{ $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 800
-    foreach($w in @(AllWinsDeep)){ $li=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))); if($li.Count -gt 0){ $names=@($li | ForEach-Object { [string]$_.Current.Name }); break } }
+    foreach($w in @(AllWinsDeep)){ $li=@($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))); if($li.Count -gt 0){ $names=@($li | ForEach-Object { [string]$_.Current.Name } | Select-Object -Unique); Say "DIAG drawer: UIA ListItems=$($li.Count) distinct=$($names.Count) (each entry is exposed twice, once as the item and once as its inner element; entries are distinct strings so de-duplicated by name)"; break } }
   }catch{ Say "INFO drawer: reading picker items failed: $($_.Exception.Message)" }
   return ,$names }
 function DW_Collapse($sw){ $cb=ById $sw 'StocktakeShelf' 2; if($cb){ try{ $cb.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() }catch{} }; Start-Sleep -Milliseconds 400 }
