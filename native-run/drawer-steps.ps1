@@ -4,7 +4,9 @@ function DW_Key($c){ $s=[string]$c; $i=$s.IndexOf(':'); if($i -lt 0){ return '' 
 function DW_Val($cells,$hdr){ $t=BizArNorm $hdr; foreach($c in @($cells)){ if((DW_Key $c) -eq $t){ $s=[string]$c; return $s.Substring($s.IndexOf(':')+1).Trim() } }; return $null }
 function DW_OpenStocktake(){
   if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'drawer-inv' 'ProductGrid')){ Say 'FAIL drawer: could not open the Products page'; $script:fails++; return $null }
-  $b=ProcBtn $main '*الجرد الفعلي*'; if(-not $b){ Say 'FAIL drawer: stocktake button not found'; $script:fails++; return $null }
+  $b=ProcBtn $main '*الجرد الفعلي*'
+  if(-not $b){ [void](Pick 'InvSearchBox' 4); $mx=ById $main 'InvMoreExpander' 4; if($mx){ try{ $mx.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); $script:moreExpanded=$true; Start-Sleep -Milliseconds 900 }catch{ Say "INFO drawer: expanding the More panel failed: $($_.Exception.Message)" } } else { Say 'INFO drawer: InvMoreExpander not found' }; $b=ProcBtn $main '*الجرد الفعلي*' }
+  if(-not $b){ Say 'FAIL drawer: stocktake button not found'; $script:fails++; return $null }
   try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL drawer: invoke stocktake: $($_.Exception.Message)"; $script:fails++; return $null }
   Start-Sleep 3; $sw=$null; $end=(Get-Date).AddSeconds(15); do{ foreach($x in @(AllWinsDeep)){ try{ if(ById $x 'StocktakeBatches' 0){ $sw=$x; break } }catch{} }; if(-not $sw){ Start-Sleep -Milliseconds 600 } }while(-not $sw -and (Get-Date) -lt $end)
   if(-not $sw){ Say 'FAIL drawer: the stocktake window did not open'; $script:fails++; Shot 'drawer-not-open' }
