@@ -20,7 +20,7 @@ function StPick($w,$user){ $r=StRow $w $user; if(-not $r.row){ return $false }; 
 function StForced(){ return (WinByTitle 'كلمة المرور المؤقتة' 6) }
 function StLoginTry($user,$pw,$tag){
   $u=ById $main 'LoginUsername' 15; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
-  if(-not ($u -and $pb -and $lb)){ try{ $null=LoginProbe "staff-$tag-login-miss" $true }catch{ Say "INFO staff: $tag login probe failed: $($_.Exception.Message)" }; Say "INFO staff: $tag login ids not found"; return 'noids' }
+  if(-not ($u -and $pb -and $lb)){ Say "INFO staff: $tag login ids not found"; return 'noids' }
   [void](BringFg); try{ $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user) }catch{}
   $pb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
   $tr=TypeSecret $pw { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }
@@ -499,24 +499,31 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
       if(($shiftTxt -match 'لا توجد وردية مفتوحة') -or ($shiftTxt -notmatch 'وردية مفتوحة')){
         $pay0=ById $main 'Pay' 4
         if($pay0){
+          # l434 (Main, 3:06 PM): the step must prove that no save confirmation appeared at all in this press, not only that the first box it read was the refusal. A
+          # confirmation that opened and closed before the read would pass a first-box check, so every dialog is watched from the press until the refusal is up, and any
+          # save confirmation anywhere in that window fails the step by name.
+          $seen=@(); $refusal=$null; $end=(Get-Date).AddSeconds(12)
           try{ $pay0.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag the no-shift pay attempt failed: $($_.Exception.Message)" }
-          # l434 (Main, 2:50 PM): the shift is now checked before the save confirmation, so with no shift open the first thing the cashier sees has to be the refusal.
-          # The run before this one showed the till asking «حفظ بيع نقدي بقيمة 15.00 ج.م؟» first and refusing only after a yes, which asks a cashier to confirm saving a
-          # sale that cannot be saved. This reads the FIRST dialog and nothing else: a save confirmation in that position is the defect and fails here, instead of being
-          # pressed through and the refusal after it counted as the right sequence.
-          $m0=WaitModal 10
-          if($m0){
-            $t0=[string]$m0.Current.Name; $b0=(@(WinBoxStatics $m0) -join ' / ')
-            Say "MODAL items-$tag-noshift title=[$t0] text=[$b0]"; Shot "items-$tag-noshift"; Dump $m0 "items-$tag-noshift"
-            $isConfirm=(($t0 -like '*تأكيد البيع*') -or ($b0 -like '*حفظ بيع*'))
-            $isRefusal=(($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*'))
-            Say "GUARD staff: $tag first dialog after Pay with no shift open: title=[$t0] body=[$b0]; save confirmation=$isConfirm refusal=$isRefusal"
-            Check (-not $isConfirm) "staff: $tag the till never asks to save a sale it cannot save: the first dialog after Pay with no shift open is not the save confirmation (title [$t0] text [$b0])"
-            Check $isRefusal "staff: $tag the refusal comes first, before any confirmation, and says why (title [$t0] text [$b0])"
-            $script:curModal=$m0; [void](ModalDismiss "items-$tag-noshift"); Start-Sleep 1
+          do{
+            $mm=FindModal
+            if($mm){ $st=''; $sb=''
+              try{ $st=[string]$mm.Current.Name; $sb=(@(WinBoxStatics $mm) -join ' / ') }catch{}
+              $key="$st|$sb"
+              if($seen -notcontains $key){ $seen+=$key; Say "MODAL-WATCH items-$tag-noshift saw a dialog: title=[$st] text=[$sb]" }
+              if(($st -like '*لم يتم الإجراء*') -and ($sb -like '*افتح ورديتك قبل البيع*')){ $refusal=$mm; break }
+              if(($st -like '*تأكيد البيع*') -or ($sb -like '*حفظ بيع*')){ break } }
+            Start-Sleep -Milliseconds 120
+          } while((Get-Date) -lt $end)
+          $confSeen=@($seen | Where-Object { ($_ -like '*تأكيد البيع*') -or ($_ -like '*حفظ بيع*') })
+          Check ($confSeen.Count -eq 0) "staff: $tag no save confirmation appears at all while the sale is refused ($($seen.Count) dialog(s) seen in the press: [$($seen -join ' | ')])"
+          if($refusal){
+            $t0=[string]$refusal.Current.Name; $b0=(@(WinBoxStatics $refusal) -join ' / ')
+            Say "MODAL items-$tag-noshift title=[$t0] text=[$b0]"; Shot "items-$tag-noshift"; Dump $refusal "items-$tag-noshift"
+            Check (($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*')) "staff: $tag a sale with no shift open is refused first, before any confirmation, and the refusal says why (title [$t0] text [$b0])"
+            $script:curModal=$refusal; [void](ModalDismiss "items-$tag-noshift"); Start-Sleep 1
             $left0=@(Rows 'CartGrid').Count
             Check ($left0 -ge 1) "staff: $tag the refused sale left the cart alone (cart rows $left0)"
-          } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no dialog appeared at all (label read [$shiftTxt])"; $script:fails++ }
+          } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no refusal dialog appeared (dialogs seen: [$($seen -join ' | ')])"; $script:fails++ }
         } else { Say "FAIL staff: $tag the Pay button is not in the tree, so the no-shift refusal could not be exercised"; $script:fails++ }
       } else { Say "GUARD staff: $tag conclusion: a shift is open on this till (label read [$shiftTxt]), so the no-shift refusal cannot be exercised here and nothing was attempted" }
       $sold=$false; $pay=ById $main 'Pay' 4
