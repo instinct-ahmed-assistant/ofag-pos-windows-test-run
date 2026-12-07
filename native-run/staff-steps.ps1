@@ -418,6 +418,29 @@ function StaffSteps(){
 # blamed on the role. The tab, the item card and the sale are read from the accessible tree and from pictures; the build's
 # own uistate fields are printed beside them as a second reading and the report says which one was relied on.
 function ItemCardButtons(){ try{ $bs=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); return @($bs | Where-Object { try{ ([string]$_.Current.Name) -like 'بطاقة الصنف*' }catch{ $false } }) }catch{ return @() } }
+# l438 (Main, 5:10 PM): the permission sale must run with a shift open for that account, so the only thing the till can refuse it for is
+# the permission. Opening the shift on the till page itself keeps the cart: OpeningCash and OpenShiftButton sit on the sales panel.
+function StShiftOpen($tag){
+  $before=ValTxt 'ShiftStatusLabel'; Say "DIAG staff: $tag shift before the permission sale [$before]"
+  if(($before -like '*وردية مفتوحة*') -and ($before -notlike '*لا توجد وردية*')){ Say "INFO staff: $tag a shift is already open, so nothing is opened [$before]"; return $true }
+  $cash=ById $main 'OpeningCash' 4
+  if($cash){ try{ $cash.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('50') }catch{ Say "INFO staff: $tag could not set the opening cash: $($_.Exception.Message)" } }
+  else { Say "FAIL staff: $tag OpeningCash is not in the tree, so a shift cannot be opened for the permission sale"; $script:fails++; return $false }
+  $ob=ById $main 'OpenShiftButton' 4
+  if(-not $ob){ Say "FAIL staff: $tag OpenShiftButton is not in the tree, so a shift cannot be opened for the permission sale"; $script:fails++; return $false }
+  try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag open shift press failed: $($_.Exception.Message)" }
+  Start-Sleep 2
+  $m=FindModal
+  if($m){ $mt=''; $mb=''
+    try{ $mt=[string]$m.Current.Name; $mb=(@(WinBoxStatics $m) -join ' / ') }catch{}
+    Say "MODAL staff: $tag open shift title=[$mt] text=[$mb]"; Shot "items-$tag-openshift"
+    $script:curModal=$m; [void](ModalDismiss "items-$tag-openshift"); Start-Sleep 1 }
+  $after=ValTxt 'ShiftStatusLabel'; Say "DIAG staff: $tag shift after the open press [$after]"
+  $ok=(($after -like '*وردية مفتوحة*') -and ($after -notlike '*لا توجد وردية*'))
+  Check $ok "staff: $tag the shift is open for this account before the permission sale, so the only refusal left is the permission (label [$after])"
+  return $ok
+}
+
 function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
   try{
     $s=StLoginTry $user $tmpPw "$tag-temp"; Say "INFO staff: $tag first sign-in state [$s]"
@@ -526,20 +549,51 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
           } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no refusal dialog appeared (dialogs seen: [$($seen -join ' | ')])"; $script:fails++ }
         } else { Say "FAIL staff: $tag the Pay button is not in the tree, so the no-shift refusal could not be exercised"; $script:fails++ }
       } else { Say "GUARD staff: $tag conclusion: a shift is open on this till (label read [$shiftTxt]), so the no-shift refusal cannot be exercised here and nothing was attempted" }
-      $sold=$false; $pay=ById $main 'Pay' 4
-      if($pay){
-        try{ $pay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag pay failed: $($_.Exception.Message)" }
-        $m=WaitModal 10
-        if($m){ $script:curModal=$m; $d=ModalDescs $m; $y=$null
-          if(Get-Command XPickButton -ErrorAction SilentlyContinue){ $y=XPickButton $d 'yes'; if(-not $y){ $y=XPickButton $d 'ok' } }
-          if(-not $y){ $y=@($d | Where-Object { $t=[string]$_.type; ($t -like '*Button*') -and ((([string]$_.name) -match '^&?(Yes|نعم)$') -or (([string]$_.id) -match '^(6|CommandButton_6)$')) }) | Select-Object -First 1 }
-          if($y){ [void](PressDesc $y "items-$tag-sale" 'Yes'); Start-Sleep 3; $sold=$true }
-          else { Say "FAIL staff: $tag the sale confirmation has no Yes/OK button identified; nothing pressed; text [$((@(WinBoxStatics $m)) -join ' / ')]"; $script:fails++; [void](ModalDismiss "items-$tag-sale") } }
-        else { Say "FAIL staff: $tag the sale confirmation did not open"; $script:fails++ }
-      } else { Say "FAIL staff: $tag the Pay button is not in the tree"; $script:fails++ }
-      Start-Sleep 1; $left=@(Rows 'CartGrid').Count; Shot "items-$tag-sold"
-      Say "INFO staff: $tag status after the sale [$(ValTxt 'StatusLabel')], cart rows $left"
-      Check ($sold -and $left -eq 0) "staff: $tag the sale completed and the cart is empty (cart rows $left)"
+      # l438 (Main, 5:10 PM): a shift is opened for this account first, so the permission sale cannot be refused for having no shift, and the
+      # dialog is read by name before anything is pressed, so a refusal can never be counted as a sale.
+      $shiftOpen=StShiftOpen $tag
+      if($shiftOpen){
+        $cartBefore=@(Rows 'CartGrid').Count
+        if($cartBefore -lt 1){
+          Say "INFO staff: $tag the cart is empty after the shift press; putting the line back before the permission sale"
+          $sb2=ById $main 'StockSearch' 4; if($sb2){ try{ $sb2.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic') }catch{} }
+          Start-Sleep 1; $r2=@(Rows 'StockGrid')
+          if($r2.Count -ge 1){
+            try{ $r2[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $r2[0] $false) }catch{} }
+            Start-Sleep 1
+            $q2=ById $main 'SaleQuantity' 4; if($q2){ try{ $q2.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('1') }catch{} }
+            $ab2=ById $main 'AddCartButton' 4; if($ab2){ try{ $ab2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
+            Start-Sleep 2 }
+          $cartBefore=@(Rows 'CartGrid').Count; Shot "items-$tag-cart-again" }
+        Check ($cartBefore -ge 1) "staff: $tag the cart holds the line the permission sale is attempted on (rows $cartBefore)"
+        $sold=$false; $refused=$false; $refusalText=''
+        $pay=ById $main 'Pay' 4
+        if($pay){
+          try{ $pay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag pay failed: $($_.Exception.Message)" }
+          $m=WaitModal 10
+          if($m){ $script:curModal=$m; $mt=''; $mb=''
+            try{ $mt=[string]$m.Current.Name; $mb=(@(WinBoxStatics $m) -join ' / ') }catch{}
+            Say "MODAL items-$tag-sale title=[$mt] text=[$mb]"
+            if($mb -like '*افتح ورديتك قبل البيع*'){
+              Say "FAIL staff: $tag the permission sale was refused for having no open shift, which is not a permission refusal, so this step proves nothing about the permission (title [$mt] text [$mb])"; $script:fails++
+              Shot "items-$tag-sale-noshift"; [void](ModalDismiss "items-$tag-sale-noshift") }
+            elseif(($mt -like '*تأكيد البيع*') -or ($mb -like '*حفظ بيع*')){
+              $d=ModalDescs $m; $y=$null
+              if(Get-Command XPickButton -ErrorAction SilentlyContinue){ $y=XPickButton $d 'yes'; if(-not $y){ $y=XPickButton $d 'ok' } }
+              if(-not $y){ $y=@($d | Where-Object { $t=[string]$_.type; ($t -like '*Button*') -and ((([string]$_.name) -match '^&?(Yes|نعم)$') -or (([string]$_.id) -match '^(6|CommandButton_6)$')) }) | Select-Object -First 1 }
+              if($y){ [void](PressDesc $y "items-$tag-sale" 'Yes'); Start-Sleep 3; $sold=$true }
+              else { Say "FAIL staff: $tag the sale confirmation has no Yes/OK button identified; nothing pressed; text [$mb]"; $script:fails++; [void](ModalDismiss "items-$tag-sale") } }
+            else {
+              $refused=$true; $refusalText="$mt / $mb"
+              Say "MODAL staff: $tag the sale was refused, and the refusal by name is [$refusalText]"; Shot "items-$tag-sale-refused"
+              $script:curModal=$m; [void](ModalDismiss "items-$tag-sale-refused") } }
+          else { Say "FAIL staff: $tag the sale confirmation did not open and no refusal appeared"; $script:fails++ }
+        } else { Say "FAIL staff: $tag the Pay button is not in the tree"; $script:fails++ }
+        Start-Sleep 1; $left=@(Rows 'CartGrid').Count; Shot "items-$tag-sold"
+        Say "INFO staff: $tag status after the sale [$(ValTxt 'StatusLabel')], cart rows $left, sold=$sold, refused=$refused"
+        if($refused){ Check ($left -eq $cartBefore) "staff: $tag the refused sale left the cart exactly as it was (rows $left of $cartBefore); the refusal by name is [$refusalText]" }
+        Check ($sold -and $left -eq 0) "staff: $tag the sale completed and the cart is empty (rows $left; sold=$sold; refused=$refused; refusal=[$refusalText])"
+      } else { Say "NOTEXECUTED staff: $tag no shift could be opened for this account, so the permission sale was not attempted and its refusal was not read" }
     }
     [void](Logout)
   } catch { Say "FAIL staff: $tag items step: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++; StRecover }
