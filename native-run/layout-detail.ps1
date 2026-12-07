@@ -13,6 +13,8 @@ function LD_Collect($tag){
     if($rc){ $rcp=''; $rcg=''; try{ $rcp=[string]$rc.pages }catch{}; try{ $rcg=[string]$rc.geometry_tables }catch{}
       Say "RECORDCHECK ${tag}: the app parsed its own record before writing it - pages=$rcp geometry_tables=$rcg" }
     else { Say "RECORDCHECK ${tag}: no record_check in the record" }
+    $arith=@(); try{ foreach($ap in $js.PSObject.Properties){ if(([string]$ap.Name) -match '(?i)found|measured|named|revealed|arithmetic'){ $arith+="$($ap.Name)=$($ap.Value | ConvertTo-Json -Compress -Depth 4)" } } }catch{}
+    if($arith.Count -gt 0){ Say "ARITHMETIC ${tag}: $($arith -join ' ')" } else { Say "ARITHMETIC ${tag}: the record carries no found/measured/named/revealed fields" }
     foreach($rn in @('json_invalid','raw_file','raw_text_file','raw_path')){ try{ if($js.PSObject.Properties[$rn] -and ([string]$js.$rn) -ne ''){ Say "RECORDSTUB ${tag}: the app reports $rn = $($js.$rn)" } }catch{} } }
   if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
@@ -36,7 +38,7 @@ function LD_Collect($tag){
     foreach($nm in @('geometry','tables','grids')){
       try{ if($pg2.PSObject.Properties[$nm]){ $gv=$pg2.$nm; if($gv -is [string]){ if(([string]$gv).Trim()){ $gv=$gv | ConvertFrom-Json } }; if($gv){ $geo=@($gv) } } }catch{}
     }
-    if($pg2.PSObject.Properties['window_scroll']){ foreach($w in @($pg2.window_scroll)){ Say "WINDOWSCROLL ${tag} page $($pg2.index) [$($pg2.title)] window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored)" } }
+    if($pg2.PSObject.Properties['window_scroll']){ foreach($w in @($pg2.window_scroll)){ Say "WINDOWSCROLL ${tag} page $($pg2.index) [$($pg2.title)] window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)" } }
     if($pg2.PSObject.Properties['no_columns']){ foreach($n in @($pg2.no_columns)){ Say "NOCOLUMNS ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($n.grid)] left_out=$($n.left_out)" } }
     $pextra=@(); try{ foreach($pp in $pg2.PSObject.Properties){ if(([string]$pp.Name) -match '(?i)offset|moved|shift|push'){ $pextra+="$($pp.Name)=$($pp.Value)" } } }catch{}
     if($pextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] $($pextra -join ' ')" }
@@ -48,12 +50,13 @@ function LD_Collect($tag){
       try{ $pscr=[string]$g.page_scrolls }catch{}; try{ $soff=[string]$g.scroll_offset }catch{}; try{ $ext=[string]$g.extent }catch{}
       try{ $vp=[string]$g.viewport }catch{}; try{ $gw=[string]$g.grid_width }catch{}; try{ $pvp=[string]$g.panel_viewport }catch{}
       try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
+      $wc=''; $cc=''; try{ $wc=[string]$g.widen_count }catch{}; try{ $cc=[string]$g.clamp_count }catch{}
       $rows=''; try{ if($g.PSObject.Properties['rows']){ $rows=[string]$g.rows } }catch{}
       if($rows -ne ''){ Say "ROWCOUNT ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] rows=$rows" }
       $gextra=@(); try{ foreach($gp in $g.PSObject.Properties){ if(([string]$gp.Name) -match '(?i)offset|moved|shift|push|outside'){ $gextra+="$($gp.Name)=$($gp.Value)" } } }catch{}
       if($gextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] $($gextra -join ' ')" }
       $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
-      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
+      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] widen_count=$wc clamp_count=$cc columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
       $coln=-1; try{ $coln=[int]$cols }catch{ $coln=-1 }
       if($coln -gt 0){ $gtab++ } elseif($cols -ne ''){ Say "ZEROCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols - a table with no columns, not counted as a measured table" }
       if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
@@ -66,13 +69,13 @@ function LD_Collect($tag){
           if($ovr -eq '0'){ Say "SELFBAD ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns_cut_at_edge=$cut overflow_right=0 scrolls=False - a column is cut, nothing overflows and there is no scroller" } } } }catch{} }
       if($vis -ne '' -and $cols -ne ''){ try{ if([int]$vis -lt [int]$cols){ $exc+="$gname(p$($pg2.index) $cols/$vis)" } }catch{} }
       if($pscr -eq 'True' -and $gw -ne '' -and $pvp -ne ''){ try{ if([int]$gw -gt [int]$pvp){ Say "PAGESCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] grid_width=$gw panel_viewport=$pvp page_scrolls=True - the window scrolls sideways instead of the table's own area"; $pagescroll+="$gname(p$($pg2.index) $gw/$pvp)" } }catch{} }
-      if($prioNames -contains $gname){ $prio+=[pscustomobject]@{ grid=$gname; page=$pg2.index; page_title=[string]$pg2.title; columns=$cols; visible_columns=$vis; visible_inside=$ins; cut_at_edge=$cut; reachable=$reach; scrolls=$scr; extent=$ext; viewport=$vp } }
+      if($prioNames -contains $gname){ $prio+=[pscustomobject]@{ grid=$gname; page=$pg2.index; page_title=[string]$pg2.title; widen_count=$wc; clamp_count=$cc; columns=$cols; visible_columns=$vis; visible_inside=$ins; cut_at_edge=$cut; reachable=$reach; scrolls=$scr; extent=$ext; viewport=$vp } }
     }
   }
   foreach($pn in $prioNames){ if(-not (@($prio | Where-Object { $_.grid -eq $pn }))){ $priomiss+=$pn } }
   $wsmoved=@(); $wsoutside=@()
   try{ $wsall=@(); if($js.PSObject.Properties['window_scroll']){ $wsall=@($js.window_scroll) }
-    foreach($w in $wsall){ Say "WINDOWSCROLL ${tag} sweep window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored)"
+    foreach($w in $wsall){ Say "WINDOWSCROLL ${tag} sweep window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)"
       if([string]$w.moved -eq 'True'){ $wsmoved+="$($w.window)" }
       if([string]$w.outside_moved -eq 'True'){ $wsoutside+="$($w.window)" } }
     Say "WINDOWSCROLL ${tag} sweep: windows_tried=$($wsall.Count) moved=$($wsmoved.Count) outside_moved=$($wsoutside.Count)"
@@ -81,7 +84,7 @@ function LD_Collect($tag){
   if($wsoutside.Count -gt 0){ Say "WINDOWMOVEDLIST ${tag}: $($wsoutside -join ' ; ')" }
   Say "GEOMCHECK ${tag}: tables_read=$gtab tables_with_hidden_columns=$($exc.Count)"
   if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) hidden-column record(s), informational under the l392 gate - $($exc -join ' ')" }
-  foreach($p in $prio){ Say "PRIORITY7 ${tag} page $($p.page) [$($p.page_title)] grid=[$($p.grid)] columns=$($p.columns) visible_columns=$($p.visible_columns) visible_inside=$($p.visible_inside) cut_at_edge=$($p.cut_at_edge) reachable=$($p.reachable) scrolls=$($p.scrolls) extent=$($p.extent) viewport=$($p.viewport)" }
+  foreach($p in $prio){ Say "PRIORITY7 ${tag} page $($p.page) [$($p.page_title)] grid=[$($p.grid)] widen_count=$($p.widen_count) clamp_count=$($p.clamp_count) columns=$($p.columns) visible_columns=$($p.visible_columns) visible_inside=$($p.visible_inside) cut_at_edge=$($p.cut_at_edge) reachable=$($p.reachable) scrolls=$($p.scrolls) extent=$($p.extent) viewport=$($p.viewport)" }
   if($priomiss.Count -eq 0){ Say "PRIORITY7 ${tag}: all seven priority grids appear in the records" } else { Say "PRIORITY7 ${tag}: MISSING from the records - $($priomiss -join ' ')" }
   if($unreach.Count -gt 0){ Say "UNREACHLIST ${tag}: $($unreach -join ' ')" }
   if($noscr.Count -gt 0){ Say "WIDENOSCROLLLIST ${tag}: $($noscr -join ' ')" }
