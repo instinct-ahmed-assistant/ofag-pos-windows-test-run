@@ -57,7 +57,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-TRIAL-win-x64.zip'
+          $zip='./POS-l441-TRIAL-candidate-win-x64-323042ac.zip'
           $pinZip='323042ac185488b139991c91c789018623f76a5e4ddc3fb9f864f3fc578a246a'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
