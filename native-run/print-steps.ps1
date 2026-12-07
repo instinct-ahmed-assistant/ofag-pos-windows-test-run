@@ -337,6 +337,61 @@ function PrintSteps(){
             }
           }
         }
+        # l439 (the owner, 5:26 PM): «العربى يبدأ من اول السطر من اليمين». The store block and the footer now start at the right margin, so every one of
+        # those lines is measured from the record's own run boxes, which are the boxes the page laid the text out in: the rightmost run of each line must end
+        # within 3 mm of the printable right margin, and the lines of the block must agree with each other. The band is every line above the first header
+        # field, which is the store name, the address lines and the phone, so the harness does not need to know their text; the footer is found by its words.
+        # A line with no run boxes in the record is named as unmeasured rather than passed.
+        try {
+          $mmPerDip=25.4/96.0
+          $pRight=[double]$pg.metrics.printable_right_mm
+          $runList=@($pg.text.run_list)
+          $hdrTops=@()
+          foreach($fd in $flds){ $rl=RevText ([string]$fd.label); $hit=@($pg.text.line_list | Where-Object { ([string]$_.text).Contains($rl) }); if($hit.Count -gt 0){ $hdrTops+=[double]$hit[0].top_mm } }
+          $bandIdx=@(); $footIdx=@()
+          if($hdrTops.Count -gt 0){
+            $hmin=($hdrTops | Measure-Object -Minimum).Minimum
+            for($i=0; $i -lt @($pg.text.line_list).Count; $i++){
+              $ln=@($pg.text.line_list)[$i]
+              if(([string]$ln.text).Trim().Length -eq 0){ continue }
+              if([double]$ln.top_mm -lt $hmin){ $bandIdx+=$i }
+              elseif(([string]$ln.text).Contains('شكرا لزيارتكم')){ $footIdx+=$i }
+            }
+            Say "DIAG $tag : $mm mm page $idx ($case) store band above the first header field at $([math]::Round($hmin,2)) mm carries $($bandIdx.Count) line(s): $((@($bandIdx | ForEach-Object { [math]::Round([double](@($pg.text.line_list)[$_]).top_mm,2).ToString()+'mm ['+([string](@($pg.text.line_list)[$_]).text)+']' })) -join ' | ')"
+            if($bandIdx.Count -eq 0){ Fail "$tag : $mm mm page $idx has no line above the first header field, so the store block's placement is unmeasured" }
+          } else { Fail "$tag : $mm mm page $idx carries no header field that can be found by its label, so the store block's band cannot be delimited and its placement is unmeasured" }
+          if($footIdx.Count -eq 0){ Say "INFO $tag : $mm mm page $idx carries no footer line [شكرا لزيارتكم], so the footer's placement was not measured" }
+          $rows=@()
+          foreach($pair in @(@{ block='store'; idx=$bandIdx }, @{ block='footer'; idx=$footIdx })){
+            foreach($i in @($pair.idx)){
+              $ln=@($pg.text.line_list)[$i]
+              $runs=@()
+              if($i -lt $runList.Count){ $runs=@($runList[$i]) }
+              $xs=@($runs | ForEach-Object { [double]$_.x1 })
+              $xl=@($runs | ForEach-Object { [double]$_.x0 })
+              if($xs.Count -eq 0){
+                Fail "$tag : $mm mm page $idx the $($pair.block) line [$([string]$ln.text)] at $([math]::Round([double]$ln.top_mm,2)) mm carries no run box in the record, so its place against the right margin is unmeasured"
+                continue }
+              $rightMm=(($xs | Measure-Object -Maximum).Maximum)*$mmPerDip
+              $leftMm=(($xl | Measure-Object -Minimum).Minimum)*$mmPerDip
+              $rows+=[pscustomobject]@{ block=$pair.block; text=[string]$ln.text; top=[double]$ln.top_mm; left=$leftMm; right=$rightMm }
+            }
+          }
+          foreach($r in $rows){
+            $short=$pRight-$r.right
+            Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.text)]: laid out from $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $([math]::Round($pRight,2)) mm"
+            StepCheck ($short -le 3.0) "$tag : $mm mm page $idx the $($r.block) line [$($r.text)] ends at $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $([math]::Round($pRight,2)) mm"
+            StepCheck ($short -ge -0.5) "$tag : $mm mm page $idx the $($r.block) line [$($r.text)] does not run past the right margin (it ends $([math]::Round($short,2)) mm inside it)"
+          }
+          foreach($blk in @('store','footer')){
+            $g=@($rows | Where-Object { $_.block -eq $blk })
+            if($g.Count -gt 1){
+              $rs=@($g | ForEach-Object { [double]$_.right })
+              $spread=($rs | Measure-Object -Maximum).Maximum - ($rs | Measure-Object -Minimum).Minimum
+              StepCheck ($spread -le 4.0) "$tag : $mm mm page $idx the $blk block is one group at the right margin: its $($g.Count) lines end at $((@($rs | ForEach-Object { [math]::Round($_,2) })) -join ', ') mm, a spread of $([math]::Round($spread,2)) mm"
+            }
+          }
+        } catch { Fail "$tag : $mm mm page $idx the store block and footer placement could not be read from the record: $($_.Exception.Message)" }
         foreach ($n in @($pg.numbers)) {
           StepCheck ([bool]$n.found) "$tag : $mm mm $($n.what) [$($n.text)] is on the paper ($($n.how)) at $($n.y_mm) mm"
           StepCheck ([string]$n.match -eq 'yes') "$tag : $mm mm $($n.what) on the paper agrees with the sale ($($n.text) vs $($n.sale))"
