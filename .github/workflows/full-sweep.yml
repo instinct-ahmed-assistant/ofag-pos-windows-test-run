@@ -119,12 +119,23 @@ jobs:
             $pass=if($m.Success){ $m.Groups[1].Value } else { 'none' }
             "EVIDENCE XPS: pass=$pass  $($f.LastWriteTime.ToString('o'))  $($f.Length) bytes  $($f.Name)"
           }
+          # l435 (Main, 4:06 PM): the paper evidence this flow actually writes is the page pictures print-steps.ps1 copies into the evidence directory,
+          # not XPS. They are listed by name and size so the artifact below is checked against real files rather than an empty pattern.
+          $pap=@($files | Where-Object { $_.Name -like 'paper-*.png' })
+          "EVIDENCE PAPER: $($pap.Count) page picture(s)"
+          foreach($f in $pap){ "EVIDENCE PAPER: $($f.LastWriteTime.ToString('o'))  $($f.Length) bytes  $($f.FullName.Substring($ev.Length+1))" }
+          $cap=Join-Path $ev 'print.json'
+          if(Test-Path $cap){ "EVIDENCE PAPER: the print capture is $((Get-Item $cap).Length) bytes at print.json" } else { "EVIDENCE PAPER: no print.json in the evidence directory" }
+          if($pap.Count -eq 0){ "EVIDENCE PAPER: FAIL the print block left no page picture in the evidence directory" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pos-l429-xps
-          path: ${{ runner.temp }}/evidence-dpi/**/*.xps
-          if-no-files-found: warn
+          name: pos-l429-print-evidence
+          path: |
+            ${{ runner.temp }}/evidence-dpi/**/paper-*.png
+            ${{ runner.temp }}/evidence-dpi/print.json
+            ${{ runner.temp }}/evidence-dpi/**/*.xps
+          if-no-files-found: error
           retention-days: 5
       - name: Artifact path check (l377 rule, never upload an empty path)
         if: always()
@@ -134,7 +145,9 @@ jobs:
           if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
           $n=@(Get-ChildItem $ev -Recurse -File).Count
           $x=@(Get-ChildItem $ev -Recurse -File | Where-Object { $_.Extension -eq '.xps' }).Count
-          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          $p=@(Get-ChildItem $ev -Recurse -File | Where-Object { $_.Name -like 'paper-*.png' }).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps, $p paper page picture(s)"
+          if($p -eq 0){ Write-Host 'ARTIFACT CHECK: FAIL the print block left no paper page picture in the evidence directory' }
           Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 8 | ForEach-Object { $_.Name }) -join ', '))
       - uses: actions/upload-artifact@v4
         if: always()
