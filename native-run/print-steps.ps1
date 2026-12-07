@@ -311,8 +311,8 @@ function PrintSteps(){
                 $inkW=[double]$e.right-[double]$e.ink_at
                 if([math]::Abs($inkW-[double]$pl.lw) -gt 2.0){ $unmeas="the ink from the edge it found at $([math]::Round($e.ink_at,2)) mm to the line's right edge at $([math]::Round($e.right,2)) mm measures $([math]::Round($inkW,2)) mm where the record's label run is $([math]::Round($pl.lw,2)) mm wide, so that edge is not the label's left edge" }
               }
-              if($unmeas){ Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] is unmeasured: $unmeas, so the gap between the label and its value cannot be measured. Anchor mismatch, not a fault in the paper" }
-              else { $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap; gf=[double]$e.gap_from; gt=[double]$e.gap_to; wa=[double]$pl.wa; wb=[double]$pl.wb; le=[double]$pl.le; ink_at=[double]$e.ink_at; anchor_off=[double]$e.anchor_off } }
+              if($unmeas){ $script:pixelRefused=[int]$script:pixelRefused+1; Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] is unmeasured: $unmeas, so the gap between the label and its value cannot be measured. Anchor mismatch, not a fault in the paper" }
+              else { $script:pixelClaims=[int]$script:pixelClaims+1; $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap; gf=[double]$e.gap_from; gt=[double]$e.gap_to; wa=[double]$pl.wa; wb=[double]$pl.wb; le=[double]$pl.le; ink_at=[double]$e.ink_at; anchor_off=[double]$e.anchor_off } }
             }
             foreach($r in $measured){
               $short=$mrow-$r.right

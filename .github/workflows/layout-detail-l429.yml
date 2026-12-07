@@ -71,7 +71,10 @@ jobs:
           "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
       - name: Parse gate (blocking, before any app launch)
         shell: pwsh
-        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1,./native-run/claim-gate.ps1
+      - name: Claim gate (blocking, before any app launch: a file that reads pixels must count its claims and its refusals)
+        shell: pwsh
+        run: ./native-run/claim-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-steps.ps1,./native-run/staff-steps.ps1,./native-run/journeys-steps.ps1,./native-run/business-steps.ps1,./native-run/ask-steps.ps1,./native-run/drawer-steps.ps1,./native-run/loyalty-steps.ps1,./native-run/rail-only.ps1,./native-run/layout-detail.ps1,./native-run/print-only.ps1,./native-run/cart-probe.ps1
       - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
