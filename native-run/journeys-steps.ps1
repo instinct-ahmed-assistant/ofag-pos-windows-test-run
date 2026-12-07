@@ -171,6 +171,66 @@ function JnScroller($el){
       try{ $sp=$p.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($sp){ return $p } }catch{}
       try{ $p=$wk.GetParent($p) }catch{ $p=$null } } }catch{}
   return $null }
+function JnWinClient($el){
+  # The window's client rect in screen pixels (GetClientRect + ClientToScreen on the element's own hwnd).
+  # Falls back to the UIA window rect when the hwnd cannot be read, and says which it used.
+  try{
+    $h=[IntPtr][int]$el.Current.NativeWindowHandle
+    if($h -ne [IntPtr]::Zero){
+      if(-not ('JnWin32' -as [type])){
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class JnWin32 {
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+}
+'@ | Out-Null
+      }
+      $r=New-Object JnWin32+RECT
+      $pt=New-Object JnWin32+POINT
+      if([JnWin32]::GetClientRect($h,[ref]$r)){
+        if([JnWin32]::ClientToScreen($h,[ref]$pt)){
+          return @{ ok=$true; src='client'; rect=(New-Object System.Windows.Rect -ArgumentList $pt.X,$pt.Y,($r.Right-$r.Left),($r.Bottom-$r.Top)) } } } } }catch{}
+  try{ return @{ ok=$true; src='window'; rect=$el.Current.BoundingRectangle } }catch{}
+  return @{ ok=$false; src='none'; rect=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0) } }
+function JnIntersect($a,$b){
+  $x1=[Math]::Max($a.X,$b.X); $y1=[Math]::Max($a.Y,$b.Y)
+  $x2=[Math]::Min(($a.X+$a.Width),($b.X+$b.Width)); $y2=[Math]::Min(($a.Y+$a.Height),($b.Y+$b.Height))
+  if($x2 -le $x1 -or $y2 -le $y1){ return (New-Object System.Windows.Rect -ArgumentList 0,0,0,0) }
+  return (New-Object System.Windows.Rect -ArgumentList $x1,$y1,($x2-$x1),($y2-$y1)) }
+function JnInside($inner,$outer){
+  if($inner.Width -le 0 -or $inner.Height -le 0){ return $false }
+  return (($inner.X -ge ($outer.X-0.5)) -and ($inner.Y -ge ($outer.Y-0.5)) -and (($inner.X+$inner.Width) -le ($outer.X+$outer.Width+0.5)) -and (($inner.Y+$inner.Height) -le ($outer.Y+$outer.Height+0.5))) }
+function JnViewport($scrollerEl,$windowEl,$gridEl,$rowEl,$tag){
+  # l440: the viewport is the scroller's own rect intersected with the window's client rect, and it is only
+  # trusted after four checks. Run 47851251208 compared a row read after the reveal against a rect read before
+  # it, 278 px away, and reported the app as overflowing. A viewport that cannot be established is a measurement
+  # fault in this file, never a finding about the app.
+  $sok=$false; $sr=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0)
+  if($scrollerEl){ try{ $sr=$scrollerEl.Current.BoundingRectangle; if($sr.Width -gt 0 -and $sr.Height -gt 0){ $sok=$true } }catch{ $sok=$false } }
+  $wc=JnWinClient $windowEl
+  $vpr=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0)
+  if($sok){ $vpr=JnIntersect $sr $wc.rect } else { $vpr=$wc.rect }
+  $why=New-Object System.Collections.ArrayList
+  if(-not $sok){ [void]$why.Add('the scroller returned no usable rect') }
+  if(-not $wc.ok){ [void]$why.Add('the window client rect could not be read') }
+  if($vpr.Width -le 0 -or $vpr.Height -le 0){ [void]$why.Add("the scroller rect and the window client rect do not intersect (scroller $((SafeI $sr.X)),$((SafeI $sr.Y)) $((SafeI $sr.Width))x$((SafeI $sr.Height)); window client $((SafeI $wc.rect.X)),$((SafeI $wc.rect.Y)) $((SafeI $wc.rect.Width))x$((SafeI $wc.rect.Height)))") }
+  elseif(-not (JnInside $sr $wc.rect)){ [void]$why.Add("the scroller rect $((SafeI $sr.X)),$((SafeI $sr.Y)) $((SafeI $sr.Width))x$((SafeI $sr.Height)) is not inside the window client rect $((SafeI $wc.rect.X)),$((SafeI $wc.rect.Y)) $((SafeI $wc.rect.Width))x$((SafeI $wc.rect.Height))") }
+  if($gridEl -and ($vpr.Width -gt 0)){
+    try{ $gr=$gridEl.Current.BoundingRectangle
+      $ov=JnIntersect $vpr $gr
+      if($ov.Width -le 0 -or $ov.Height -le 0){ [void]$why.Add("the viewport $((SafeI $vpr.X)),$((SafeI $vpr.Y)) $((SafeI $vpr.Width))x$((SafeI $vpr.Height)) does not overlap the shifts grid's own bounds $((SafeI $gr.X)),$((SafeI $gr.Y)) $((SafeI $gr.Width))x$((SafeI $gr.Height))") }
+    }catch{ [void]$why.Add('the shifts grid bounds could not be read') } }
+  if($rowEl -and ($vpr.Height -gt 0)){
+    try{ $rh=[double]$rowEl.Current.BoundingRectangle.Height
+      if($rh -gt 0 -and $vpr.Height -lt $rh){ [void]$why.Add("the viewport is $((SafeI $vpr.Height)) px tall, shorter than one row ($((SafeI $rh)) px)") }
+    }catch{} }
+  Say "DIAG journeys shift list: viewport $tag scroller=$((SafeI $sr.X)),$((SafeI $sr.Y)) $((SafeI $sr.Width))x$((SafeI $sr.Height)) (usable=$sok) window_client=$($wc.src) $((SafeI $wc.rect.X)),$((SafeI $wc.rect.Y)) $((SafeI $wc.rect.Width))x$((SafeI $wc.rect.Height)) intersection=$((SafeI $vpr.X)),$((SafeI $vpr.Y)) $((SafeI $vpr.Width))x$((SafeI $vpr.Height)) established=$($why.Count -eq 0)"
+  if($why.Count -gt 0){ Say "DIAG journeys shift list: the viewport $tag is not usable: $($why -join '; ')" }
+  return @{ ok=($why.Count -eq 0); rect=$vpr; scroller=$sr; window=$wc.rect; src=$wc.src; why=($why -join '; ') } }
 function JnSplit($joined){ $x=[string]$joined; if($x -eq ''){ return @() }; return @($x -split ([string][char]0x1F)) }
 function JnShiftGrid {
   $sep=[string][char]0x1F; $g=ById $main 'ShiftsGrid' 8
@@ -401,18 +461,29 @@ function JnCashierFlow(){
               $vp=JnScroller (ById $main 'ShiftsGrid' 4)
               if($vp){ Say "DIAG journeys shift list: the scroller that decides the viewport is [$([string]$vp.Current.ControlType.ProgrammaticName) id=[$([string]$vp.Current.AutomationId)] name=[$([string]$vp.Current.Name)]]" }
               else { Say 'DIAG journeys shift list: no scrollable ancestor was found for the shifts grid, so the window rect is the viewport and nothing can scroll inside it' }
-              $vpr=if($vp){ $vp.Current.BoundingRectangle } else { $wr }
+              $ge0=ById $main 'ShiftsGrid' 4
+              $vpBefore=JnViewport $vp $main $ge0 $null 'before the reveal'
+              $vpr=$vpBefore.rect
               if($aIdx.Count -eq 1 -and $aIdx[0] -lt $rowsEl.Count){ $rowEl=$rowsEl[$aIdx[0]] }
               if($rowEl){
                 $rb0=$rowEl.Current.BoundingRectangle
                 Say "DIAG journeys shift list: before the reveal window=$((SafeI $wr.X)),$((SafeI $wr.Y)) $((SafeI $wr.Width))x$((SafeI $wr.Height)) viewport=$((SafeI $vpr.X)),$((SafeI $vpr.Y)) $((SafeI $vpr.Width))x$((SafeI $vpr.Height)) row=$((SafeI $rb0.X)),$((SafeI $rb0.Y)) $((SafeI $rb0.Width))x$((SafeI $rb0.Height))"
                 try{ $rowEl.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 700 }catch{ Say "INFO journeys shift list: the closed row could not be scrolled into view: $($_.Exception.Message)" } }
               Reveal $main 'ShiftsGrid' 'jn-shifts-after-close'
+              # l440: the reveal can scroll the page under the grid. In run 47851251208 it moved the grid 278 px,
+              # so the rect read before it (60,739 616x225) did not describe the screen the row was then measured on
+              # (the same grid at 56,461 624x233). The viewport is re-read here and validated before either check.
+              $vpAfter=JnViewport $vp $main $ge0 $rowEl 'after the reveal'
+              $vpr=$vpAfter.rect
+              $vpValid=[bool]$vpAfter.ok
+              if(-not $vpValid){
+                Check $false "journeys shift list: the viewport could not be established after the reveal ($($vpAfter.why)), so the row and the details line were not compared against it; this is a measurement fault in the harness, not a finding about the app"
+              }
               if($rowEl){
                 $rb1=$rowEl.Current.BoundingRectangle
-                $inVp=(($rb1.Y -ge ($vpr.Y-0.5)) -and (($rb1.Y+$rb1.Height) -le ($vpr.Y+$vpr.Height+0.5)))
+                $inVp=(JnInside $rb1 $vpr)
                 Say "DIAG journeys shift list: after the reveal window=$((SafeI $wr.X)),$((SafeI $wr.Y)) $((SafeI $wr.Width))x$((SafeI $wr.Height)) viewport=$((SafeI $vpr.X)),$((SafeI $vpr.Y)) $((SafeI $vpr.Width))x$((SafeI $vpr.Height)) row=$((SafeI $rb1.X)),$((SafeI $rb1.Y)) $((SafeI $rb1.Width))x$((SafeI $rb1.Height)) inside_viewport=$inVp"
-                Check $inVp "journeys cashier: the closed row's whole height is inside the scroller's viewport after the reveal (row y $((SafeI $rb1.Y))..$((SafeI ($rb1.Y+$rb1.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height)))); a row partly outside is a fail, not a fraction"
+                if($vpValid){ Check $inVp "journeys cashier: the closed row's whole height is inside the scroller's viewport after the reveal (row y $((SafeI $rb1.Y))..$((SafeI ($rb1.Y+$rb1.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height)))); a row partly outside is a fail, not a fraction" } else { Say 'INFO journeys shift list: the row-inside-viewport check was skipped because the viewport was not established' }
               }
               $ge=ById $main 'ShiftsGrid' 4
               if((-not $ge) -or (-not $rowEl)){ $script:pixelRefused=[int]$script:pixelRefused+1; Say 'FAIL journeys shift list: the grid or the closed row was not found, so no crop could be taken'; Check $false 'journeys cashier: the closed row is on screen in the saved picture' }
@@ -495,9 +566,9 @@ function JnCashierFlow(){
                   else { try{
                     $vr=$ve.Current.BoundingRectangle; $vw=[int]$vr.Width; $vh=[int]$vr.Height; $vi=@{ dark=0; rows=0 }
                     if($vw -gt 8 -and $vh -gt 6){ $vb=New-Object System.Drawing.Bitmap $vw,$vh; $vg=[System.Drawing.Graphics]::FromImage($vb); $vg.CopyFromScreen([int]$vr.X,[int]$vr.Y,0,0,$vb.Size); $vg.Dispose(); $vi=JnInkAt $vb 0 0 $vw $vh $vw $vh; $vb.Dispose() }
-                    $inVpD=(($vr.Y -ge ($vpr.Y-0.5)) -and (($vr.Y+$vr.Height) -le ($vpr.Y+$vpr.Height+0.5)))
+                    $inVpD=(JnInside $vr $vpr)
                     Say "DIAG journeys shift list: the details line sits at $((SafeI $vr.X)),$((SafeI $vr.Y)) ${vw}x${vh} inside the viewport=$inVpD (viewport $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height))))"
-                    Check $inVpD "journeys cashier: the details line that carries the closing time is inside the same scroller as its row, not on the window's edge (details y $((SafeI $vr.Y))..$((SafeI ($vr.Y+$vr.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height))))"
+                    if($vpValid){ Check $inVpD "journeys cashier: the details line that carries the closing time is inside the same scroller as its row, not on the window's edge (details y $((SafeI $vr.Y))..$((SafeI ($vr.Y+$vr.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height))))" } else { Say 'INFO journeys shift list: the details-line check was skipped because the viewport was not established' }
                     Say "DIAG journeys shift list: the details value [$val] drawn in the pixels: ink $($vi.dark) over $($vi.rows) row(s) in its own ${vw}x${vh} box"
                     if($vw -gt 8 -and $vh -gt 6){ $script:pixelClaims=[int]$script:pixelClaims+1 } else { $script:pixelRefused=[int]$script:pixelRefused+1 }
                     Check (($vi.dark -ge 20) -and ($vi.rows -ge 3)) "journeys cashier: the closing time on the details line is drawn in the pixels, not only read from UIA (value [$val], ink $($vi.dark) over $($vi.rows) row(s))" }catch{ Say "WARN journeys shift list: the pixel proof of the details value failed: $($_.Exception.Message)" } } } }
