@@ -170,6 +170,9 @@ function PrintSteps(){
           Copy-Item $pg.png $dest -Force -ErrorAction SilentlyContinue
           Say "SCREENSHOT paper-$pre${mm}mm-page$idx.png"
         } else { Fail "$tag : $mm mm page $idx wrote no picture" }
+        # l416 (Ahmed, 7 Dec 09:32): every Arabic line on the page is a right-to-left paragraph. The build counts them, and this fails on the count with the first wrong line named.
+        Say "DIAG $tag : $mm mm right-to-left audit: lines drawn $($pg.rtl_drawn), carrying Arabic $($pg.rtl_arabic), right-to-left paragraphs $($pg.rtl_paragraphs), Arabic left-to-right $($pg.rtl_arabic_left_to_right), first wrong [$($pg.rtl_first_wrong)]"
+        StepCheck ([int]$pg.rtl_arabic_left_to_right -eq 0) "$tag : $mm mm every line that carries Arabic is drawn right to left ($($pg.rtl_arabic) of $($pg.rtl_drawn) lines carry Arabic, $($pg.rtl_arabic_left_to_right) left-to-right, first wrong [$($pg.rtl_first_wrong)])"
         $m = $pg.metrics
         $pp = $pg.page
         # l403 (Main, 4:40 AM): the page's own pixel size and resolution, and the size it was laid out at, printed before any verdict so two builds are compared from
@@ -310,6 +313,36 @@ function PrintSteps(){
         foreach ($n in @($pg.numbers)) {
           StepCheck ([bool]$n.found) "$tag : $mm mm $($n.what) [$($n.text)] is on the paper ($($n.how)) at $($n.y_mm) mm"
           StepCheck ([string]$n.match -eq 'yes') "$tag : $mm mm $($n.what) on the paper agrees with the sale ($($n.text) vs $($n.sale))"
+        }
+      }
+    }
+    # l416 (Main, 9:36 AM): the four example pages Ahmed asked to see before any of them is built. One printed A4 page per addition, drawn by the same build, the same renderer and the
+    # same measuring as the invoice above, so what he looks at is the printing path and not a drawing of it. Each page is exported as a picture and its counters printed. The examples
+    # live in their own record, so an example can never change the shipping page; a problem in an example is named here.
+    $spf = Join-Path ([System.IO.Path]::GetTempPath()) ("ofag-specimens-{0}.json" -f ([guid]::NewGuid().ToString('N')))
+    $env:OFAG_SPECIMEN = '1'
+    $env:OFAG_SPECIMEN_OUT = $spf
+    try { $r2 = StateCmd 'printcapture' 'specimen' 300 } finally { Remove-Item Env:OFAG_SPECIMEN -ErrorAction SilentlyContinue; Remove-Item Env:OFAG_SPECIMEN_OUT -ErrorAction SilentlyContinue }
+    if (-not (Test-Path $spf)) { Fail "$tag : the example pages were not written at $spf (state-cmd answer [$r2])" }
+    else {
+      Copy-Item $spf (Join-Path $OutDir 'specimens.json') -Force -ErrorAction SilentlyContinue
+      $sj = Get-Content $spf -Raw -Encoding UTF8 | ConvertFrom-Json
+      $probs = @($sj.problems)
+      StepCheck ($probs.Count -eq 0) "$tag : the four example pages build with nothing recorded against them ($($probs.Count) recorded: $($probs -join ' | '))"
+      StepCheck (@($sj.specimens).Count -eq 4) "$tag : one printed example per addition ($(@($sj.specimens).Count) pages drawn)"
+      foreach ($sp in @($sj.specimens)) {
+        $nm = [string]$sp.case
+        if ($sp.error) { Fail "$tag : example $nm failed: $($sp.error)"; continue }
+        $i2 = 0
+        foreach ($pg in @($sp.page)) {
+          $i2++
+          if ($pg.png -and (Test-Path $pg.png)) {
+            $leaf = "example-$nm-page$i2.png"
+            Copy-Item $pg.png (Join-Path $OutDir $leaf) -Force -ErrorAction SilentlyContinue
+            Say "SCREENSHOT $leaf"
+          } else { Fail "$tag : example $nm page $i2 wrote no picture" }
+          Say "DIAG $tag : example $nm page $i2 lines drawn $($pg.rtl_drawn), carrying Arabic $($pg.rtl_arabic), Arabic left-to-right $($pg.rtl_arabic_left_to_right), first wrong [$($pg.rtl_first_wrong)]"
+          StepCheck ([int]$pg.rtl_arabic_left_to_right -eq 0) "$tag : example $nm page $i2 every line that carries Arabic is drawn right to left ($($pg.rtl_arabic_left_to_right) left-to-right, first wrong [$($pg.rtl_first_wrong)])"
         }
       }
     }
