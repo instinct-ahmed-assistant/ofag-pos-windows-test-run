@@ -999,6 +999,22 @@ function CreditTickAs($user,$pw,$tag){
   if($tick){ try{ $off=" (offscreen=$($tick.Current.IsOffscreen))" }catch{} }
   Shot "$tag-till"
   Say "DIAG ${tag}: the credit tick PayOnCredit on [$user]'s till is $vis$off (read from the tree, not from the build)"
+  # l446 (Main, 12:29 AM): the row that carries the two ticks is centred in the pay cell, and in the compact sale layout that cell
+  # is 170 DIP wide while the row needs about 181, so the row is drawn past both ends of the cell and cut: the credit label lost
+  # its leftmost glyphs and the card tick lost the right edge of its own box. The app fix is l446. These are the tree's own
+  # rectangles printed beside the picture, so the layout and the pixels can be read together; the picture decides, and nothing
+  # here can stop the block: the whole read is one try/catch and it adds no check.
+  try{
+    $payEl=ById $main 'Pay' 4
+    $cardEl=ById $main 'PayByCard' 4
+    $rectOf={ param($el) $t='absent'; if($el){ try{ $r=$el.Current.BoundingRectangle; $t=('{0:N1},{1:N1} {2:N1}x{3:N1}' -f $r.X,$r.Y,$r.Width,$r.Height) }catch{ $t='unreadable' } }; $t }
+    $gPay=(& $rectOf $payEl); $gCard=(& $rectOf $cardEl); $gCred=(& $rectOf $tick)
+    Say "DIAG ${tag}: till row geometry in screen px - pay cell [$gPay] card tick [$gCard] credit tick [$gCred] (tree rectangles, printed beside the picture; the picture decides)"
+    $ol='unreadable'; $orr='unreadable'
+    if($payEl -and $tick){ try{ $ol=('{0:N1}' -f ($payEl.Current.BoundingRectangle.X - $tick.Current.BoundingRectangle.X)) }catch{} }
+    if($payEl -and $cardEl){ try{ $pr=$payEl.Current.BoundingRectangle; $cr=$cardEl.Current.BoundingRectangle; $orr=('{0:N1}' -f (($cr.X+$cr.Width)-($pr.X+$pr.Width))) }catch{} }
+    Say "DIAG ${tag}: till row against the pay cell - [$ol] px past the cell's left edge, [$orr] px past its right edge (positive means drawn outside the cell)"
+  }catch{ Say "INFO ${tag}: the till row geometry could not be read: $($_.Exception.Message)" }
   return $vis }
 function CreditCashierSwitch($tag){
   # l446 (Main, 10:00 PM): the two cashier absence cases, driven end to end instead of asserted in the build. The rule the app
