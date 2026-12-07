@@ -36,6 +36,8 @@ function LD_Collect($tag){
     foreach($nm in @('geometry','tables','grids')){
       try{ if($pg2.PSObject.Properties[$nm]){ $gv=$pg2.$nm; if($gv -is [string]){ if(([string]$gv).Trim()){ $gv=$gv | ConvertFrom-Json } }; if($gv){ $geo=@($gv) } } }catch{}
     }
+    if($pg2.PSObject.Properties['window_scroll']){ foreach($w in @($pg2.window_scroll)){ Say "WINDOWSCROLL ${tag} page $($pg2.index) [$($pg2.title)] window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored)" } }
+    if($pg2.PSObject.Properties['no_columns']){ foreach($n in @($pg2.no_columns)){ Say "NOCOLUMNS ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($n.grid)] left_out=$($n.left_out)" } }
     $pextra=@(); try{ foreach($pp in $pg2.PSObject.Properties){ if(([string]$pp.Name) -match '(?i)offset|moved|shift|push'){ $pextra+="$($pp.Name)=$($pp.Value)" } } }catch{}
     if($pextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] $($pextra -join ' ')" }
     if($geo.Count -eq 0){ Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] no per-table geometry in the record" }
@@ -68,6 +70,15 @@ function LD_Collect($tag){
     }
   }
   foreach($pn in $prioNames){ if(-not (@($prio | Where-Object { $_.grid -eq $pn }))){ $priomiss+=$pn } }
+  $wsmoved=@(); $wsoutside=@()
+  try{ $wsall=@(); if($js.PSObject.Properties['window_scroll']){ $wsall=@($js.window_scroll) }
+    foreach($w in $wsall){ Say "WINDOWSCROLL ${tag} sweep window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored)"
+      if([string]$w.moved -eq 'True'){ $wsmoved+="$($w.window)" }
+      if([string]$w.outside_moved -eq 'True'){ $wsoutside+="$($w.window)" } }
+    Say "WINDOWSCROLL ${tag} sweep: windows_tried=$($wsall.Count) moved=$($wsmoved.Count) outside_moved=$($wsoutside.Count)"
+  }catch{}
+  try{ if($js.PSObject.Properties['no_columns']){ $ncall=@($js.no_columns); $ncnames=@($ncall | ForEach-Object { "$($_.grid)@[$($_.window)]" }); Say "NOCOLUMNS ${tag} sweep: $($ncall.Count) table(s) left out for having no columns - $($ncnames -join ' ; ')" } }catch{}
+  if($wsoutside.Count -gt 0){ Say "WINDOWMOVEDLIST ${tag}: $($wsoutside -join ' ; ')" }
   Say "GEOMCHECK ${tag}: tables_read=$gtab tables_with_hidden_columns=$($exc.Count)"
   if($exc.Count -eq 0){ Say "EXCEPTIONS ${tag}: none - every table in this sweep shows every column it has" } else { Say "EXCEPTIONS ${tag}: $($exc.Count) hidden-column record(s), informational under the l392 gate - $($exc -join ' ')" }
   foreach($p in $prio){ Say "PRIORITY7 ${tag} page $($p.page) [$($p.page_title)] grid=[$($p.grid)] columns=$($p.columns) visible_columns=$($p.visible_columns) visible_inside=$($p.visible_inside) cut_at_edge=$($p.cut_at_edge) reachable=$($p.reachable) scrolls=$($p.scrolls) extent=$($p.extent) viewport=$($p.viewport)" }
@@ -78,11 +89,11 @@ function LD_Collect($tag){
   if($cutscroll.Count -gt 0){ Say "CUTNOTELIST ${tag}: $($cutscroll -join ' ') (partial columns on scrolling tables, not failures)" }
   if($pagescroll.Count -gt 0){ Say "PAGESCROLLLIST ${tag}: $($pagescroll -join ' ')" }
   if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells (informational) - $($clippages -join ' ')" }
-  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0)
+  $gatepass=($wsoutside.Count -eq 0 -and $unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0)
   Say "SELFCHECK ${tag}: broken_measurements=$($selfbad.Count)"
   if($selfbad.Count -gt 0){ Say "SELFBADLIST ${tag}: $($selfbad -join ' ')" }
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
-  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab windows_outside_moved=$($wsoutside.Count) unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - windows_outside_moved=$($wsoutside.Count) unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8
