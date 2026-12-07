@@ -1272,6 +1272,9 @@ if(Login 'owner' $pwOwner 'owner'){
   if($env:OFAG_LOYALTY -ne '1'){ GateOff 'OFAG_LOYALTY' 'the loyalty step (its call sits past this block exit)' }
   if($env:OFAG_BUSINESS -ne '1'){ GateOff 'OFAG_BUSINESS' 'the business step list (its call sits past this block exit)' }
   if($env:OFAG_ASK -ne '1'){ GateOff 'OFAG_ASK' 'the ask step (its call sits past this block exit)' }
+  # l434 (Main, 2:17 PM: keep the closed-gate lines in every config): the journey block is the one gated step past this exit that had no line here, so in a
+  # layout-detail dispatch its absence printed nothing. It says so now, by its own flag, and stays a closed gate rather than a skipped step.
+  if($env:OFAG_JOURNEYS -ne '1'){ GateOff 'OFAG_JOURNEYS' 'the journey step (its call sits past this block exit)' }
   Say "DIAG layout-detail: POS_LAYOUT_DETAIL=[$($env:POS_LAYOUT_DETAIL)] exits at the end of this block, so the rest of the script did not run in this dispatch: the sales sweep, the roles section, the second staff pass, the second print pass, the OCR block and the image pass. Nothing in this run claims they ran."
   try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'layout-detail'; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
   if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'drawer-only'; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }

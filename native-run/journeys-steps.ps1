@@ -157,6 +157,13 @@ function JnNum($cell){
 # positional pairing names the wrong column. Two independent routes are tried per cell: the cell's own TableItemPattern column header, then the column index the cell reports
 # matched against the column index the header row reports. A cell whose header cannot be found that way is dropped and counted, never guessed at. Rows come back as
 # "header=value" pairs joined with U+001F: text only, nothing nested.
+# Main, 2:16 PM: a visibility claim has to come from the pixels that are saved, not from UIA bounds - the reveal reported 1 while the picture showed the row below the
+# fold. The crop is the shot, and the row's own text has to be ink inside that crop before any check may call it visible.
+function JnInkAt($bmp,$rx,$ry,$rw,$rh,$gw,$gh){
+  $dark=0; $rows=@{}
+  $x0=[math]::Max(0,$rx); $y0=[math]::Max(0,$ry); $x1=[math]::Min($gw,$rx+$rw); $y1=[math]::Min($gh,$ry+$rh)
+  for($y=$y0;$y -lt $y1;$y++){ for($x=$x0;$x -lt $x1;$x++){ $c=$bmp.GetPixel($x,$y); if(($c.R+$c.G+$c.B) -lt 330){ $dark++; $rows[$y]=1 } } }
+  return @{ dark=$dark; rows=$rows.Count } }
 function JnSplit($joined){ $x=[string]$joined; if($x -eq ''){ return @() }; return @($x -split ([string][char]0x1F)) }
 function JnShiftGrid {
   $sep=[string][char]0x1F; $g=ById $main 'ShiftsGrid' 8
@@ -381,9 +388,33 @@ function JnCashierFlow(){
               Check ($aIdx.Count -eq 1) "journeys cashier: the same row is still in the shifts list after the close, found by the same value (opening amount $($script:jnOpening); $(JnMatchWords $aIdxStr (@($rB.rows).Count)))"
               # Main, 2:06 PM: the picture has to stand as evidence by itself. The closed row is scrolled into view and the grid is revealed before the shot, so the row and
               # its details line are inside the window instead of below the fold.
-              $rowsEl=@(RowsIn $main 'ShiftsGrid')
-              if($aIdx.Count -eq 1 -and $aIdx[0] -lt $rowsEl.Count){ try{ $rowsEl[$aIdx[0]].GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 700 }catch{ Say "INFO journeys shift list: the closed row could not be scrolled into view: $($_.Exception.Message)" } }
-              ShotAt $main 'ShiftsGrid' 'jn-shifts-after-close'
+              # Main, 2:16 PM: the shot is a crop of the grid and the row must be ink inside it. UIA bounds locate the crop; the pixels are the proof.
+              $rowsEl=@(RowsIn $main 'ShiftsGrid'); $rowEl=$null
+              if($aIdx.Count -eq 1 -and $aIdx[0] -lt $rowsEl.Count){ $rowEl=$rowsEl[$aIdx[0]]; try{ $rowEl.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 700 }catch{ Say "INFO journeys shift list: the closed row could not be scrolled into view: $($_.Exception.Message)" } }
+              Reveal $main 'ShiftsGrid' 'jn-shifts-after-close'
+              $ge=ById $main 'ShiftsGrid' 4
+              if((-not $ge) -or (-not $rowEl)){ Say 'FAIL journeys shift list: the grid or the closed row was not found, so no crop could be taken'; Check $false 'journeys cashier: the closed row is on screen in the saved picture' }
+              else {
+                $gr=$ge.Current.BoundingRectangle; $vs=[System.Windows.Forms.SystemInformation]::VirtualScreen
+                $gx=[int][math]::Max($vs.Left,$gr.X-4); $gy=[int][math]::Max($vs.Top,$gr.Y-4)
+                $gw=[int][math]::Min($vs.Right-$gx,$gr.Width+8); $gh=[int][math]::Min($vs.Bottom-$gy,$gr.Height+8)
+                if($gw -lt 40 -or $gh -lt 40){ Say "FAIL journeys shift list: the grid rectangle is ${gw}x${gh}, too small to crop"; Check $false 'journeys cashier: the grid has a cropable rectangle for the picture' }
+                else {
+                  $bmp=New-Object System.Drawing.Bitmap $gw,$gh; $g2=[System.Drawing.Graphics]::FromImage($bmp); $g2.CopyFromScreen($gx,$gy,0,0,$bmp.Size); $g2.Dispose()
+                  $bmp.Save((Join-Path $OutDir 'jn-shifts-after-close.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+                  Say "SCREENSHOT jn-shifts-after-close.png (crop of ShiftsGrid ${gw}x${gh} at screen $gx,$gy; the crop is the evidence, the UIA bounds only locate it)"
+                  $rr=$rowEl.Current.BoundingRectangle
+                  $rx=[int]($rr.X-$gx); $ry=[int]($rr.Y-$gy); $rw=[int]$rr.Width; $rh=[int]$rr.Height
+                  $inside=(($rx -ge 0) -and ($ry -ge 0) -and (($rx+$rw) -le $gw) -and (($ry+$rh) -le $gh))
+                  $ink=JnInkAt $bmp $rx $ry $rw $rh $gw $gh
+                  $bmp.Dispose()
+                  $inCrop=@()
+                  try{ foreach($t in @($ge.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $tn=NormTxt ([string]$t.Current.Name); if($tn -eq ''){ continue }; $tb=$t.Current.BoundingRectangle; if(($tb.X -ge $gx) -and ($tb.Y -ge $gy) -and (($tb.X+$tb.Width) -le ($gx+$gw)) -and (($tb.Y+$tb.Height) -le ($gy+$gh))){ $inCrop+=$tn } } }catch{}
+                  if($inCrop.Count -gt 16){ $inCrop=@($inCrop[0..15])+@("and $($inCrop.Count-16) more") }
+                  Say "DIAG journeys shift list: what the crop contains, by UIA text whose whole box falls inside it [$($inCrop -join ' | ')]"
+                  Say "DIAG journeys shift list: crop proof - the closed row sits at $rx,$ry ${rw}x${rh} inside a ${gw}x${gh} crop, inside=$inside, ink $($ink.dark) dark pixel(s) over $($ink.rows) text row(s); the UIA reveal fraction is context only"
+                  Check ($inside -and ($ink.dark -ge 60) -and ($ink.rows -ge 5)) "journeys cashier: the closed row is inside the saved crop and its own text is ink there (row at $rx,$ry ${rw}x${rh} in a ${gw}x${gh} crop, ink $($ink.dark) over $($ink.rows) row(s)); a row below the fold cannot satisfy this"
+                } }
               if(($script:jnRowBefore.Count -gt 0) -and ($aIdx.Count -eq 1)){
                 $afterMap=[string]$rB.rows[$aIdx[0]]
                 # Main, 1:56 PM: the closing time is not a cell after the close, so exactly one cell of the row may differ: the actual balance, from the placeholder it showed
@@ -433,7 +464,16 @@ function JnCashierFlow(){
                   Check (([string]$ev).Trim() -ne '') "journeys cashier: the end-time column [$endCellHdr] is shown after the close and the closed row holds the closing time in it (read [$ev])" }
                 else {
                   Say "DIAG journeys shift list: the end-time column is not shown after the close on a stable read; the details line is what replaces it. Label read [$label], value after it [$val]"
-                  Check ($val -ne '') "journeys cashier: the details line under the closed row carries the closing time, which is what replaces the hidden end-time column (label [$label], value [$val], whole line [$($detTxt -join ' | ')])" } }
+                  Check ($val -ne '') "journeys cashier: the details line under the closed row carries the closing time, which is what replaces the hidden end-time column (label [$label], value [$val], whole line [$($detTxt -join ' | ')])"
+                  # Main, 2:16 PM: the value is proven in the pixels too, not only read from UIA - the same rule as the row crop above.
+                  $ve=$null
+                  if($grid){ try{ foreach($t in @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ if((NormTxt ([string]$t.Current.Name)) -eq $val){ $ve=$t; break } } }catch{} }
+                  if(-not $ve){ Say "DIAG journeys shift list: the value [$val] was read from UIA but its own element could not be found again, so no pixel claim is made for it" }
+                  else { try{
+                    $vr=$ve.Current.BoundingRectangle; $vw=[int]$vr.Width; $vh=[int]$vr.Height; $vi=@{ dark=0; rows=0 }
+                    if($vw -gt 8 -and $vh -gt 6){ $vb=New-Object System.Drawing.Bitmap $vw,$vh; $vg=[System.Drawing.Graphics]::FromImage($vb); $vg.CopyFromScreen([int]$vr.X,[int]$vr.Y,0,0,$vb.Size); $vg.Dispose(); $vi=JnInkAt $vb 0 0 $vw $vh $vw $vh; $vb.Dispose() }
+                    Say "DIAG journeys shift list: the details value [$val] drawn in the pixels: ink $($vi.dark) over $($vi.rows) row(s) in its own ${vw}x${vh} box"
+                    Check (($vi.dark -ge 20) -and ($vi.rows -ge 3)) "journeys cashier: the closing time on the details line is drawn in the pixels, not only read from UIA (value [$val], ink $($vi.dark) over $($vi.rows) row(s))" }catch{ Say "WARN journeys shift list: the pixel proof of the details value failed: $($_.Exception.Message)" } } } }
             } else { Say 'NOTEXECUTED journeys shift list: the sales and shifts page did not open, so the closed shift could not be read from the list' }
           }
         }
