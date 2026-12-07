@@ -363,7 +363,7 @@ function PrintSteps(){
                   $next=-1.0
                   foreach($t2 in $allTops){ if($t2 -gt $t){ if($next -lt 0 -or $t2 -lt $next){ $next=$t2 } } }
                   $y1b=$t+3.2
-                  if($next -gt 0){ $y1b=$next-0.6 }
+                  if($next -gt 0 -and ($next-0.6) -lt $y1b){ $y1b=$next-0.6 }
                   $rband=& PictureColumns $img $spm ($t-0.8) $y1b 128
                   $ink=& PictureRightOf $rband 1
                   $recBox=-1.0
@@ -385,20 +385,25 @@ function PrintSteps(){
                   # l444 (Main, 8:04 PM): the sub-line sits on its own line under the name, so it gets its own band, its own ink
                   # edge and its own gap against the same border, and its text is printed as the page draws it, laid out from
                   # the cell's own runs. It is the second thing the lead's fix moves, so it is measured and gated too.
-                  $subTop=-1.0; $subIdx=-1
-                  if($next -gt 0){
-                    for($li2=0;$li2 -lt @($pg.text.line_list).Count;$li2++){
-                      if([math]::Abs([double]$pg.text.line_list[$li2].top_mm - $next) -lt 0.05){
-                        $lt=[string]$pg.text.line_list[$li2].text
-                        if($lt -match '[0-9]{2}[-/.][0-9]{2}[-/.][0-9]{2,4}' -or $lt -match 'PC'){ $subTop=$next; $subIdx=$li2 }
-                      }
-                    }
+                  # a row's sub-line can wrap onto more than one line: on 80 mm الصلاحية sits on one line and التشغيلة on the
+                  # next. Every line between this item row and the next one that carries a date or a batch code is a sub-line,
+                  # and each is measured and gated on its own.
+                  $rowEnd=1e9
+                  foreach($t4 in $itops){ if([double]$t4 -gt $t){ if([double]$t4 -lt $rowEnd){ $rowEnd=[double]$t4 } } }
+                  $subs=@()
+                  for($li2=0;$li2 -lt @($pg.text.line_list).Count;$li2++){
+                    $lt=[double]$pg.text.line_list[$li2].top_mm
+                    if($lt -le $t -or $lt -ge $rowEnd){ continue }
+                    $tx=[string]$pg.text.line_list[$li2].text
+                    if($tx -match '[0-9]{2}[-/.][0-9]{2}[-/.][0-9]{2,4}' -or $tx -match 'PC'){ $subs+=$li2 }
                   }
-                  if($subTop -gt 0){
+                  foreach($subIdx in $subs){
+                    $subTop=[double]$pg.text.line_list[$subIdx].top_mm
+                    $sno=$subs.IndexOf($subIdx)+1
                     $nnext=-1.0
                     foreach($t3 in $allTops){ if($t3 -gt $subTop){ if($nnext -lt 0 -or $t3 -lt $nnext){ $nnext=$t3 } } }
                     $sy1=$subTop+3.2
-                    if($nnext -gt 0){ $sy1=$nnext-0.6 }
+                    if($nnext -gt 0 -and ($nnext-0.6) -lt $sy1){ $sy1=$nnext-0.6 }
                     $sband=& PictureColumns $img $spm ($subTop-0.8) $sy1 128
                     $sink=& PictureRightOf $sband 1
                     $stxt=''
@@ -407,11 +412,11 @@ function PrintSteps(){
                       if([string]::IsNullOrWhiteSpace($stxt)){ $stxt=[string]$pg.text.line_list[$subIdx].text }
                     } catch {}
                     if($sink -le 0){
-                      Fail "$tag : $mm mm page $idx item row $($ri+1) the sub-line carries no ink in its own band, so its right edge is unmeasured"
+                      Fail "$tag : $mm mm page $idx item row $($ri+1) sub-line $sno of $($subs.Count) carries no ink in its own band, so its right edge is unmeasured"
                     } else {
                       $sg=[math]::Round($tableEdge-$sink,2)
-                      Say "DIAG $tag : $mm mm page $idx ($case) item row $($ri+1) the sub-line reads [$stxt] and its ink ends at $([math]::Round($sink,2)) mm, $sg mm inside the table's right edge"
-                      StepCheck ($sg -ge -0.3 -and $sg -le 3.0) "$tag : $mm mm page $idx item row $($ri+1) the sub-line ends at the table's right edge: it ends $sg mm inside it, and the ceiling is 3.0 mm"
+                      Say "DIAG $tag : $mm mm page $idx ($case) item row $($ri+1) sub-line $sno of $($subs.Count) reads [$stxt] and its ink ends at $([math]::Round($sink,2)) mm, $sg mm inside the table's right edge"
+                      StepCheck ($sg -ge -0.3 -and $sg -le 3.0) "$tag : $mm mm page $idx item row $($ri+1) sub-line $sno of $($subs.Count) ends at the table's right edge: it ends $sg mm inside it, and the ceiling is 3.0 mm"
                     }
                   }
                 }
