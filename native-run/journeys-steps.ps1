@@ -415,12 +415,12 @@ function JnCashierFlow(){
                 Check $inVp "journeys cashier: the closed row's whole height is inside the scroller's viewport after the reveal (row y $((SafeI $rb1.Y))..$((SafeI ($rb1.Y+$rb1.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height)))); a row partly outside is a fail, not a fraction"
               }
               $ge=ById $main 'ShiftsGrid' 4
-              if((-not $ge) -or (-not $rowEl)){ Say 'FAIL journeys shift list: the grid or the closed row was not found, so no crop could be taken'; Check $false 'journeys cashier: the closed row is on screen in the saved picture' }
+              if((-not $ge) -or (-not $rowEl)){ $script:pixelRefused=[int]$script:pixelRefused+1; Say 'FAIL journeys shift list: the grid or the closed row was not found, so no crop could be taken'; Check $false 'journeys cashier: the closed row is on screen in the saved picture' }
               else {
                 $gr=$ge.Current.BoundingRectangle; $vs=[System.Windows.Forms.SystemInformation]::VirtualScreen
                 $gx=[int][math]::Max($vs.Left,$gr.X-4); $gy=[int][math]::Max($vs.Top,$gr.Y-4)
                 $gw=[int][math]::Min($vs.Right-$gx,$gr.Width+8); $gh=[int][math]::Min($vs.Bottom-$gy,$gr.Height+8)
-                if($gw -lt 40 -or $gh -lt 40){ Say "FAIL journeys shift list: the grid rectangle is ${gw}x${gh}, too small to crop"; Check $false 'journeys cashier: the grid has a cropable rectangle for the picture' }
+                if($gw -lt 40 -or $gh -lt 40){ $script:pixelRefused=[int]$script:pixelRefused+1; Say "FAIL journeys shift list: the grid rectangle is ${gw}x${gh}, too small to crop"; Check $false 'journeys cashier: the grid has a cropable rectangle for the picture' }
                 else {
                   $bmp=New-Object System.Drawing.Bitmap $gw,$gh; $g2=[System.Drawing.Graphics]::FromImage($bmp); $g2.CopyFromScreen($gx,$gy,0,0,$bmp.Size); $g2.Dispose()
                   $bmp.Save((Join-Path $OutDir 'jn-shifts-after-close.png'),[System.Drawing.Imaging.ImageFormat]::Png)
@@ -435,6 +435,7 @@ function JnCashierFlow(){
                   if($inCrop.Count -gt 16){ $inCrop=@($inCrop[0..15])+@("and $($inCrop.Count-16) more") }
                   Say "DIAG journeys shift list: what the crop contains, by UIA text whose whole box falls inside it [$($inCrop -join ' | ')]"
                   Say "DIAG journeys shift list: crop proof - the closed row sits at $rx,$ry ${rw}x${rh} inside a ${gw}x${gh} crop, inside=$inside, ink $($ink.dark) dark pixel(s) over $($ink.rows) text row(s); the UIA reveal fraction is context only"
+                  if($inside){ $script:pixelClaims=[int]$script:pixelClaims+1 } else { $script:pixelRefused=[int]$script:pixelRefused+1 }
                   Check ($inside -and ($ink.dark -ge 60) -and ($ink.rows -ge 5)) "journeys cashier: the closed row is inside the saved crop and its own text is ink there (row at $rx,$ry ${rw}x${rh} in a ${gw}x${gh} crop, ink $($ink.dark) over $($ink.rows) row(s)); a row below the fold cannot satisfy this"
                 } }
               if(($script:jnRowBefore.Count -gt 0) -and ($aIdx.Count -eq 1)){
@@ -490,7 +491,7 @@ function JnCashierFlow(){
                   # Main, 2:16 PM: the value is proven in the pixels too, not only read from UIA - the same rule as the row crop above.
                   $ve=$null
                   if($grid){ try{ foreach($t in @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ if((NormTxt ([string]$t.Current.Name)) -eq $val){ $ve=$t; break } } }catch{} }
-                  if(-not $ve){ Say "DIAG journeys shift list: the value [$val] was read from UIA but its own element could not be found again, so no pixel claim is made for it" }
+                  if(-not $ve){ $script:pixelRefused=[int]$script:pixelRefused+1; Say "DIAG journeys shift list: the value [$val] was read from UIA but its own element could not be found again, so no pixel claim is made for it" }
                   else { try{
                     $vr=$ve.Current.BoundingRectangle; $vw=[int]$vr.Width; $vh=[int]$vr.Height; $vi=@{ dark=0; rows=0 }
                     if($vw -gt 8 -and $vh -gt 6){ $vb=New-Object System.Drawing.Bitmap $vw,$vh; $vg=[System.Drawing.Graphics]::FromImage($vb); $vg.CopyFromScreen([int]$vr.X,[int]$vr.Y,0,0,$vb.Size); $vg.Dispose(); $vi=JnInkAt $vb 0 0 $vw $vh $vw $vh; $vb.Dispose() }
@@ -498,6 +499,7 @@ function JnCashierFlow(){
                     Say "DIAG journeys shift list: the details line sits at $((SafeI $vr.X)),$((SafeI $vr.Y)) ${vw}x${vh} inside the viewport=$inVpD (viewport $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height))))"
                     Check $inVpD "journeys cashier: the details line that carries the closing time is inside the same scroller as its row, not on the window's edge (details y $((SafeI $vr.Y))..$((SafeI ($vr.Y+$vr.Height))) in viewport y $((SafeI $vpr.Y))..$((SafeI ($vpr.Y+$vpr.Height))))"
                     Say "DIAG journeys shift list: the details value [$val] drawn in the pixels: ink $($vi.dark) over $($vi.rows) row(s) in its own ${vw}x${vh} box"
+                    if($vw -gt 8 -and $vh -gt 6){ $script:pixelClaims=[int]$script:pixelClaims+1 } else { $script:pixelRefused=[int]$script:pixelRefused+1 }
                     Check (($vi.dark -ge 20) -and ($vi.rows -ge 3)) "journeys cashier: the closing time on the details line is drawn in the pixels, not only read from UIA (value [$val], ink $($vi.dark) over $($vi.rows) row(s))" }catch{ Say "WARN journeys shift list: the pixel proof of the details value failed: $($_.Exception.Message)" } } } }
             } else { Say 'NOTEXECUTED journeys shift list: the sales and shifts page did not open, so the closed shift could not be read from the list' }
           }
