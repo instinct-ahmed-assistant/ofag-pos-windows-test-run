@@ -67,7 +67,11 @@ function Read-PngRows([string]$path){
   }
   return @{ width=$w; height=$h; bpp=$bpp; rows=$rows }
 }
-function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm){
+# l412 (Main, 08:00): the gap is searched between the two anchors the record already carries for the line, the label's centre and the value's centre, instead of
+# across the whole row band. The band is only as tall as the line, so on a page where the line above hangs a descender into it, or where a build stacks two columns of
+# fields on the same rows, the widest white across the band is not the white inside this line and the gate reads a hole that is not there. The anchors bound the search;
+# the ceilings (3 mm to the margin, 6 mm inside the line, 4 mm across a block) are unchanged.
+function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm,[double]$winA=-1.0,[double]$winB=-1.0){
   $w=$img.width; $h=$img.height; $bpp=$img.bpp; $rows=$img.rows
   $y0=[int][math]::Max(0,[math]::Floor($y0mm*$spm)); $y1=[int][math]::Min($h-1,[math]::Ceiling($y1mm*$spm))
   if($y1 -lt $y0){ return $null }
@@ -90,12 +94,20 @@ function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm){
   $first=-1; $last=-1
   for($x=0;$x -lt $w;$x++){ if($col[$x]){ if($first -lt 0){ $first=$x }; $last=$x } }
   if($first -lt 0){ return $null }
+  $wf=$winA; $wt=$winB; if($wf -ge 0 -and $wt -ge 0 -and $wf -gt $wt){ $sw=$wf; $wf=$wt; $wt=$sw }
   $gap=0.0; $gf=0.0; $gt=0.0; $run=0; $start=0
   for($x=$first;$x -le $last;$x++){
     if(-not $col[$x]){ if($run -eq 0){ $start=$x }; $run++ }
-    else { if($run -gt 0 -and ($run/$spm) -gt $gap){ $gap=$run/$spm; $gf=$start/$spm; $gt=$x/$spm }; $run=0 }
+    else {
+      if($run -gt 0){
+        $gs=$start/$spm; $ge=$x/$spm; $okw=$true
+        if($wf -ge 0 -and $wt -gt 0){ if($ge -le $wf -or $gs -ge $wt){ $okw=$false } }
+        if($okw -and ($ge-$gs) -gt $gap){ $gap=$ge-$gs; $gf=$gs; $gt=$ge }
+      }
+      $run=0
+    }
   }
-  return @{ left=($first/$spm); right=(($last+1)/$spm); gap=$gap; gap_from=$gf; gap_to=$gt }
+  return @{ left=($first/$spm); right=(($last+1)/$spm); gap=$gap; gap_from=$gf; gap_to=$gt; win_from=$wf; win_to=$wt }
 }
 function RevText([string]$s){ if(-not $s){ return "" }; $a=$s.ToCharArray(); [array]::Reverse($a); return (-join $a) }
 function PrintSteps(){
@@ -203,12 +215,16 @@ function PrintSteps(){
           foreach($fd in $flds){
             $rl=RevText ([string]$fd.label)
             $hit=@($pg.text.line_list | Where-Object { ([string]$_.text).Contains($rl) })
-            if($hit.Count -gt 0){ $place+=[pscustomobject]@{ block='header'; name=[string]$fd.field; top=[double]$hit[0].top_mm } }
+            if($hit.Count -gt 0){
+              $wa=-1.0; $wb=-1.0
+              try { $lm=[double]$fd.label_mm; $vm=[double]$fd.value_mm; if($lm -gt 0 -and $vm -gt 0){ $wa=[math]::Min($lm,$vm); $wb=[math]::Max($lm,$vm) } } catch {}
+              $place+=[pscustomobject]@{ block='header'; name=[string]$fd.field; top=[double]$hit[0].top_mm; wa=$wa; wb=$wb; lm=$lm; vm=$vm }
+            }
             else { Fail "$tag : $mm mm page $idx the header field [$($fd.field)] cannot be found on the page by its own label, so its placement is unmeasured" }
           }
           foreach($n in @($pg.numbers)){
             $what=[string]$n.what
-            if($what -eq 'total before discount' -or $what -eq 'discount' -or $what -eq 'total'){ $place+=[pscustomobject]@{ block='totals'; name=$what; top=[double]$n.y_mm } }
+            if($what -eq 'total before discount' -or $what -eq 'discount' -or $what -eq 'total'){ $place+=[pscustomobject]@{ block='totals'; name=$what; top=[double]$n.y_mm; wa=-1.0; wb=-1.0; lm=0.0; vm=0.0 } }
           }
           $img=$null
           try { $img=Read-PngRows $ppng } catch { Fail "$tag : $mm mm page $idx the picture could not be read for the placement check: $($_.Exception.Message)" }
@@ -217,15 +233,17 @@ function PrintSteps(){
             $measured=@()
             foreach($pl in $place){
               $e=$null
-              try { $e=InkExtent $img $spm ($pl.top-0.6) ($pl.top+3.4) } catch { Fail "$tag : $mm mm page $idx the picture could not be scanned for the $($pl.block) line [$($pl.name)]: $($_.Exception.Message)" }
-              if($e){ $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap } }
+              try { $e=InkExtent $img $spm ($pl.top-0.6) ($pl.top+3.4) ([double]$pl.wa) ([double]$pl.wb) } catch { Fail "$tag : $mm mm page $idx the picture could not be scanned for the $($pl.block) line [$($pl.name)]: $($_.Exception.Message)" }
+              if($e){ $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap; gf=[double]$e.gap_from; gt=[double]$e.gap_to; wa=[double]$pl.wa; wb=[double]$pl.wb } }
               else { Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] drew no ink where the record puts it ($($pl.top) mm), so its placement is unmeasured" }
             }
             foreach($r in $measured){
               $short=$mrow-$r.right
-              Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.name)]: ink $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm short of the right margin at $mrow mm, widest gap inside the line $([math]::Round($r.gap,2)) mm"
+              $where='searched across the whole line, because the record carries no label and value centres for it'
+              if($r.wa -ge 0 -and $r.wb -gt 0){ $where="searched between the value's centre at $([math]::Round($r.wa,2)) mm and the label's centre at $([math]::Round($r.wb,2)) mm" }
+              Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.name)]: ink $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm short of the right margin at $mrow mm, widest gap inside the line $([math]::Round($r.gap,2)) mm at $([math]::Round($r.gf,2)) to $([math]::Round($r.gt,2)) mm ($where)"
               StepCheck ($short -le $tol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] ends at $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $mrow mm"
-              StepCheck ($r.gap -le $gaptol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] keeps its label and its value together: the widest gap inside the line is $([math]::Round($r.gap,2)) mm"
+              StepCheck ($r.gap -le $gaptol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] keeps its label and its value together: the widest gap inside the line is $([math]::Round($r.gap,2)) mm at $([math]::Round($r.gf,2)) to $([math]::Round($r.gt,2)) mm, $where"
             }
             foreach($blk in @('header','totals')){
               $g=@($measured | Where-Object { $_.block -eq $blk })
