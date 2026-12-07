@@ -780,8 +780,25 @@ function BizStocktakeFlow(){
 # it looks first and only adds when the customer is missing.
 function BizEnsureCreditCustomer(){
   try{
-    $sw=BizOpenStarts 'SalesToolsButton' 'بيع بالأقدم'
-    if(-not $sw){ Say 'NOTEXECUTED credit-run: the sales tools window did not open, so the credit customer could not be seeded'; return $false }
+    # l441 (Main, 6:01 PM): the sales tools button lives on the till page. Run 47854821638 looked for it straight after
+    # the owner signed in, on whatever page the owner lands on, and Pick scrolled all 17 containers and reported it not
+    # found, so the credit customer was never seeded and both credit checks failed downstream of a seed that never ran.
+    # The till is opened first, the button is taken by its id and then by its own name, and when neither is there the
+    # block prints what the screen actually said instead of only that the window did not open.
+    [void](NavTo @('البيع','Sales') 'credit-seed-till' 'StockGrid')
+    $stb=Pick 'SalesToolsButton' 4
+    if(-not $stb){ $stb=ProcBtn $main '*أدوات البيع*' }
+    if(-not $stb){
+      $mtxt=''; $mm=FindModal; if($mm){ $mtxt=(@(WinBoxStatics $mm) -join ' / '); [void](ModalDismiss 'credit-seed-nobtn') }
+      Say "NOTEXECUTED credit-run: the sales tools button is not in the tree on the till page (id SalesToolsButton and a button named [أدوات البيع] are both absent), so the credit customer could not be seeded; the screen said [$mtxt]"
+      return $false }
+    try{ $stb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO credit-run: the sales tools press failed: $($_.Exception.Message)" }
+    $sw=$null; $end=(Get-Date).AddSeconds(20)
+    do{ Start-Sleep -Milliseconds 500; $sw=@(AllWinsDeep | Where-Object { ([string]$_.Current.Name) -like '*بيع بالأقدم*' })[0] }while((-not $sw) -and ((Get-Date) -lt $end))
+    if(-not $sw){
+      $mtxt=''; $mm=FindModal; if($mm){ $mtxt=(@(WinBoxStatics $mm) -join ' / '); [void](ModalDismiss 'credit-seed-nowin') }
+      Say "NOTEXECUTED credit-run: the sales tools window did not open after the press, so the credit customer could not be seeded; the screen said [$mtxt]"
+      return $false }
     $ttl=[string]$sw.Current.Name
     $have=$false
     foreach($r in @(RowsIn $sw 'ToolsCustomers')){ if(((RowCells $r) -join ' | ') -like '*Synthetic Credit Customer*'){ $have=$true; break } }

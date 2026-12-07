@@ -361,6 +361,25 @@ function PrintSteps(){
             if($bandIdx.Count -eq 0){ Fail "$tag : $mm mm page $idx has no line above the first header field, so the store block's placement is unmeasured" }
           } else { Fail "$tag : $mm mm page $idx carries no header field that can be found by its label, so the store block's band cannot be delimited and its placement is unmeasured" }
           if($footIdx.Count -eq 0){ Say "INFO $tag : $mm mm page $idx carries no footer line [شكرا لزيارتكم], so the footer's placement was not measured" }
+          # l441 (Main, 6:01 PM): the record's run boxes are millimetres. Run 47854821638 multiplied them by 25.4/96 and
+          # read the store lines as ending 20.12 mm from the left when the record's own box and the pixels both put their
+          # right edge at 76.03 against a 76.04 margin. The unit is established from the page before any comparison, and a
+          # page whose unit cannot be established fails by name and skips: a comparison in the wrong unit is a measurement
+          # fault, not a finding about the paper.
+          $unitK=$null; $unitWhy=''
+          $allX1=@(); foreach($rset in @($runList)){ foreach($rr in @($rset)){ try{ $allX1+=[double]$rr.x1 }catch{} } }
+          if($allX1.Count -gt 0){
+            $maxX=($allX1 | Measure-Object -Maximum).Maximum
+            $pRightDip=$pRight/25.4*96.0
+            if([math]::Abs($maxX-$pRight) -le ($pRight*0.05)){ $unitK=1.0; $unitWhy="the widest run box ends at $([math]::Round($maxX,2)), which is the printable right margin in millimetres ($([math]::Round($pRight,2)))" }
+            elseif([math]::Abs($maxX-$pRightDip) -le ($pRightDip*0.05)){ $unitK=25.4/96.0; $unitWhy="the widest run box ends at $([math]::Round($maxX,2)), which is the printable right margin in device-independent pixels ($([math]::Round($pRightDip,2)))" }
+            else { $unitWhy="the widest run box ends at $([math]::Round($maxX,2)), which is neither the printable right margin in mm ($([math]::Round($pRight,2))) nor in device-independent pixels ($([math]::Round($pRightDip,2)))" }
+          } else { $unitWhy='the record carries no run box at all' }
+          Say "DIAG $tag : $mm mm page $idx ($case) run-box unit $(if($null -ne $unitK){'established'}else{'NOT established'}): $unitWhy"
+          if($null -eq $unitK){
+            Fail "$tag : $mm mm page $idx the unit of the record's run boxes could not be established ($unitWhy), so the store and footer placement was not measured; a comparison in the wrong unit is a measurement fault, not a finding about the paper"
+            $bandIdx=@(); $footIdx=@()
+          }
           $rows=@()
           foreach($pair in @(@{ block='store'; idx=$bandIdx }, @{ block='footer'; idx=$footIdx })){
             foreach($i in @($pair.idx)){
@@ -372,8 +391,8 @@ function PrintSteps(){
               if($xs.Count -eq 0){
                 Fail "$tag : $mm mm page $idx the $($pair.block) line [$([string]$ln.text)] at $([math]::Round([double]$ln.top_mm,2)) mm carries no run box in the record, so its place against the right margin is unmeasured"
                 continue }
-              $rightMm=(($xs | Measure-Object -Maximum).Maximum)*$mmPerDip
-              $leftMm=(($xl | Measure-Object -Minimum).Minimum)*$mmPerDip
+              $rightMm=(($xs | Measure-Object -Maximum).Maximum)*$unitK
+              $leftMm=(($xl | Measure-Object -Minimum).Minimum)*$unitK
               $rows+=[pscustomobject]@{ block=$pair.block; text=[string]$ln.text; top=[double]$ln.top_mm; left=$leftMm; right=$rightMm }
             }
           }
