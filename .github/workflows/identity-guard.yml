@@ -1,0 +1,19 @@
+name: "Identity guard: no commit in this repository may carry his details, app source or a candidates directory"
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan every reachable commit for the blocked values and for forbidden paths
+        shell: pwsh
+        run: |
+          python tools/identity-guard/scan.py .
+          if ($LASTEXITCODE -ne 0) { Write-Host "IDENTITY GUARD: the scan did not pass (exit $LASTEXITCODE); see the lines above"; exit $LASTEXITCODE }

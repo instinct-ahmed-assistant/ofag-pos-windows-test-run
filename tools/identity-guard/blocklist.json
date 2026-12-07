@@ -1,0 +1,42 @@
+{
+ "note": "sha256 of the normalised form of each value; the values are not stored here. The bare first name is deliberately absent: the account name contains it, so it cannot discriminate.",
+ "norm": "lowercase, non-word characters removed, a leading +20 or 20 turned into 0",
+ "entries": [
+  {
+   "kind": "phone",
+   "sha256": "2b944822b8f45a6996997949cab16a954a89da3cac579c041de2c8f8e8839ac1"
+  },
+  {
+   "kind": "phone",
+   "sha256": "f8ce9249d5247bf084c9bcd4ca68eb5b9d5de629adb1a710ef42f233d5e1f944"
+  },
+  {
+   "kind": "city",
+   "sha256": "bd0cb5a60fee38709e4b998e926303d57e973be16ea871f278c0c7b13b613480"
+  },
+  {
+   "kind": "city",
+   "sha256": "2ee982105bc136f9d93ae67dae9393eaab879e6daccbe9d64bb663d7caaaae4d"
+  },
+  {
+   "kind": "city",
+   "sha256": "d697998de23510c9b112d3f819eb7c5cabaaa2a132a7a22ae786fcf018620b7c"
+  },
+  {
+   "kind": "name",
+   "sha256": "c5f01a96f7626cd4e0ec34a8df6c596c2ea03bf85db1dbfc979e9837bb8a55d3"
+  },
+  {
+   "kind": "name",
+   "sha256": "86f2efbd81777beef16d2da3502bcb955b42fbb071f383e338776a003eeec3cf"
+  },
+  {
+   "kind": "name",
+   "sha256": "1a1adbbe1a6f39c552ac32b6361e0c7c5874e579c15cd25165d9212f7760bac2"
+  },
+  {
+   "kind": "name",
+   "sha256": "e5e36f0b44696bf75ed728de6e84e360322599bc71d2ed66d847b2fa51d24159"
+  }
+ ]
+}
