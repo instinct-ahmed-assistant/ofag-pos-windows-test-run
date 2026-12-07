@@ -1010,10 +1010,18 @@ function CreditTickAs($user,$pw,$tag){
     $rectOf={ param($el) $t='absent'; if($el){ try{ $r=$el.Current.BoundingRectangle; $t=('{0:N1},{1:N1} {2:N1}x{3:N1}' -f $r.X,$r.Y,$r.Width,$r.Height) }catch{ $t='unreadable' } }; $t }
     $gPay=(& $rectOf $payEl); $gCard=(& $rectOf $cardEl); $gCred=(& $rectOf $tick)
     Say "DIAG ${tag}: till row geometry in screen px - pay cell [$gPay] card tick [$gCard] credit tick [$gCred] (tree rectangles, printed beside the picture; the picture decides)"
+    # l446b (Main, 1:19 AM): the left-edge figure printed [unreadable] on the switch-off picture, where the credit tick is absent and the
+    # row is the card tick alone - the state where the row has the most room. Both edges are taken now from whichever ticks are present,
+    # so the row is measured in both switch states, and the line says which ticks it read.
     $ol='unreadable'; $orr='unreadable'
-    if($payEl -and $tick){ try{ $ol=('{0:N1}' -f ($payEl.Current.BoundingRectangle.X - $tick.Current.BoundingRectangle.X)) }catch{} }
-    if($payEl -and $cardEl){ try{ $pr=$payEl.Current.BoundingRectangle; $cr=$cardEl.Current.BoundingRectangle; $orr=('{0:N1}' -f (($cr.X+$cr.Width)-($pr.X+$pr.Width))) }catch{} }
-    Say "DIAG ${tag}: till row against the pay cell - [$ol] px past the cell's left edge, [$orr] px past its right edge (positive means drawn outside the cell)"
+    if($payEl){ try{
+      $pr=$payEl.Current.BoundingRectangle
+      $lefts=@(); $rights=@()
+      foreach($el in @($tick,$cardEl)){ if($el){ try{ $r2=$el.Current.BoundingRectangle; $lefts+=$r2.X; $rights+=($r2.X+$r2.Width) }catch{} } }
+      if($lefts.Count -gt 0){ $ol=('{0:N1}' -f ($pr.X - ($lefts | Measure-Object -Minimum).Minimum)) }
+      if($rights.Count -gt 0){ $orr=('{0:N1}' -f ((($rights | Measure-Object -Maximum).Maximum) - ($pr.X+$pr.Width))) }
+    }catch{} }
+    Say "DIAG ${tag}: till row against the pay cell - [$ol] px past the cell's left edge, [$orr] px past its right edge (positive means drawn outside the cell; the row's edges are the outermost tick present, credit tick $vis)"
   }catch{ Say "INFO ${tag}: the till row geometry could not be read: $($_.Exception.Message)" }
   return $vis }
 function CreditCashierSwitch($tag){
