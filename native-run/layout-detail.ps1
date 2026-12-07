@@ -36,6 +36,8 @@ function LD_Collect($tag){
     foreach($nm in @('geometry','tables','grids')){
       try{ if($pg2.PSObject.Properties[$nm]){ $gv=$pg2.$nm; if($gv -is [string]){ if(([string]$gv).Trim()){ $gv=$gv | ConvertFrom-Json } }; if($gv){ $geo=@($gv) } } }catch{}
     }
+    $pextra=@(); try{ foreach($pp in $pg2.PSObject.Properties){ if(([string]$pp.Name) -match '(?i)offset|moved|shift|push'){ $pextra+="$($pp.Name)=$($pp.Value)" } } }catch{}
+    if($pextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] $($pextra -join ' ')" }
     if($geo.Count -eq 0){ Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] no per-table geometry in the record" }
     foreach($g in $geo){
       $cols=''; $vis=''; $ins=''; $cut=''; $reach=''; $scr=''; $pscr=''; $soff=''; $ext=''; $vp=''; $gw=''; $pvp=''; $gname=''; $gdet=''
@@ -46,9 +48,12 @@ function LD_Collect($tag){
       try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
       $rows=''; try{ if($g.PSObject.Properties['rows']){ $rows=[string]$g.rows } }catch{}
       if($rows -ne ''){ Say "ROWCOUNT ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] rows=$rows" }
+      $gextra=@(); try{ foreach($gp in $g.PSObject.Properties){ if(([string]$gp.Name) -match '(?i)offset|moved|shift|push|outside'){ $gextra+="$($gp.Name)=$($gp.Value)" } } }catch{}
+      if($gextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] $($gextra -join ' ')" }
       $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
       Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
-      if($cols -ne ''){ $gtab++ }
+      $coln=-1; try{ $coln=[int]$cols }catch{ $coln=-1 }
+      if($coln -gt 0){ $gtab++ } elseif($cols -ne ''){ Say "ZEROCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols - a table with no columns, not counted as a measured table" }
       if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
       $isPrio=($prioNames -contains $gname)
       if($ins -ne '' -and $cols -ne ''){ try{ if([int]$ins -lt [int]$cols -and $scr -ne 'True' -and -not $isPrio){ Say "WIDENOSCROLL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - columns off screen and no scroller"; $noscr+="$gname(p$($pg2.index) [$($pg2.title)] $ins/$cols)" } }catch{} }
