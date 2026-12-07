@@ -8,6 +8,96 @@
 $script:stepLines = 0
 function Fail($msg){ $script:stepLines++; Say ("FAIL " + $msg); $script:fails++ }
 function StepCheck($ok,$msg){ if($ok){ Say "PASS $msg" } else { $script:stepLines++; Say "FAIL $msg"; $script:fails++ } }
+# l411 (Main, 07:36): placement, not only direction. A line can read right to left and still sit nowhere near the margin, with its number flung across the page from
+# its own label, or with one field against the left margin while its neighbours sit on the right. These read the page picture itself, so placement is measured on the
+# paper rather than asserted from the code. The png is decoded here rather than through System.Drawing, so the same reader runs wherever this step runs.
+function Read-PngRows([string]$path){
+  $b=[System.IO.File]::ReadAllBytes($path)
+  if($b.Length -lt 8){ throw 'the file is too short to be a png' }
+  $pos=8; $w=0; $h=0; $bd=0; $ct=0
+  $idat=New-Object System.Collections.Generic.List[byte]
+  while($pos+8 -le $b.Length){
+    $len=([int]$b[$pos] -shl 24) -bor ([int]$b[$pos+1] -shl 16) -bor ([int]$b[$pos+2] -shl 8) -bor [int]$b[$pos+3]
+    $typ=[System.Text.Encoding]::ASCII.GetString($b,$pos+4,4)
+    $dp=$pos+8
+    if($typ -eq 'IHDR'){
+      $w=([int]$b[$dp] -shl 24) -bor ([int]$b[$dp+1] -shl 16) -bor ([int]$b[$dp+2] -shl 8) -bor [int]$b[$dp+3]
+      $h=([int]$b[$dp+4] -shl 24) -bor ([int]$b[$dp+5] -shl 16) -bor ([int]$b[$dp+6] -shl 8) -bor [int]$b[$dp+7]
+      $bd=[int]$b[$dp+8]; $ct=[int]$b[$dp+9]
+    } elseif($typ -eq 'IDAT'){
+      for($i=0;$i -lt $len;$i++){ $idat.Add($b[$dp+$i]) }
+    } elseif($typ -eq 'IEND'){ break }
+    $pos=$dp+$len+4
+  }
+  if($w -le 0 -or $h -le 0){ throw 'the png header carries no size' }
+  if($bd -ne 8){ throw "the png is $bd bits per channel, and this reader takes 8" }
+  $bpp=0
+  if($ct -eq 6){ $bpp=4 } elseif($ct -eq 2){ $bpp=3 } elseif($ct -eq 0){ $bpp=1 } elseif($ct -eq 4){ $bpp=2 } else { throw "the png is colour type $ct, which this reader does not take" }
+  $ms=New-Object System.IO.MemoryStream (,$idat.ToArray())
+  $ms.Position=2
+  $ds=New-Object System.IO.Compression.DeflateStream($ms,[System.IO.Compression.CompressionMode]::Decompress)
+  $out=New-Object System.IO.MemoryStream
+  $ds.CopyTo($out); $ds.Dispose()
+  $raw=$out.ToArray()
+  $stride=$w*$bpp
+  if($raw.Length -lt ($stride+1)*$h){ throw "the png carries $($raw.Length) bytes where $((($stride+1)*$h)) are needed" }
+  $rows=New-Object 'System.Collections.Generic.List[byte[]]'
+  $prev=New-Object 'byte[]' $stride
+  $p=0
+  for($y=0;$y -lt $h;$y++){
+    $ft=[int]$raw[$p]; $p++
+    $cur=New-Object 'byte[]' $stride
+    for($i=0;$i -lt $stride;$i++){
+      $x=[int]$raw[$p+$i]
+      $a=0; if($i -ge $bpp){ $a=[int]$cur[$i-$bpp] }
+      $bb=[int]$prev[$i]
+      $c=0; if($i -ge $bpp){ $c=[int]$prev[$i-$bpp] }
+      $v=$x
+      switch($ft){
+        0 { $v=$x }
+        1 { $v=$x+$a }
+        2 { $v=$x+$bb }
+        3 { $v=$x+[int][math]::Floor(($a+$bb)/2) }
+        4 { $pp=$a+$bb-$c; $pa=[math]::Abs($pp-$a); $pb=[math]::Abs($pp-$bb); $pc=[math]::Abs($pp-$c); $pr=0; if($pa -le $pb -and $pa -le $pc){ $pr=$a } elseif($pb -le $pc){ $pr=$bb } else { $pr=$c }; $v=$x+$pr }
+        default { throw "the png uses filter $ft, which is not a png filter" }
+      }
+      $cur[$i]=[byte]($v -band 255)
+    }
+    $rows.Add($cur); $prev=$cur; $p+=$stride
+  }
+  return @{ width=$w; height=$h; bpp=$bpp; rows=$rows }
+}
+function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm){
+  $w=$img.width; $h=$img.height; $bpp=$img.bpp; $rows=$img.rows
+  $y0=[int][math]::Max(0,[math]::Floor($y0mm*$spm)); $y1=[int][math]::Min($h-1,[math]::Ceiling($y1mm*$spm))
+  if($y1 -lt $y0){ return $null }
+  $col=New-Object 'bool[]' $w
+  for($y=$y0;$y -le $y1;$y++){
+    $row=$rows[$y]; $dark=0
+    for($x=0;$x -lt $w;$x++){
+      $o=$x*$bpp; $r=[int]$row[$o]; $g=[int]$row[$o+1]; $b=[int]$row[$o+2]
+      $al=255; if($bpp -eq 4){ $al=[int]$row[$o+3] } elseif($bpp -eq 2){ $al=[int]$row[$o+1] }
+      if($al -ge 128 -and $r -lt 128 -and $g -lt 128 -and $b -lt 128){ $dark++ }
+    }
+    if($dark -eq 0){ continue }
+    if($dark -gt (0.85*$w)){ continue }
+    for($x=0;$x -lt $w;$x++){
+      $o=$x*$bpp; $r=[int]$row[$o]; $g=[int]$row[$o+1]; $b=[int]$row[$o+2]
+      $al=255; if($bpp -eq 4){ $al=[int]$row[$o+3] } elseif($bpp -eq 2){ $al=[int]$row[$o+1] }
+      if($al -ge 128 -and $r -lt 128 -and $g -lt 128 -and $b -lt 128){ $col[$x]=$true }
+    }
+  }
+  $first=-1; $last=-1
+  for($x=0;$x -lt $w;$x++){ if($col[$x]){ if($first -lt 0){ $first=$x }; $last=$x } }
+  if($first -lt 0){ return $null }
+  $gap=0.0; $gf=0.0; $gt=0.0; $run=0; $start=0
+  for($x=$first;$x -le $last;$x++){
+    if(-not $col[$x]){ if($run -eq 0){ $start=$x }; $run++ }
+    else { if($run -gt 0 -and ($run/$spm) -gt $gap){ $gap=$run/$spm; $gf=$start/$spm; $gt=$x/$spm }; $run=0 }
+  }
+  return @{ left=($first/$spm); right=(($last+1)/$spm); gap=$gap; gap_from=$gf; gap_to=$gt }
+}
+function RevText([string]$s){ if(-not $s){ return "" }; $a=$s.ToCharArray(); [array]::Reverse($a); return (-join $a) }
 function PrintSteps(){
   $tag = 'print'
   $f0 = $script:fails
@@ -98,6 +188,58 @@ function PrintSteps(){
           StepCheck (-not [bool]$tb.discount_found) "$tag : $mm mm page $idx the sale has no discount and the paper carries no discount line"
         }
         StepCheck ([bool]$tb.ok) "$tag : $mm mm page $idx the totals block is right for a sale $(if([bool]$tb.has_discount){'with'}else{'without'}) a discount"
+        # l411 (Main, 07:36): where the header block and the totals block land on the page. Direction can be right while the line sits nowhere near the margin, so
+        # every line of both blocks is measured on the picture: where its ink ends against the right margin, how wide the widest gap inside it is, and whether the
+        # lines of one block agree with each other. A value flung to the far margin, or a field against the left margin while its neighbours are on the right, fails here.
+        $mrow=0.0; $spm=0.0
+        try { $mrow=[double]$pg.metrics.printable_right_mm; $spm=[double]$pg.metrics.width_px/[double]$pg.metrics.width_mm } catch {}
+        $ppng=Join-Path $OutDir ("paper-{0}{1}mm-page{2}.png" -f $pre, $mm, $idx)
+        if($mrow -le 0 -or $spm -le 0){
+          Fail "$tag : $mm mm page $idx the record carries no printable right margin or no page width, so the placement of the header and totals lines is unmeasured"
+        } elseif(-not (Test-Path $ppng)){
+          Fail "$tag : $mm mm page $idx has no picture at $ppng, so the placement of the header and totals lines is unmeasured"
+        } else {
+          $place=@()
+          foreach($fd in $flds){
+            $rl=RevText ([string]$fd.label)
+            $hit=@($pg.text.line_list | Where-Object { ([string]$_.text).Contains($rl) })
+            if($hit.Count -gt 0){ $place+=[pscustomobject]@{ block='header'; name=[string]$fd.field; top=[double]$hit[0].top_mm } }
+            else { Fail "$tag : $mm mm page $idx the header field [$($fd.field)] cannot be found on the page by its own label, so its placement is unmeasured" }
+          }
+          foreach($n in @($pg.numbers)){
+            $what=[string]$n.what
+            if($what -eq 'total before discount' -or $what -eq 'discount' -or $what -eq 'total'){ $place+=[pscustomobject]@{ block='totals'; name=$what; top=[double]$n.y_mm } }
+          }
+          $img=$null
+          try { $img=Read-PngRows $ppng } catch { Fail "$tag : $mm mm page $idx the picture could not be read for the placement check: $($_.Exception.Message)" }
+          if($img){
+            $tol=3.0; $gaptol=6.0; $grouptol=4.0
+            $measured=@()
+            foreach($pl in $place){
+              $e=$null
+              try { $e=InkExtent $img $spm ($pl.top-0.6) ($pl.top+3.4) } catch { Fail "$tag : $mm mm page $idx the picture could not be scanned for the $($pl.block) line [$($pl.name)]: $($_.Exception.Message)" }
+              if($e){ $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap } }
+              else { Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] drew no ink where the record puts it ($($pl.top) mm), so its placement is unmeasured" }
+            }
+            foreach($r in $measured){
+              $short=$mrow-$r.right
+              Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.name)]: ink $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm short of the right margin at $mrow mm, widest gap inside the line $([math]::Round($r.gap,2)) mm"
+              StepCheck ($short -le $tol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] ends at $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $mrow mm"
+              StepCheck ($r.gap -le $gaptol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] keeps its label and its value together: the widest gap inside the line is $([math]::Round($r.gap,2)) mm"
+            }
+            foreach($blk in @('header','totals')){
+              $g=@($measured | Where-Object { $_.block -eq $blk })
+              if($g.Count -gt 1){
+                $rs=@($g | ForEach-Object { [double]$_.right })
+                $spread=($rs | Measure-Object -Maximum).Maximum - ($rs | Measure-Object -Minimum).Minimum
+                StepCheck ($spread -le $grouptol) "$tag : $mm mm page $idx the $blk block is one group: its $($g.Count) lines end at $((@($rs | ForEach-Object { [math]::Round($_,2) })) -join ', ') mm, a spread of $([math]::Round($spread,2)) mm"
+                $gs=@($g | ForEach-Object { [double]$_.gap })
+                $gspread=($gs | Measure-Object -Maximum).Maximum - ($gs | Measure-Object -Minimum).Minimum
+                StepCheck ($gspread -le $grouptol) "$tag : $mm mm page $idx the gaps inside the $blk block agree with each other: $((@($gs | ForEach-Object { [math]::Round($_,2) })) -join ', ') mm, a spread of $([math]::Round($gspread,2)) mm"
+              }
+            }
+          }
+        }
         foreach ($n in @($pg.numbers)) {
           StepCheck ([bool]$n.found) "$tag : $mm mm $($n.what) [$($n.text)] is on the paper ($($n.how)) at $($n.y_mm) mm"
           StepCheck ([string]$n.match -eq 'yes') "$tag : $mm mm $($n.what) on the paper agrees with the sale ($($n.text) vs $($n.sale))"
