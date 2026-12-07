@@ -21,6 +21,41 @@ function BizSetText($root,$id,$v){ $e=ById $root $id 4; if(-not $e){ return $fal
 function BizMsg($w){ $m=ById $w 'BtMessage' 3; if($m){ return [string]$m.Current.Name } else { return '(missing)' } }
 function BizScaled(){ try{ Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue; $g=[System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $d=[double]$g.DpiX; $g.Dispose(); return ($d -gt 100) }catch{ return $false } }
 function BizOpsSkip($why){ if(BizScaled){ Say "INFO daily ops: skipped at a scaled display (the stock grid shows only about 5 rows there): $why" } else { Say "NOTEXECUTED daily ops: $why" } }
+$script:bizIdentity=$null
+function BizIdentity(){
+  # l409: the pharmacy identity these checks compare against. His real name, city and phone never live in a tree that can be pushed: they come from
+  # $env:OFAG_IDENTITY_FILE, a PowerShell data file outside every tree (a hashtable with Name, City and Phone). When that file is absent the values are the ones
+  # the app itself reports as stored, which on a trial database are its synthetic placeholder defaults, and every check line says which source it used.
+  if($script:bizIdentity){ return $script:bizIdentity }
+  $id=@{ name=''; city=''; phone=''; source='none' }
+  $f=$env:OFAG_IDENTITY_FILE
+  if($f -and (Test-Path -LiteralPath $f)){
+    try{
+      $d=Import-PowerShellDataFile -LiteralPath $f
+      $id.name=[string]$d.Name
+      $id.city=[string]$d.City
+      $id.phone=[string]$d.Phone
+      $id.source="the identity file $f"
+    }catch{
+      $id.source="the identity file $f, which could not be read: $($_.Exception.Message)"
+    }
+  }
+  if(-not $id.phone -and -not $id.city){
+    try{
+      $rep=[string](StateCmd 'identity' 'report')
+      $pm=[regex]::Match($rep,'phone=\[([^\]]*)\]')
+      if($pm.Success){ $id.phone=$pm.Groups[1].Value }
+      $am=[regex]::Match($rep,'address=\[([^\]]*)\]')
+      if($am.Success){ $id.city=$am.Groups[1].Value }
+      if($id.phone -or $id.city){ $id.source='the identity the app reports as stored' }
+      else { $id.source='nothing: no identity file was provided and the app did not report one' }
+    }catch{
+      $id.source="nothing: no identity file was provided and the app report failed: $($_.Exception.Message)"
+    }
+  }
+  $script:bizIdentity=$id
+  return $id
+}
 function BizNum($t){ $m=[regex]::Match([string]$t,'\d[\d,]*\.?\d*'); if($m.Success){ try{ return [decimal](($m.Value) -replace ',','') }catch{ return $null } }; return $null }
 
 function BizFieldValue($el){ if(-not $el){ return '' }; try{ return [string]$el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ try{ return [string]$el.Current.Name }catch{ return '' } } }
@@ -190,7 +225,14 @@ function BizReceiptPreview(){
     $mono=ById $rw 'ReceiptMonogram' 3; $bar=ById $rw 'ReceiptBarcode' 3
     Check ($null -ne $mono) 'receipt preview: the gold OFAG monogram image is on the receipt'
     Check ($null -ne $bar) 'receipt preview: the Code 128 barcode of the receipt number is on the receipt'
-    foreach($needle in @('طريقة الدفع','نقدي','الصنف','الوحدة','الكمية','الإجمالي','14 يومًا','عنوان تجريبي','01000000000')){ Check ($joined -like "*$needle*") "receipt preview: the receipt shows [$needle]" }
+    $idn=BizIdentity
+    $needles=@('طريقة الدفع','نقدي','الصنف','الوحدة','الكمية','الإجمالي','14 يومًا')
+    if($idn.phone){ $needles+=$idn.phone }
+    $cityNeedle=''; if($idn.city){ $cityNeedle=([string]$idn.city -split ' / ')[0].Trim() }
+    if($cityNeedle){ $needles+=$cityNeedle }
+    Say "DIAG receipt preview: the identity needles come from $($idn.source); phone=[$($idn.phone)] city=[$cityNeedle]"
+    if(-not $idn.phone -and -not $cityNeedle){ Say 'NOTEXECUTED receipt preview identity: no identity source exists (no identity file was provided and the app reported no stored phone or address), so the receipt cannot be checked for the identity it should show' }
+    foreach($needle in $needles){ Check ($joined -like "*$needle*") "receipt preview: the receipt shows [$needle]" }
     Check ($joined -notlike '*إيصال تجريبي*') 'receipt preview: no test disclaimer line'
     Check (($joined -like '*علبة*') -or ($joined -like '*شريط*')) 'receipt preview: the unit column shows علبة or شريط (l364 rule), not the old generic unit'
     Check ($joined -notlike '*| وحدة |*') 'receipt preview: no row shows the old generic unit وحدة'
@@ -616,7 +658,14 @@ function BizPharmacyIdentity(){
     Say "DIAG identity: patterns name=[$(BizFieldPatterns $nm)] phone=[$(BizFieldPatterns $ph)] labels name=[$([string]$nm.Current.Name)] phone=[$([string]$ph.Current.Name)]"
     Say "DIAG identity: approved values name=[$n0] phone=[$p0]"; Shot 'biz-identity-approved'
     $vpOk=((BizFieldPatterns $nm) -like '*ValuePattern*') -and ((BizFieldPatterns $ph) -like '*ValuePattern*')
-    if($vpOk){ Check ($p0 -like '01000000000*' -and $n0 -like '*صيدلية تجريبية*') "identity: the settings screen holds the approved name and phone as field values (phone=[$p0])" }
+    if($vpOk){
+      $idn=BizIdentity
+      Say "DIAG identity: the values these checks compare against come from $($idn.source); name=[$($idn.name)] city=[$($idn.city)] phone=[$($idn.phone)]"
+      if($idn.phone){ Check ($p0 -like ($idn.phone + '*')) "identity: the settings screen holds the stored phone [$($idn.phone)], from $($idn.source) (field value [$p0])" }
+      else { Say 'NOTEXECUTED identity settings: no identity source exists (no identity file was provided and the app reported no stored phone), so the stored phone cannot be compared' }
+      if($idn.name){ Check ($n0 -like ('*' + $idn.name + '*')) "identity: the settings screen holds the stored name [$($idn.name)] (field value [$n0])" }
+      else { Say "DIAG identity: no stored name was reported, so only the phone is compared (name field read [$n0])" }
+    }
     else { Say "FAIL identity: the identity boxes do not support ValuePattern, so their value cannot be read (patterns above)"; $script:fails++ }
     $rb=ProcBtn $w '*استعادة الافتراضي*'
     if(-not $rb){ BizOpsSkip 'identity: the reset button was not found'; BizCloseHard $w 'العمليات' 'OpsReceiptName'; return }

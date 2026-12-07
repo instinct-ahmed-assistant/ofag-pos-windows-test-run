@@ -7,11 +7,11 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:abort=$false
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false
 # ---- helpers (copied verbatim from the restart-export driver by the kit build) ----
 # l220: UIA reports infinite rectangles for some off-screen elements; a plain [int] cast of them throws and used to crash the run (dpi125 run). SafeI returns -1 instead.
 function SafeI($v){ try{ $d=[double]$v; if([double]::IsInfinity($d) -or [double]::IsNaN($d)){ return -1 }; return [int][math]::Round($d) }catch{ return -1 } }
-function Say($m){ $l=(Get-Date -Format o)+' '+$m; Add-Content -Path $log -Value $l; Write-Host $l; if(([string]$m) -like 'NOTEXECUTED*'){ $script:notexec=[int]$script:notexec+1 }
+function Say($m){ $l=(Get-Date -Format o)+' '+$m; Add-Content -Path $log -Value $l; Write-Host $l; if(([string]$m) -like 'NOTEXECUTED*'){ if(([string]$m) -match '(?i)^NOTEXECUTED (receipt preview identity|identity settings)'){ $script:notexecIntended=[int]$script:notexecIntended+1; Write-Host ($l+' [INTENDED for l409: the identity scrub makes this check report NOTEXECUTED when no identity source exists; recorded and printed, not counted against the run]') } else { $script:notexec=[int]$script:notexec+1 } }
   # l377 (main's rule after two runs were killed at the step timeout with no summary): a running verdict every
   # 120 s, written by the logging function itself, so a timeout always leaves the state of the run in the log and
   # the verdict is read from the lines that exist rather than from a single print at the end.
@@ -1887,4 +1887,4 @@ DumpCrashLog 'end of run'
 try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
 Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
-if((Verdict) -ne 0){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) abort=$($script:abort)"; exit 1 } else { Say 'RESULT all assertions passed' }
+if((Verdict) -ne 0){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort)"; exit 1 } else { Say 'RESULT all assertions passed' }

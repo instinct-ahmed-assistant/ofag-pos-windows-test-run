@@ -45,6 +45,7 @@ function LD_Collect($tag){
   if($rawtext -ne ''){ if($rawtext -match '"clamp_count"'){ Say "RECORDCLAMP ${tag}: the record still carries a bare clamp_count key (l408 renames the app's own count fit_clamp_count and adds clamps_count)"; $recbad+="bare clamp_count key in the record" } else { Say "RECORDCLAMP ${tag}: no bare clamp_count key in the record" } }
   else { Say "RECORDCLAMP ${tag}: the raw sweep file could not be read, so the bare clamp_count key could not be checked" }
   $sideNames=@('SalesGrid','ShiftsGrid','SyncGrid','DraftGrid','CtrlRegGrid','AltGrid')
+  $geoOutNames=@()
   foreach($pg in @($js.pages)){
     $c=@($pg.clipped); $pic=''; try{ $pic=[string]$pg.picture }catch{}; $leaf=''; if($pic){ $leaf=Split-Path $pic -Leaf }
     $cw=-1; $cc=-1; try{ if($pg.PSObject.Properties['clip_windows']){ $cw=[int]$pg.clip_windows.visible; $cc=[int]$pg.clip_windows.counted } }catch{}
@@ -77,13 +78,14 @@ function LD_Collect($tag){
       $wc=''; $cc=''; $ccn=''; $cln=-1; try{ $wc=[string]$g.widen_count }catch{}; try{ $cc=[string]$g.clamp_count }catch{}; if($cc -eq ''){ try{ $cc=[string]$g.fit_clamp_count }catch{} }; try{ $ccn=[string]$g.clamps_count }catch{}; try{ if($g.PSObject.Properties['clamps']){ $cln=@($g.clamps).Count } }catch{}
       $rstate=''; $rwhy=''; $pm=''; $pvw=''; $paw=''; $parw=''
       try{ $rstate=[string]$g.reach_state }catch{}; try{ $rwhy=[string]$g.reach_why }catch{}; try{ $pm=[string]$g.panel_measured }catch{}
-      try{ $pvw=[string]$g.panel_viewport_width }catch{}; try{ $paw=[string]$g.panel_actual_width }catch{}; try{ $parw=[string]$g.parent_width }catch{}
+      try{ $pvw=[string]$g.panel_viewport_width }catch{}; try{ $paw=[string]$g.panel_actual_width }catch{}; try{ $parw=[string]$g.parent_width }catch{}; $gco=''; try{ $gco=[string]$g.columns_outside }catch{}
       $rows=''; try{ if($g.PSObject.Properties['rows']){ $rows=[string]$g.rows } }catch{}
       if($rows -ne ''){ Say "ROWCOUNT ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] rows=$rows" }
       $gextra=@(); try{ foreach($gp in $g.PSObject.Properties){ if(([string]$gp.Name) -match '(?i)offset|moved|shift|push|outside'){ $gextra+="$($gp.Name)=$($gp.Value)" } } }catch{}
       if($gextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] $($gextra -join ' ')" }
       $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
       Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] widen_count=$wc clamp_count=$cc columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet clamps_count=$ccn clamps_entries=$cln reach_state=[$rstate]"
+      if($gco -match '^[0-9]+$' -and [int]$gco -gt 0){ $geoOutNames+="$gname(p$($pg2.index))" }
       if($sideNames -contains $gname){ Say "REACHSIDE ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] reach_state=[$rstate] reach_why=[$rwhy] panel_measured=[$pm] panel_viewport_width=[$pvw] panel_actual_width=[$paw] parent_width=[$parw]" }
       if($rstate -eq 'reachable' -and $rwhy -match '^\s*not reachable'){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] reach_state says reachable while its own sentence opens 'not reachable'"; $recbad+="$gname(p$($pg2.index)) state and sentence disagree" }
       if($rstate -match '^(not reachable|unreachable|no)$' -and $rwhy -match '^\s*reachable'){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] reach_state says $rstate while its own sentence opens 'reachable'"; $recbad+="$gname(p$($pg2.index)) state and sentence disagree" }
@@ -106,6 +108,19 @@ function LD_Collect($tag){
     }
   }
   foreach($pn in $prioNames){ if(-not (@($prio | Where-Object { $_.grid -eq $pn }))){ $priomiss+=$pn } }
+  # l409: the columns-outside total must have a list behind it, and the listed count must be the sum the lists actually carry, not the total computed a second time.
+  $otl=@(); try{ if($js.PSObject.Properties['outside_tables']){ $otl=@($js.outside_tables) } }catch{}
+  $otSum=0; $otNames=@()
+  foreach($oe in $otl){ $on=''; try{ $on=[string]$oe.grid }catch{}; $oc=0; try{ $oc=[int]$oe.columns_outside }catch{}; $op=''; try{ $op=[string]$oe.page }catch{}; $otSum+=$oc; $otNames+="$on@[$op]=$oc" }
+  Say "RECORDOUTSIDE ${tag}: outside_tables holds $($otl.Count) entries, outside_tables_listed=$([string]$js.outside_tables_listed), their columns_outside sum to $otSum - $($otNames -join ' ; ')"
+  Say "RECORDOUTSIDE ${tag}: geometry entries that carry columns outside: $($geoOutNames.Count) - $($geoOutNames -join ' ; ')"
+  $listSum=$otSum
+  foreach($le in @($js.unmeasured_tables)){ try{ $listSum+=[int]$le.columns_outside }catch{} }
+  foreach($le in @($js.unreachable_tables)){ try{ $listSum+=[int]$le.columns_outside }catch{} }
+  Say "RECORDOUTSIDE ${tag}: the three lists carry columns_outside summing to $listSum against columns_outside_listed=[$col_l] and columns_outside_total=[$cot]"
+  if($cot -match '^[0-9]+$' -and [int]$cot -gt 0 -and $otl.Count -eq 0){ Say "RECORDBAD ${tag}: columns_outside_total is $cot and outside_tables names no table"; $recbad+="no outside_tables entries beside a total of $cot" }
+  if($col_l -match '^[0-9]+$' -and [int]$col_l -ne $listSum){ Say "RECORDBAD ${tag}: columns_outside_listed=$col_l is not the sum the three lists carry ($listSum)"; $recbad+="columns_outside_listed $col_l vs list sum $listSum" }
+  foreach($gn in $geoOutNames){ $gonly=($gn -replace '\(p[0-9]+\)$',''); $named=$false; foreach($oe in $otl){ try{ if([string]$oe.grid -eq $gonly){ $named=$true; break } }catch{} }; if(-not $named){ Say "RECORDBAD ${tag}: $gn carries columns outside and is named in no outside_tables entry"; $recbad+="$gn has columns outside but no list entry" } }
   $wsmoved=@(); $wsoutside=@()
   try{ $wsall=@(); if($js.PSObject.Properties['window_scroll']){ $wsall=@($js.window_scroll) }
     foreach($w in $wsall){ Say "WINDOWSCROLL ${tag} sweep window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)"
