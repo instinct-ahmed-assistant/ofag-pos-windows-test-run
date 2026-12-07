@@ -891,6 +891,34 @@ function WinGone($title,$sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (Wi
 function NormTxt($t){ $x=[regex]::Replace([string]$t,'[\u200E\u200F\u202A-\u202E\u2066-\u2069]',''); $x=(Latin $x).Replace([string][char]0x2212,'-').Trim(); return $x }
 function RowsIn($root,$gridId){ $g=ById $root $gridId 8; if(-not $g){ return $null }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
 function RowCells($row){ return @(CellNames $row | ForEach-Object { NormTxt $_ }) }
+# l443 (Main, 7:52 PM): a row that exists with zero cells read is a fault in this reader, not a fact about the app, so
+# the reader has to show what it actually saw before anything is concluded from the empty list. This prints the row's
+# own name and id, then every child it has with its control type and name, and a count of everything under it by
+# control type, so an empty cell list can be read against the tree that produced it.
+function RowRawDump($row){
+  if($null -eq $row){ return 'the row is null' }
+  $own=''; $aid=''
+  try{ $own=[string]$row.Current.Name }catch{}
+  try{ $aid=[string]$row.Current.AutomationId }catch{}
+  $kids=@(); $kidWhy=''
+  try{ $kids=@($row.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition)) }catch{ $kidWhy=$_.Exception.Message }
+  $parts=@()
+  foreach($k in $kids){
+    $t=''; $n=''; $i=''
+    try{ $t=[string]$k.Current.ControlType.ProgrammaticName }catch{}
+    try{ $n=[string]$k.Current.Name }catch{}
+    try{ $i=[string]$k.Current.AutomationId }catch{}
+    $parts += ('{0}|{1}|{2}' -f $t,$n,$i)
+  }
+  $desc=''
+  try{
+    $all=@($row.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+    $byType=@()
+    foreach($g in @($all | Group-Object { try{ [string]$_.Current.ControlType.ProgrammaticName }catch{ 'unknown' } })){ $byType += ('{0}={1}' -f $g.Name,$g.Count) }
+    $desc=('descendants {0} [{1}]' -f $all.Count, ($byType -join ' '))
+  }catch{ $desc='descendants could not be read' }
+  return ('row name=[{0}] id=[{1}] children={2}{3} [{4}] {5}' -f $own,$aid,$kids.Count,$(if($kidWhy){" could not be read: $kidWhy"}else{''}),($parts -join ' ; '),$desc)
+}
 # identity of a batch row = its barcode cell AND its lot cell (exact cell texts, column-order independent)
 function RowIs($cells,$bc,$lot){ return (@($cells) -ccontains $bc -and @($cells) -ccontains $lot) }
 function FindRow($root,$gridId,$lot,$bc){ $m=@(); foreach($r in @(RowsIn $root $gridId)){ $c=@(RowCells $r); if(@($c) -ccontains $lot -and ($bc -eq '' -or @($c) -ccontains $bc)){ $m+=$r } }; if($m.Count -eq 1){ return $m[0] }; return $null }

@@ -968,6 +968,10 @@ function BizCreditTillFlow(){
       # empty is a measurement fault in the reader, so it is named as one and skips; and every row it read is printed,
       # so "not on any row" can be checked against the rows rather than believed.
       if([string]::IsNullOrWhiteSpace($topTxt)){
+        # l443 (Main, 7:52 PM): print the row's raw cell collection before filtering it, so an empty list is read
+        # against the tree that produced it instead of standing as a bare zero.
+        Say "DIAG ${tag}: the newest sales-list row read as empty, so here is what the row actually holds: $(RowRawDump $sg[0])"
+        Say "DIAG ${tag}: every sales-list row as read, unfiltered: $((@($sg | ForEach-Object { '[' + (RowRawDump $_) + ']' })) -join ' ')"
         Say "NOTEXECUTED ${tag}: the newest sales-list row was found but its cells came back empty, so the آجل marker on it is unmeasured (rows $($sg.Count), cells in the first row 0)"
       } else {
         Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"

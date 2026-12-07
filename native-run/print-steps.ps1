@@ -75,6 +75,36 @@ function Read-PngRows([string]$path){
 # l412 run (08:19): the l412 record no longer carries label_mm and value_mm. It carries the line's own left edge and the label's left edge instead, and it records the
 # value's pieces and the gaps between them as evidence. So there is a second way to bound the same search: when the record carries the label's left edge, the gap is the
 # white that ends at that edge, measured on the picture, which is the white between the value and its label and cannot be a space inside either of them.
+# l443 (Main, 7:52 PM): the item name's right edge had no anchor anywhere. The record carries no table border at all
+# (its background_elements is a count, and no run in it is a rule), so the anchor is measured on the picture: the right
+# edge of the item table's own header fill, which on these papers is the table's right border, and the name's edge is the
+# rightmost dark ink in that row's own band. Both come back in millimetres, so the gap between them is the number it is.
+function PictureColumns($img,[double]$spm,[double]$y0mm,[double]$y1mm,[int]$thr){
+  $w=$img.width; $h=$img.height; $bpp=$img.bpp; $rows=$img.rows
+  $y0=[int][math]::Max(0,[math]::Floor($y0mm*$spm)); $y1=[int][math]::Min($h-1,[math]::Ceiling($y1mm*$spm))
+  if($y1 -lt $y0){ return $null }
+  $cnt=New-Object 'int[]' $w; $n=0
+  for($y=$y0;$y -le $y1;$y++){
+    $row=$rows[$y]; $any=$false
+    for($x=0;$x -lt $w;$x++){
+      $o=$x*$bpp; $r=[int]$row[$o]; $g=[int]$row[$o+1]; $b=[int]$row[$o+2]
+      $al=255; if($bpp -eq 4){ $al=[int]$row[$o+3] } elseif($bpp -eq 2){ $al=[int]$row[$o+1] }
+      if($al -ge 128 -and ([int](($r+$g+$b)/3)) -lt $thr){ $cnt[$x]=$cnt[$x]+1; $any=$true }
+    }
+    if($any){ $n=$n+1 }
+  }
+  return @{ count=$cnt; rows=$n; width=$w; spm=$spm }
+}
+# the rightmost column carrying at least this many rows of the band: 1 is ink anywhere in the band, and the fill's
+# edge takes most of the band's rows. The count, not a share, is what the two callers need, and a share of "rows with
+# any ink" is not the same denominator for a fill as for a glyph: it hid the fill on the 80 mm page, whose grey is 236
+# and sits just under the 235 the ink scan uses.
+function PictureRightOf($cols,[int]$minCount){
+  if($null -eq $cols -or $cols.rows -le 0){ return -1.0 }
+  if($minCount -lt 1){ $minCount=1 }
+  for($x=$cols.width-1;$x -ge 0;$x--){ if($cols.count[$x] -ge $minCount){ return (($x+1)/$cols.spm) } }
+  return -1.0
+}
 function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm,[double]$winA=-1.0,[double]$winB=-1.0,[double]$labEdge=-1.0){
   $w=$img.width; $h=$img.height; $bpp=$img.bpp; $rows=$img.rows
   $y0=[int][math]::Max(0,[math]::Floor($y0mm*$spm)); $y1=[int][math]::Min($h-1,[math]::Ceiling($y1mm*$spm))
@@ -298,6 +328,66 @@ function PrintSteps(){
           $img=$null
           try { $img=Read-PngRows $ppng } catch { Fail "$tag : $mm mm page $idx the picture could not be read for the placement check: $($_.Exception.Message)" }
           if($img){
+            # l443 (Main, 7:57 PM): the item name's right edge, anchored on the picture's own table border and gated.
+            # The record carries no table border, so the anchor is the right edge of the item table's header fill: on A4
+            # that fill ends on the table's border rule at 194.98 mm against a margin of 195.07, and on 80 mm, where the
+            # table has no rules, it is the fill's own edge. The name's edge is the rightmost dark ink in that row's band,
+            # and the band stops at the next line's top, so a sub-line hanging lower is never read as part of the name.
+            # Every cell in this build is drawn at the left of its column, so this gate fails by name today, with the
+            # number, on both papers: about 58 mm inside on A4 and about 15 mm on 80 mm. It turns green when the cells
+            # are right-aligned. The record's own run box for the row is printed beside the picture's measurement.
+            $itops=@()
+            try { $itops=@($pg.order.tops) } catch {}
+            $allTops=@()
+            try { $allTops=@($pg.text.line_list | ForEach-Object { [double]$_.top_mm }) } catch {}
+            if($itops.Count -eq 0 -or $allTops.Count -eq 0){
+              Fail "$tag : $mm mm page $idx the record carries no item row tops or no line tops, so the item name's right edge is unmeasured"
+            } else {
+              $hline=-1.0
+              foreach($t in $allTops){ if($t -lt [double]$itops[0]){ if($t -gt $hline){ $hline=$t } } }
+              $hband=& PictureColumns $img $spm ($hline-0.5) ($hline+3.5) 250
+              $hhdr=& PictureColumns $img $spm ($hline-0.5) ($hline+3.5) 128
+              $tableEdge=& PictureRightOf $hband ([int][math]::Ceiling(0.8*$hband.rows))
+              $hink=& PictureRightOf $hhdr 1
+              if($hline -le 0 -or $tableEdge -le 0 -or $hink -le 0){
+                Fail "$tag : $mm mm page $idx the item table's right edge or its header row's ink could not be found on the picture, so the item name's right edge is unmeasured"
+              } else {
+                Say "DIAG $tag : $mm mm page $idx ($case) the item table's right edge, measured on the picture as the right edge of the header fill, is at $([math]::Round($tableEdge,2)) mm against the printable right margin of $([math]::Round($mrow,2)) mm"
+                StepCheck ([math]::Abs($tableEdge-$mrow) -le 2.0) "$tag : $mm mm page $idx the item table's right edge sits at the printable margin: measured $([math]::Round($tableEdge,2)) mm against $([math]::Round($mrow,2)) mm"
+                $hg=[math]::Round($tableEdge-$hink,2)
+                Say "DIAG $tag : $mm mm page $idx ($case) the header row's rightmost cell text ends at $([math]::Round($hink,2)) mm, $hg mm inside the table's right edge"
+                StepCheck ($hg -ge -0.3 -and $hg -le 3.0) "$tag : $mm mm page $idx the item table's header row ends at the table's right edge: its rightmost cell text ends $hg mm inside it, and the ceiling is 3.0 mm"
+                $gaps=@()
+                for($ri=0;$ri -lt $itops.Count;$ri++){
+                  $t=[double]$itops[$ri]
+                  $next=-1.0
+                  foreach($t2 in $allTops){ if($t2 -gt $t){ if($next -lt 0 -or $t2 -lt $next){ $next=$t2 } } }
+                  $y1b=$t+3.2
+                  if($next -gt 0){ $y1b=$next-0.6 }
+                  $rband=& PictureColumns $img $spm ($t-0.8) $y1b 128
+                  $ink=& PictureRightOf $rband 1
+                  $recBox=-1.0
+                  try {
+                    for($li=0;$li -lt @($pg.text.line_list).Count;$li++){
+                      if([math]::Abs([double]$pg.text.line_list[$li].top_mm - $t) -lt 0.05){
+                        foreach($rn in @(@($pg.text.run_list)[$li])){ if([double]$rn.x1 -gt $recBox){ $recBox=[double]$rn.x1 } }
+                      }
+                    }
+                  } catch {}
+                  if($ink -le 0){
+                    Fail "$tag : $mm mm page $idx item row $($ri+1) carries no ink in its own band, so its name's right edge is unmeasured"
+                  } else {
+                    $g=[math]::Round($tableEdge-$ink,2)
+                    $gaps+=$g
+                    Say "DIAG $tag : $mm mm page $idx ($case) item row $($ri+1) the name's ink ends at $([math]::Round($ink,2)) mm and the table's right edge is at $([math]::Round($tableEdge,2)) mm, so the name ends $g mm inside it; the record's own rightmost run box for that row ends at $([math]::Round($recBox,2)) mm"
+                    StepCheck ($g -ge -0.3 -and $g -le 3.0) "$tag : $mm mm page $idx item row $($ri+1) the item name ends at the table's right edge: it ends $g mm inside it, and the ceiling is 3.0 mm"
+                  }
+                }
+                if($gaps.Count -gt 0){
+                  Say "DIAG $tag : $mm mm page $idx ($case) the item name's gap to the table's right edge, row by row: $((@($gaps)) -join ', ') mm"
+                }
+              }
+            }
             $tol=3.0; $gaptol=6.0; $grouptol=4.0
             $measured=@()
             foreach($pl in $place){
@@ -520,11 +610,34 @@ function PrintSteps(){
               # the check fails loudly when the record carries no list at all, and the matcher is proven both ways on a probe before it is trusted on the page.
               $ll=@()
               if ($pg.text -and $pg.text.line_list) { $ll=@($pg.text.line_list) } elseif ($sm.line_list) { $ll=@($sm.line_list) }
+              $rl=@()
+              if ($pg.text -and $pg.text.run_list) { $rl=@($pg.text.run_list) } elseif ($sm.run_list) { $rl=@($sm.run_list) }
               StepCheck ($ll.Count -gt 0) "$tag : batch example page $i2 the record carries the page's own line list, so a date can be looked for at all ($($ll.Count) line(s))"
               # l427 (Main, 11:58 AM): the page draws 2030-01-01 whole on every row, and the line list stores it in the order it was drawn inside a right-to-left run, so it
               # comes back as 01-01-2030. A matcher for YYYY-MM-DD found nothing and a matcher for a split date found nothing either, because nothing was split: the two zeros
               # together were the signature of a whole date read backwards, and the reader was the suspect both times. This matcher reads every date-shaped token both ways, so
               # the direction the page drew it in cannot decide the verdict, and it is proved both ways on fabricated strings before it is trusted on the page.
+              # l443 (Main, 7:52 PM): the record glues the batch code to the date, and the matcher was handed the line's
+              # text with the runs already run together, so PC0 beside 01-01-2030 arrived as one token and the date inside
+              # it was counted as neither whole nor broken. The cell's own runs are laid out in visual order here and
+              # joined only where they touch, so the matcher reads the string the page draws, and the tokens it read are
+              # printed. The record's boxes are the drawn boxes: on the A4 page the name row's rightmost run ends at
+              # 137.11 mm and the picture's rightmost ink in that row ends at 136.82 mm, 0.29 mm apart.
+              $VisualOf = {
+                param($runs)
+                $rr=@($runs)
+                if($rr.Count -eq 0){ return '' }
+                $sorted=@($rr | Sort-Object { [double]$_.x0 })
+                $sb=New-Object System.Text.StringBuilder
+                $prevEnd=$null
+                foreach($r in $sorted){
+                  $x0=[double]$r.x0
+                  if($null -ne $prevEnd -and ($x0 - $prevEnd) -gt 0.3){ [void]$sb.Append(' ') }
+                  [void]$sb.Append([string]$r.t)
+                  $prevEnd=[double]$r.x1
+                }
+                $sb.ToString()
+              }
               $DateRead = {
                 param([string]$t)
                 $whole=@(); $broken=@(); $ignored=@()
@@ -557,6 +670,24 @@ function PrintSteps(){
                 $r=& $DateRead $pc.text
                 if (-not (@($r.whole) -contains $pc.want) -or @($r.broken).Count -ne 0) { $probeOk=$false; Say "DIAG $tag : the date matcher read [$($pc.text)] ($($pc.why)) as whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')], and it must read it as $($pc.want)" }
               }
+              $joinOk=$true
+              $probeJoins=@(
+                @{ name='a batch code drawn beside the date, the shape l443 stores'
+                   runs=@(@{t='2030';x0=130.71;x1=136.41}, @{t='-';x0=136.09;x1=137.3}, @{t='01';x0=136.98;x1=139.91}, @{t='-';x0=139.7;x1=140.91}, @{t='01';x0=140.59;x1=143.52}, @{t='PC0';x0=144.92;x1=149.37})
+                   wantText='2030-01-01 PC0'; wantWhole=1; wantBroken=0 }
+                @{ name='the same row with the last digit of the date pushed onto the next line'
+                   runs=@(@{t='2030';x0=130.71;x1=136.41}, @{t='-';x0=136.09;x1=137.3}, @{t='01';x0=136.98;x1=139.91}, @{t='-';x0=139.7;x1=140.91}, @{t='0';x0=140.59;x1=142.4}, @{t='PC0';x0=144.92;x1=149.37})
+                   wantText='2030-01-0 PC0'; wantWhole=0; wantBroken=1 }
+              )
+              foreach($pj in $probeJoins){
+                $vis=& $VisualOf $pj.runs
+                $r=& $DateRead $vis
+                if($vis -ne $pj.wantText -or @($r.whole).Count -ne $pj.wantWhole -or @($r.broken).Count -ne $pj.wantBroken){
+                  $joinOk=$false
+                  Say "DIAG $tag : the run join read [$vis] ($($pj.name)) as whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')], and it must read [$($pj.wantText)] as $($pj.wantWhole) whole and $($pj.wantBroken) broken"
+                }
+              }
+              StepCheck $joinOk "$tag : the run join lays a cell's runs out in visual order and joins them only where they touch, proved on the measured boxes of this page's own batch row, both with the date whole and with a digit pushed onto the next line"
               $splitOk=$true
               foreach ($pc in @(@{text='2030-01-0'; why='the last digit pushed onto the next line'}, @{text='0-01-2030'; why='the same split date drawn backwards'})) {
                 $r=& $DateRead $pc.text
@@ -567,14 +698,20 @@ function PrintSteps(){
                 if (@($r.whole).Count -ne 0 -or @($r.broken).Count -ne 0) { $splitOk=$false; Say "DIAG $tag : the date matcher read [$($pc.text)] ($($pc.why)) as a date, whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')]" }
               }
               StepCheck ($probeOk -and $splitOk) "$tag : the date matcher reads a date drawn forwards and a date drawn backwards as the same date, reads a split date as broken, and reads a price and a batch code glued to a date as neither, so this assertion can fail"
-              $whole=@(); $broken=@(); $ignored=@()
-              foreach ($ln in $ll) {
-                $r=& $DateRead ([string]$ln.text)
+              $whole=@(); $broken=@(); $ignored=@(); $readTokens=@()
+              for($li=0;$li -lt $ll.Count;$li++){
+                $ln=$ll[$li]
+                $vis=$null
+                if($rl -and $rl.Count -gt $li){ $vis=& $VisualOf @($rl[$li]) }
+                if([string]::IsNullOrWhiteSpace($vis)){ $vis=[string]$ln.text; Say "DIAG $tag : batch example page $i2 line $li carries no run boxes, so the matcher read the line text [$vis] instead of the runs" }
+                if($vis -match '[0-9]' -and $vis -match '[-/.]'){ $readTokens += ('{0}mm [{1}]' -f $ln.top_mm, $vis) }
+                $r=& $DateRead ([string]$vis)
                 foreach ($w in @($r.whole)) { $whole += [pscustomobject]@{date=$w; top=$ln.top_mm} }
                 foreach ($b in @($r.broken)) { $broken += [pscustomobject]@{date=$b; top=$ln.top_mm} }
                 foreach ($i in @($r.ignored)) { $ignored += [pscustomobject]@{date=$i; top=$ln.top_mm} }
               }
               Say "DIAG $tag : batch example page $i2 dates read whole $($whole.Count) [$((@($whole | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')], broken $($broken.Count) [$((@($broken | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')], neither $($ignored.Count) [$((@($ignored | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')]"
+              Say "DIAG $tag : batch example page $i2 the tokens the matcher read, line by line, laid out in visual order from the cell's own runs: $($readTokens -join ' | ')"
               StepCheck ($whole.Count -ge 3) "$tag : batch example page $i2 the expiry date is drawn whole on every item row ($($whole.Count) line(s) carry a full date, three rows)"
               StepCheck ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with a part of it pushed onto the next line ($($broken.Count) broken)"
             }
