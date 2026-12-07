@@ -214,7 +214,7 @@ function StPriceTiers($tag){
 function StaffSteps(){
   Say 'INFO staff: step list starts (l321): create accounts with personal permissions, sign in as them, forced first password, owner reset and disable'
   $tmpI='Iy5-Native-Temp-I1'; $ownI='Jz6-Native-Own-I2'
-  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $tmpM2='Gx3-Native-Temp-M3'; $ownM2='Hw2-Native-Own-M4'; $ownC2='Fv4-Native-Own-C4'
+  $tmpC='Aq7-Native-Temp-C1'; $ownC='Bw8-Native-Own-C2'; $tmpD2='Kt4-Native-Temp-C5'; $ownD2='Lw5-Native-Own-C6'; $tmpD3='Mv6-Native-Temp-C7'; $ownD3='Nx7-Native-Own-C8'; $tmpM='Cz9-Native-Temp-M1'; $ownM='Dy6-Native-Own-M2'; $rstC='Ex5-Native-Reset-C3'; $tmpM2='Gx3-Native-Temp-M3'; $ownM2='Hw2-Native-Own-M4'; $ownC2='Fv4-Native-Own-C4'
   $lo=ById $main 'LogoutButton' 5; if(-not ($lo -and -not $lo.Current.IsOffscreen)){ Say 'NOTEXECUTED staff: the owner is not signed in at this point'; return }
   if(-not (StOpenStaff)){ Say 'NOTEXECUTED staff: StaffAccountsButton not reachable'; return }
   $sw=WinByTitle 'حسابات الموظفين' 12
@@ -246,6 +246,17 @@ function StaffSteps(){
   else { [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
     $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row) -and (@($r6.cells) -contains '1 بند')) "staff: the inventory colleague with the sales grant is created and the list shows 1 personal item (cells: $((@($r6.cells)) -join ' | '))"
     Shot 'staff-4b-inventory-created' }
+  # l413: the items switch read off the till. A cashier holds neither purchasing nor stock reports, so the Inventory tab can
+  # only be there through the items area. Two accounts differ by that one rule, items DENY and items GRANT, and the same
+  # checks run on both, so an absence cannot be blamed on the role.
+  $okJ=(StVal $sw 'StaffUser' 'natcash2') -and (StTypePw $sw 'StaffTempPassword' $tmpD2) -and (StCombo $sw 'StaffRole' 0) -and (StCombo $sw 'StaffArea_items' 1)
+  if(-not $okJ){ Say 'NOTEXECUTED staff: could not fill the items-DENY cashier form'; Shot 'staff-fill-itemsdeny-failed' }
+  else { [void](StClick $sw 'StaffCreate'); $m7=StText $sw 'StaffMessage'; Say "INFO staff: message after create items-DENY cashier [$m7]"
+    $r7=StRow $sw 'natcash2'; Check (($m7 -like '*تم إنشاء الحساب*natcash2*') -and ($r7.row) -and (@($r7.cells) -contains '1 بند')) "staff: the cashier with items denied is created and the list shows 1 personal item (cells: $((@($r7.cells)) -join ' | '))"; Shot 'staff-4c-itemsdeny-created' }
+  $okK=(StVal $sw 'StaffUser' 'natcash3') -and (StTypePw $sw 'StaffTempPassword' $tmpD3) -and (StCombo $sw 'StaffRole' 0) -and (StCombo $sw 'StaffArea_items' 2)
+  if(-not $okK){ Say 'NOTEXECUTED staff: could not fill the items-GRANT cashier form'; Shot 'staff-fill-itemsgrant-failed' }
+  else { [void](StClick $sw 'StaffCreate'); $m8=StText $sw 'StaffMessage'; Say "INFO staff: message after create items-GRANT cashier [$m8]"
+    $r8=StRow $sw 'natcash3'; Check (($m8 -like '*تم إنشاء الحساب*natcash3*') -and ($r8.row) -and (@($r8.cells) -contains '1 بند')) "staff: the control cashier with items granted is created and the list shows 1 personal item (cells: $((@($r8.cells)) -join ' | '))"; Shot 'staff-4d-itemsgrant-created' }
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -331,7 +342,102 @@ function StaffSteps(){
   elseif($s4 -eq 'tabs'){ StRecover; return }
   $s5=StLoginTry 'natmgr1' $ownM 'manager-disabled'; Check ($s5 -eq 'rejected') "staff: the disabled manager cannot sign in (state $s5)"
   if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }
+  # l413: the items switch, read off the till on the two accounts that differ by that one rule
+  StItemsSwitch 'items-deny' 'natcash2' $tmpD2 $ownD2 $false
+  StItemsSwitch 'items-grant' 'natcash3' $tmpD3 $ownD3 $true
   [void](Login 'owner' $pwOwner 'owner-after-staff')
   # l332: owner pictures of three windows that had none (day review, report center, stock rate)
   if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StInvPictures 'staff-owner'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
   Say 'INFO staff: step list ends; the owner is signed in again' }
+
+# l413 (Main, 9:06): the items switch read off the till itself, not off a field the build prints about itself.
+# A cashier holds neither purchasing nor stock reports, so the Inventory tab can only come from the items area. Two synthetic
+# accounts differ by that one rule (items DENY and items GRANT) and the same checks run on both, so an absence cannot be
+# blamed on the role. The tab, the item card and the sale are read from the accessible tree and from pictures; the build's
+# own uistate fields are printed beside them as a second reading and the report says which one was relied on.
+function ItemCardButtons(){ try{ $bs=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); return @($bs | Where-Object { try{ ([string]$_.Current.Name) -like 'بطاقة الصنف*' }catch{ $false } }) }catch{ return @() } }
+function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
+  try{
+    $s=StLoginTry $user $tmpPw "$tag-temp"; Say "INFO staff: $tag first sign-in state [$s]"
+    if($s -ne 'forced'){ Say "FAIL staff: $tag the temporary password did not open the forced change window (state $s)"; $script:fails++; StRecover; return }
+    $chg=StChangeForced $newPw $tag; if(-not $chg){ Say "FAIL staff: $tag the forced password change did not sign in"; $script:fails++; StRecover; return }
+    Start-Sleep 2; Shot "items-$tag-in"
+    $ui=[string](StateCmd 'uistate' 'x'); Say "INFO staff: $tag in-app screen state [$ui]"
+    $wantVis=$(if($want){ 'Visible' } else { 'Collapsed' })
+    Check ($ui -match ("inventory_tab="+$wantVis)) "staff: $tag second reading, the build's own field: inventory_tab=$wantVis"
+    Check ($ui -match ("item_card_button="+$wantVis)) "staff: $tag second reading: item_card_button=$wantVis"
+    Check ($ui -match ("InventoryTab:"+$wantVis)) "staff: $tag second reading: tab_vis lists InventoryTab:$wantVis"
+    Check ($ui -match 'PosTab:Visible') "staff: $tag second reading: tab_vis lists PosTab:Visible, the till is this person's"
+    # the tab strip as the accessible tree carries it
+    $rail=@(RailItemsEnglish); $labels=@($rail | ForEach-Object { if($_.Label){ $_.Label } else { $_.Raw } })
+    Say "INFO staff: $tag rail entries ($($labels.Count)): $($labels -join ' | ')"
+    $hitItems=@($labels | Where-Object { $_ -like '*الأصناف والمشتريات*' })
+    if($want){ Check ($hitItems.Count -ge 1) "staff: $tag the rail shows an entry matching '*الأصناف والمشتريات*' (found $($hitItems.Count)); the tree is the reading" }
+    else { Check ($hitItems.Count -eq 0) "staff: $tag the rail shows no entry matching '*الأصناف والمشتريات*' with items denied (found $($hitItems.Count)); the tree is the reading" }
+    Shot "items-$tag-rail"
+    # the item card: the visible name starts with بطاقة الصنف. It sits inside the inventory tab, so on the control account the
+    # harness opens that page and expands the action group before it looks, and says so if the tree never surfaces it.
+    $card=@(); $cardHow='the inventory tab is not in the tree, so the card cannot be either'
+    if($want){
+      if(NavTo @('الأصناف والمشتريات','Products & Purchasing') "items-$tag-inv" 'InvSearchBox'){ Start-Sleep 1; StMore $true; Start-Sleep 1; Shot "items-$tag-inventory-page" }
+      foreach($pct in @(0,50,100)){
+        $card=@(ItemCardButtons); if($card.Count -ge 1){ $cardHow="found with the action group open, at scroll $pct%"; break }
+        $sc=ById $main 'InvMoreScroll' 3; if($sc){ try{ $sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll,[double]$pct); Start-Sleep -Milliseconds 700 }catch{} }
+        $card=@(ItemCardButtons); if($card.Count -ge 1){ $cardHow="found with the action group open, at scroll $pct%"; break }
+      }
+      if($card.Count -eq 0){ $cardHow='the tree did not surface the card on the control account either, so the card check is inconclusive there' }
+      StMore $false
+    } else { $card=@(ItemCardButtons) }
+    Say "INFO staff: $tag buttons whose name starts with 'بطاقة الصنف' found in the tree: $($card.Count) ($cardHow)"
+    if($want){ if($card.Count -ge 1){ Check $true "staff: $tag the item card button (name starting 'بطاقة الصنف') is in the tree on the account that holds items, so its absence on the other account is the switch and not the role" } else { Say 'NOTEXECUTED staff: the item card was not surfaced by the tree on the control account, so the card check on the denied account stands on the tab and on the second reading, not on this control' } }
+    else { Check ($card.Count -eq 0) "staff: $tag no button whose name starts with 'بطاقة الصنف' is in the tree with items denied (found $($card.Count))" }
+    # the till: open it, search for a product, add the line, complete the sale
+    $tillOk=NavTo @('البيع','Sales') "items-$tag-till" 'StockGrid'
+    Check $tillOk "staff: $tag the till (البيع) opens for this person"
+    Shot "items-$tag-till-open"
+    if(-not $tillOk){ Say "NOTEXECUTED staff: $tag the till did not open, so no sale was made"; StRecover; return }
+    # the Core refuses a sale for a person with no open shift, so open one when the till says there is none
+    $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label before the sale [$shiftTxt]"
+    if($shiftTxt -notmatch 'وردية مفتوحة'){
+      $oc=ById $main 'OpeningCash' 4; if($oc){ try{ $oc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0') }catch{} }
+      $ob=ById $main 'OpenShiftButton' 4
+      if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2 }catch{ Say "INFO staff: $tag opening the shift failed: $($_.Exception.Message)" } }
+      else { Say "FAIL staff: $tag OpenShiftButton is not in the tree on the till"; $script:fails++ }
+      $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label after opening [$shiftTxt]"
+      $mm1=$null; try{ $mm1=FindModal }catch{}; if($mm1){ Say "INFO staff: $tag a dialog appeared after opening the shift: [$((@(WinBoxStatics $mm1)) -join ' / ')]"; $script:curModal=$mm1; [void](ModalDismiss "items-$tag-shift") }
+      Check ($shiftTxt -match 'وردية مفتوحة') "staff: $tag the shift is open on the till for this person before the sale"
+    } else { Say "INFO staff: $tag a shift was already open; nothing to open" }
+    $sb=ById $main 'StockSearch' 6
+    if($sb){ try{ $sb.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic') }catch{ Say "INFO staff: $tag could not type in the product search: $($_.Exception.Message)" }; Start-Sleep 2 }
+    else { Say "FAIL staff: $tag the product search box StockSearch is not in the tree on the till"; $script:fails++ }
+    $rows=@(Rows 'StockGrid'); Shot "items-$tag-search"
+    $names=@(); foreach($r in $rows){ $cn=@(CellNames $r); if($cn.Count -ge 1){ $names+=(($cn | Select-Object -First 3) -join '|') } }
+    Say "DIAG staff: $tag product search 'Synthetic' returned $($rows.Count) row(s): $(($names | Select-Object -First 5) -join ' // ')"
+    Check ($rows.Count -ge 1) "staff: $tag the product search on the till returns a product (rows $($rows.Count))"
+    if($rows.Count -ge 1){
+      try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $rows[0] $false) }catch{} }
+      Start-Sleep 1
+      $q=ById $main 'SaleQuantity' 4; if($q){ try{ $q.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('1') }catch{} }
+      $ab=ById $main 'AddCartButton' 4
+      if($ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag add to cart failed: $($_.Exception.Message)" } }
+      else { Say "FAIL staff: $tag AddCartButton is not in the tree on the till"; $script:fails++ }
+      Start-Sleep 2; $cr=@(Rows 'CartGrid'); Shot "items-$tag-cart"
+      Check ($cr.Count -ge 1) "staff: $tag the searched product goes into the cart (rows $($cr.Count))"
+      $sold=$false; $pay=ById $main 'Pay' 4
+      if($pay){
+        try{ $pay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag pay failed: $($_.Exception.Message)" }
+        $m=WaitModal 10
+        if($m){ $script:curModal=$m; $d=ModalDescs $m; $y=$null
+          if(Get-Command XPickButton -ErrorAction SilentlyContinue){ $y=XPickButton $d 'yes'; if(-not $y){ $y=XPickButton $d 'ok' } }
+          if(-not $y){ $y=@($d | Where-Object { $t=[string]$_.type; ($t -like '*Button*') -and ((([string]$_.name) -match '^&?(Yes|نعم)$') -or (([string]$_.id) -match '^(6|CommandButton_6)$')) }) | Select-Object -First 1 }
+          if($y){ [void](PressDesc $y "items-$tag-sale" 'Yes'); Start-Sleep 3; $sold=$true }
+          else { Say "FAIL staff: $tag the sale confirmation has no Yes/OK button identified; nothing pressed; text [$((@(WinBoxStatics $m)) -join ' / ')]"; $script:fails++; [void](ModalDismiss "items-$tag-sale") } }
+        else { Say "FAIL staff: $tag the sale confirmation did not open"; $script:fails++ }
+      } else { Say "FAIL staff: $tag the Pay button is not in the tree"; $script:fails++ }
+      Start-Sleep 1; $left=@(Rows 'CartGrid').Count; Shot "items-$tag-sold"
+      Say "INFO staff: $tag status after the sale [$(ValTxt 'StatusLabel')], cart rows $left"
+      Check ($sold -and $left -eq 0) "staff: $tag the sale completed and the cart is empty (cart rows $left)"
+    }
+    [void](Logout)
+  } catch { Say "FAIL staff: $tag items step: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++; StRecover }
+}

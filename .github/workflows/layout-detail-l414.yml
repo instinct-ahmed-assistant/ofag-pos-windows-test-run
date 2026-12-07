@@ -1,0 +1,79 @@
+name: "POS l414 CANDIDATE: every Core method carries an area, the pairwise sweep, and the items-DENY capture on the till (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [125]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: this run does not build the app and cannot. This public repo carries the harness only: native-run scripts and workflows, no src/ tree and no regression/ tree. The run downloads the lead's l414 CANDIDATE binary from the pre-release asset at run time, verifies both sha256 values below, and launches that exe. The l414 source tree for these bytes (562 files, commit f6005c10) is held in the account's private source-of-record repo on branch l414, so nothing in this run reads l414's source and no line of it is checked here. What is tested is the binary that ships. The placement gate does not take the build's word for where to look either: per line it cross-checks the record's own run boxes against the picture, and a line whose record and picture do not agree is reported as unmeasured rather than judged."
+          "WHAT l414 CHANGES, in the words of the person who asked for it: the permission screen now covers the program rather than most of it. Forty-one Core methods that carried no area at all, so a personal DENY could not reach them, now answer to one (administration, reports, pricing, stock control, cash, customers, payments, stock reports, purchasing, sales, items). Thirty-six public methods are named as carrying no switch, each with the reason it cannot: static helpers that take no session, the screen's own questions such as AreaAllowed, and the calls that run before there is a session at all. One more shared read names the areas that need it, so denying its home area cannot stop another area the person holds. The build's own tests add a pairwise sweep, every pair of the fifteen areas denied for every role, because a window that builds with one switch off is not evidence it builds with two. No screen was changed in this build and the paper is meant to be l412's, line for line."
+          "WHAT THE HARNESS CHECKS, and it reads both cases. print-steps.ps1 names each picture by its case, so paper-80mm-page1.png and paper-plain-80mm-page1.png cannot be read for one another, asserts that the capture holds four papers and both cases, prints every one of the four header fields on every page with its label and value positions in millimetres and both bidi levels, and fails by name when a field is missing, when its label does not start at the right of its value, or when the page's own fields_ok reads false. It asserts the totals block both ways: a discounted page must carry the total-before-discount line and the discount line and both must read right to left, and a plain page must carry neither and must still read its total right to left. Placement is measured on the picture and not taken from the record: every line of the header block and the totals block must end within 3 mm of the right margin the record reports, the widest white inside a line must be at most 6 mm, and the lines of one block must agree with each other on where they end and on their gaps within 4 mm. Before it measures a line it checks its own anchor three ways: the record's label edge must agree with the label's own run box within 0.05 mm, a white-to-ink edge must exist within 1.5 mm of that edge on the picture, and the label's ink from the edge it finds to the line's right end must match the run box width within 2 mm; when any of the three fails the line is unmeasured and named as an anchor mismatch, never as a fault in the paper. The three ceilings are unchanged at 3, 6 and 4 mm."
+          "WHAT THIS RUN READS OFF THE TILL, and it is the case the owner will try first. The staff steps create two cashiers who differ by one rule: natcash2 holds a personal items DENY and natcash3 a personal items GRANT, both Cashier, so neither holds purchasing or stock reports and the Inventory tab can only come from the items area. Each signs in through the real login screen with its own forced password change, and the harness reads the tab strip and the item card off the UI Automation tree, with a picture of the rail, the till, the search, the cart and the finished sale: no entry matching '*الأصناف والمشتريات*' and no button whose name starts with 'بطاقة الصنف' on the denied account, both present on the control account, and on both a product search on the till that returns a product, a line in the cart and a sale that completes. The build's own uistate fields (inventory_tab, item_card_button, tab_vis) are printed beside the tree as a second reading; the tree and the pictures are what the verdict rests on."
+          "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
+          "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
+          "This run tests the l414 CANDIDATE bytes (not a release): zip 630471e90316fc5bd019a9ceffd236a63105a10058114a34a83755dd367846a0, 5,202,471 bytes, TRIAL exe 9737f23ff833395df81941df8b8f2e29e80e7985bb7cbc9c7caab80f5d4bd5f5, 15,779,010 bytes. Both pins were computed from the bytes by main before dispatch and recomputed from the attached bytes by the coordinator; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
+          "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l414-candidate/POS-TRIAL-win-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight (fails fast before any app launch)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zip='./POS-TRIAL-win-x64.zip'
+          $pinZip='630471e90316fc5bd019a9ceffd236a63105a10058114a34a83755dd367846a0'
+          $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+          "PASS zip sha256 matches the pin ($got)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          "PASS zip holds exactly the TRIAL exe"
+          Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
+          "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'App layout sweep with per-page clipped lists, TableFit log and worst-page pictures'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_LAYOUT_DETAIL: '1'
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 630471e90316fc5bd019a9ceffd236a63105a10058114a34a83755dd367846a0 -ExpectExeSha 9737f23ff833395df81941df8b8f2e29e80e7985bb7cbc9c7caab80f5d4bd5f5 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Artifact path check (l377 rule, never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 8 | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l414-layout-sweep-detail
+          path: ${{ runner.temp }}/evidence-dpi
+          retention-days: 5
+          if-no-files-found: warn
