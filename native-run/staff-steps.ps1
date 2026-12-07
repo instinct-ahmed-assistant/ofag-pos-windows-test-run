@@ -287,26 +287,26 @@ function StaffSteps(){
   if(-not $okA){ Say 'NOTEXECUTED staff: could not fill the cashier form'; Shot 'staff-fill-cashier-failed'; StRecover; return }
   Shot 'staff-2-cashier-form'
   [void](StClick $sw 'StaffCreate'); $m1=StText $sw 'StaffMessage'; Say "INFO staff: message after create cashier [$m1]"
-  Check ($m1 -like '*تم إنشاء الحساب*natcash1*') 'staff: creating the cashier shows the success message'
+  Check (($m1 -like '*تم إنشاء الحساب*natcash1*' -and $m1 -notlike '*لم يتم*')) 'staff: creating the cashier shows the success message'
   $r1=StRow $sw 'natcash1'; Check (($r1.row) -and (@($r1.cells) -contains '1 بند') -and (@($r1.cells) -contains 'نشط')) "staff: the list shows natcash1 active with 1 personal item (cells: $((@($r1.cells)) -join ' | '))"
   # account 2: a manager with one personal denial (purchasing: denied)
   $okB=(StVal $sw 'StaffUser' 'natmgr1') -and (StTypePw $sw 'StaffTempPassword' $tmpM) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_purchasing' 1)
   if(-not $okB){ Say 'NOTEXECUTED staff: could not fill the manager form'; Shot 'staff-fill-manager-failed'; StRecover; return }
   Shot 'staff-3-manager-form'
   [void](StClick $sw 'StaffCreate'); $m2=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager [$m2]"
-  Check ($m2 -like '*تم إنشاء الحساب*natmgr1*') 'staff: creating the manager shows the success message'
+  Check (($m2 -like '*تم إنشاء الحساب*natmgr1*' -and $m2 -notlike '*لم يتم*')) 'staff: creating the manager shows the success message'
   $r2=StRow $sw 'natmgr1'; Check (($r2.row) -and (@($r2.cells) -contains '1 بند')) "staff: the list shows natmgr1 with 1 personal item (cells: $((@($r2.cells)) -join ' | '))"
   $okB2=(StVal $sw 'StaffUser' 'natmgr2') -and (StTypePw $sw 'StaffTempPassword' $tmpM2) -and (StCombo $sw 'StaffRole' 2) -and (StCombo $sw 'StaffArea_refunds' 1) -and (StCombo $sw 'StaffArea_pricing' 1) -and (StCombo $sw 'StaffArea_reports' 1) -and (StCombo $sw 'StaffArea_controlled' 1) -and (StCombo $sw 'StaffArea_stock_reports' 1) -and (StCombo $sw 'StaffArea_cash' 1) -and (StCombo $sw 'StaffArea_stock_control' 1) -and (StCombo $sw 'StaffArea_alternatives' 1)
   if(-not $okB2){ Say 'NOTEXECUTED staff: could not fill the second manager form'; Shot 'staff-fill-manager2-failed'; StRecover; return }
   Shot 'staff-3b-manager2-form'
   [void](StClick $sw 'StaffCreate'); $m5=StText $sw 'StaffMessage'; Say "INFO staff: message after create manager 2 [$m5]"
-  $r5=StRow $sw 'natmgr2'; Check (($m5 -like '*تم إنشاء الحساب*natmgr2*') -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
+  $r5=StRow $sw 'natmgr2'; Check ((($m5 -like '*تم إنشاء الحساب*natmgr2*' -and $m5 -notlike '*لم يتم*')) -and ($r5.row) -and (@($r5.cells) -contains '8 بند')) "staff: the second manager (refunds, pricing, reports, controlled register, stock reports, cash drawer, stocktake and alternatives denied) is created and the list shows 8 personal items (cells: $((@($r5.cells)) -join ' | '))"
   # l370: an inventory colleague granted the sales area, the case the l369 guard fixed. The app must sign in with no
   # refusal dialog, the Sales page must show the sellable stock list, and the tier picker must be present.
   $okI=(StVal $sw 'StaffUser' 'natinv1') -and (StTypePw $sw 'StaffTempPassword' $tmpI) -and (StCombo $sw 'StaffRole' 1) -and (StCombo $sw 'StaffArea_sales' 2)
   if(-not $okI){ Say 'NOTEXECUTED staff: could not fill the inventory colleague form'; Shot 'staff-fill-inventory-failed' }
   else { [void](StClick $sw 'StaffCreate'); $m6=StText $sw 'StaffMessage'; Say "INFO staff: message after create inventory [$m6]"
-    $r6=StRow $sw 'natinv1'; Check (($m6 -like '*تم إنشاء الحساب*natinv1*') -and ($r6.row) -and (@($r6.cells) -contains '1 بند')) "staff: the inventory colleague with the sales grant is created and the list shows 1 personal item (cells: $((@($r6.cells)) -join ' | '))"
+    $r6=StRow $sw 'natinv1'; Check ((($m6 -like '*تم إنشاء الحساب*natinv1*' -and $m6 -notlike '*لم يتم*')) -and ($r6.row) -and (@($r6.cells) -contains '1 بند')) "staff: the inventory colleague with the sales grant is created and the list shows 1 personal item (cells: $((@($r6.cells)) -join ' | '))"
     Shot 'staff-4b-inventory-created' }
   # l413: the items switch read off the till. A cashier holds neither purchasing nor stock reports, so the Inventory tab can
   # only be there through the items area. Two accounts differ by that one rule, items DENY and items GRANT, and the same
@@ -314,11 +314,11 @@ function StaffSteps(){
   $okJ=(StVal $sw 'StaffUser' 'natcash2') -and (StTypePw $sw 'StaffTempPassword' $tmpD2) -and (StCombo $sw 'StaffRole' 0) -and (StCombo $sw 'StaffArea_items' 1)
   if(-not $okJ){ Say 'NOTEXECUTED staff: could not fill the items-DENY cashier form'; Shot 'staff-fill-itemsdeny-failed' }
   else { [void](StClick $sw 'StaffCreate'); $m7=StText $sw 'StaffMessage'; Say "INFO staff: message after create items-DENY cashier [$m7]"
-    $r7=StRow $sw 'natcash2'; Check (($m7 -like '*تم إنشاء الحساب*natcash2*') -and ($r7.row) -and (@($r7.cells) -contains '1 بند')) "staff: the cashier with items denied is created and the list shows 1 personal item (cells: $((@($r7.cells)) -join ' | '))"; Shot 'staff-4c-itemsdeny-created' }
+    $r7=StRow $sw 'natcash2'; Check ((($m7 -like '*تم إنشاء الحساب*natcash2*' -and $m7 -notlike '*لم يتم*')) -and ($r7.row) -and (@($r7.cells) -contains '1 بند')) "staff: the cashier with items denied is created and the list shows 1 personal item (cells: $((@($r7.cells)) -join ' | '))"; Shot 'staff-4c-itemsdeny-created' }
   $okK=(StVal $sw 'StaffUser' 'natcash3') -and (StTypePw $sw 'StaffTempPassword' $tmpD3) -and (StCombo $sw 'StaffRole' 0) -and (StCombo $sw 'StaffArea_items' 2)
   if(-not $okK){ Say 'NOTEXECUTED staff: could not fill the items-GRANT cashier form'; Shot 'staff-fill-itemsgrant-failed' }
   else { [void](StClick $sw 'StaffCreate'); $m8=StText $sw 'StaffMessage'; Say "INFO staff: message after create items-GRANT cashier [$m8]"
-    $r8=StRow $sw 'natcash3'; Check (($m8 -like '*تم إنشاء الحساب*natcash3*') -and ($r8.row) -and (@($r8.cells) -contains '1 بند')) "staff: the control cashier with items granted is created and the list shows 1 personal item (cells: $((@($r8.cells)) -join ' | '))"; Shot 'staff-4d-itemsgrant-created' }
+    $r8=StRow $sw 'natcash3'; Check ((($m8 -like '*تم إنشاء الحساب*natcash3*' -and $m8 -notlike '*لم يتم*')) -and ($r8.row) -and (@($r8.cells) -contains '1 بند')) "staff: the control cashier with items granted is created and the list shows 1 personal item (cells: $((@($r8.cells)) -join ' | '))"; Shot 'staff-4d-itemsgrant-created' }
   Shot 'staff-4-both-created'
   if(-not (Logout)){ return }
   # cashier: temporary password forces a change
@@ -393,10 +393,10 @@ function StaffSteps(){
   $pk=StPick $sw 'natcash1'; Check $pk 'staff: the owner can pick natcash1 in the list'
   if($pk){ Shot 'staff-9-cashier-picked'; try{ $ssp=$null; foreach($sc in @($sw.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Pane))))){ try{ $q=$sc.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($q.Current.VerticallyScrollable){ $ssp=$q; break } }catch{} }; if($ssp){ $ssp.SetScrollPercent(-1,100); Start-Sleep -Milliseconds 800; $ac=ById $sw 'StaffArea_alternatives' 5; Check ($ac -ne $null) 'staff: the permissions editor lists the 15th area (alternatives) after scrolling to the bottom'; Shot 'staff-9b-areas-bottom'; $ssp.SetScrollPercent(-1,0); Start-Sleep -Milliseconds 400 } else { Say 'NOTEXECUTED staff: no vertically scrollable element found for the areas picture' } }catch{ Say "INFO staff: areas scroll step: $($_.Exception.Message)" }
     $okR=StTypePw $sw 'StaffTempPassword' $rstC; [void](StClick $sw 'StaffReset'); $m3=StText $sw 'StaffMessage'; Say "INFO staff: message after reset [$m3]"
-    Check ($okR -and $m3 -like '*تم تعيين كلمة مرور مؤقتة*natcash1*') 'staff: the owner sets a new temporary password for the cashier' }
+    Check ($okR -and ($m3 -like '*تم تعيين كلمة مرور مؤقتة*natcash1*' -and $m3 -notlike '*لم يتم*')) 'staff: the owner sets a new temporary password for the cashier' }
   $pk2=StPick $sw 'natmgr1'; Check $pk2 'staff: the owner can pick natmgr1 in the list'
   if($pk2){ [void](StClick $sw 'StaffToggleActive'); $m4=StText $sw 'StaffMessage'; Say "INFO staff: message after disable [$m4]"
-    $r4=StRow $sw 'natmgr1'; Check (($m4 -like '*تم تعطيل*natmgr1*') -and ($r4.row) -and (@($r4.cells) -contains 'معطّل')) "staff: the owner disables the manager and the list shows it (cells: $((@($r4.cells)) -join ' | '))"; Shot 'staff-10-manager-disabled' }
+    $r4=StRow $sw 'natmgr1'; Check ((($m4 -like '*تم تعطيل*natmgr1*' -and $m4 -notlike '*لم يتم*')) -and ($r4.row) -and (@($r4.cells) -contains 'معطّل')) "staff: the owner disables the manager and the list shows it (cells: $((@($r4.cells)) -join ' | '))"; Shot 'staff-10-manager-disabled' }
   if(-not (Logout)){ return }
   $s4=StLoginTry 'natcash1' $rstC 'cashier-reset'; Check ($s4 -eq 'forced') "staff: after the owner's reset the cashier is forced to choose a new password again (state $s4)"
   if($s4 -eq 'forced'){ $chg3=StChangeForced $ownC2 'cashier2'; Check $chg3 'staff: the cashier signs in after choosing the new password'
@@ -455,20 +455,11 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
     else { Check ($card.Count -eq 0) "staff: $tag no button whose name starts with 'بطاقة الصنف' is in the tree with items denied (found $($card.Count))" }
     # the till: open it, search for a product, add the line, complete the sale
     $tillOk=NavTo @('البيع','Sales') "items-$tag-till" 'StockGrid'
-    Check $tillOk "staff: $tag the till (البيع) opens for this person"
+    # l424 (Main, 11:29): the till is governed by the cash area, not by items (RoleAreas.cs:160), so the check names the area that governs it and records what
+    # the other switch was doing at the same time, instead of implying items is what let the till open.
+    Check $tillOk "staff: $tag the till (البيع) opens for this person because the cash area is at its cashier default, while items is $tag and does not govern the till"
     Shot "items-$tag-till-open"
     if(-not $tillOk){ Say "NOTEXECUTED staff: $tag the till did not open, so no sale was made"; StRecover; return }
-    # the Core refuses a sale for a person with no open shift, so open one when the till says there is none
-    $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label before the sale [$shiftTxt]"
-    if($shiftTxt -notmatch 'وردية مفتوحة'){
-      $oc=ById $main 'OpeningCash' 4; if($oc){ try{ $oc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0') }catch{} }
-      $ob=ById $main 'OpenShiftButton' 4
-      if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2 }catch{ Say "INFO staff: $tag opening the shift failed: $($_.Exception.Message)" } }
-      else { Say "FAIL staff: $tag OpenShiftButton is not in the tree on the till"; $script:fails++ }
-      $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label after opening [$shiftTxt]"
-      $mm1=$null; try{ $mm1=FindModal }catch{}; if($mm1){ Say "INFO staff: $tag a dialog appeared after opening the shift: [$((@(WinBoxStatics $mm1)) -join ' / ')]"; $script:curModal=$mm1; [void](ModalDismiss "items-$tag-shift") }
-      Check ($shiftTxt -match 'وردية مفتوحة') "staff: $tag the shift is open on the till for this person before the sale"
-    } else { Say "INFO staff: $tag a shift was already open; nothing to open" }
     $sb=ById $main 'StockSearch' 6
     if($sb){ try{ $sb.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic') }catch{ Say "INFO staff: $tag could not type in the product search: $($_.Exception.Message)" }; Start-Sleep 2 }
     else { Say "FAIL staff: $tag the product search box StockSearch is not in the tree on the till"; $script:fails++ }
@@ -479,12 +470,47 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
     if($rows.Count -ge 1){
       try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $rows[0] $false) }catch{} }
       Start-Sleep 1
+      if($want){
+        # l424 (Main, 11:29): the granted half, and the harder half. It presses the button on the till with a stock row selected and requires a window titled
+        # «بطاقة الصنف | <name>» carrying the product's name, so it cannot pass while the button is missing, drawn-but-dead, or opening something else.
+        $pcb=@(ItemCardButtons) | Select-Object -First 1
+        if($pcb){
+          try{ $pcb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag pressing the item card failed: $($_.Exception.Message)" }
+          Start-Sleep 2
+          $cw=$null; foreach($w in @(AllWinsDeep)){ try{ if(([string]$w.Current.Name) -like 'بطاقة الصنف*'){ $cw=$w; break } }catch{} }
+          if($cw){
+            $ct=[string]$cw.Current.Name; $cb=(@(WinBoxStatics $cw) -join ' / ')
+            Say "INFO staff: $tag item card window title [$ct] text [$cb]"; Shot "items-$tag-card-open"
+            Check (($ct -like 'بطاقة الصنف*') -and ($ct -like '*Synthetic*') -and ($cb.Length -gt 0)) "staff: $tag the granted cashier presses the item card and gets a card titled for the product, carrying its name and drawn text (title [$ct])"
+            try{ $cw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
+            Start-Sleep 1
+          } else { Say "FAIL staff: $tag pressing the item card opened no window titled بطاقة الصنف"; $script:fails++ }
+        } else { Say "FAIL staff: $tag the item card button is missing on the account that holds items, so the granted half is not proven"; $script:fails++ }
+      }
       $q=ById $main 'SaleQuantity' 4; if($q){ try{ $q.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('1') }catch{} }
       $ab=ById $main 'AddCartButton' 4
       if($ab){ try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag add to cart failed: $($_.Exception.Message)" } }
       else { Say "FAIL staff: $tag AddCartButton is not in the tree on the till"; $script:fails++ }
       Start-Sleep 2; $cr=@(Rows 'CartGrid'); Shot "items-$tag-cart"
       Check ($cr.Count -ge 1) "staff: $tag the searched product goes into the cart (rows $($cr.Count))"
+      # l424 (Main, 11:29): the refusal is a feature and gets its own check, and it runs HERE, with a line already in the cart, because with an empty cart the till may
+      # refuse for the empty cart instead and the check would pass on the wrong message. The body text is recorded, not only the title, so the log says which refusal it was.
+      $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label with the line in the cart [$shiftTxt]"
+      if(($shiftTxt -match 'لا توجد وردية مفتوحة') -or ($shiftTxt -notmatch 'وردية مفتوحة')){
+        $pay0=ById $main 'Pay' 4
+        if($pay0){
+          try{ $pay0.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag the no-shift pay attempt failed: $($_.Exception.Message)" }
+          $m0=WaitModal 10
+          if($m0){
+            $t0=[string]$m0.Current.Name; $b0=(@(WinBoxStatics $m0) -join ' / ')
+            Say "MODAL items-$tag-noshift title=[$t0] text=[$b0]"; Shot "items-$tag-noshift"; Dump $m0 "items-$tag-noshift"
+            Check (($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*')) "staff: $tag a sale with no shift open is refused and the refusal says why (title [$t0] text [$b0])"
+            $script:curModal=$m0; [void](ModalDismiss "items-$tag-noshift"); Start-Sleep 1
+            $left0=@(Rows 'CartGrid').Count
+            Check ($left0 -ge 1) "staff: $tag the refused sale left the cart alone (cart rows $left0)"
+          } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no dialog appeared"; $script:fails++ }
+        } else { Say "FAIL staff: $tag the Pay button is not in the tree, so the no-shift refusal could not be exercised"; $script:fails++ }
+      } else { Say "INFO staff: $tag a shift was already open on this till, so the no-shift refusal could not be exercised" }
       $sold=$false; $pay=ById $main 'Pay' 4
       if($pay){
         try{ $pay.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag pay failed: $($_.Exception.Message)" }

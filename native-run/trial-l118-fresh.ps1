@@ -50,7 +50,11 @@ function AssertNoRefusalDialog($tag){
   return $true
 }
 
-function Halt($why){ $script:everHalted=$true; if(-not $script:halt){ $script:halt=$true; Say "HALT $why; all dependent actions are skipped"; try{ DumpLockLog "halt" }catch{} } }
+function Halt($why){ $script:everHalted=$true; if(-not $script:halt){ $script:halt=$true;
+  # l423b: a halt whose reason is only in a picture costs somebody a round trip. When a dialog is open its title AND
+  # its body go into the log line; the caller still takes the picture exactly as before.
+  $mb=""; try{ $hm=FindModal; if($hm){ $mb=" title=[$($hm.Current.Name)] text=[$((@(WinBoxStatics $hm)) -join ' / ')]" } }catch{}
+  Say "HALT $why$mb; all dependent actions are skipped"; try{ DumpLockLog "halt" }catch{} } }
 # one exit verdict for the whole run: any failure, any halt that ever happened (sticky, never cleared), any NOTEXECUTED step or an abort makes the exit non-zero
 function Verdict(){ if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or ([int]$script:notexec -gt 0) -or $script:abort){ return 1 }; return 0 }
 # l368: a permission refusal is the app working, not an obstacle. A role without the right gets a modal titled
@@ -304,7 +308,7 @@ function Logout(){ $lo=FindLogout 5
     if($lb){ Say 'PASS logout: locked with the keyboard shortcut (login box is back); the UIA lookup of the button failed, see DIAG FindLogout lines'; return $true }
     Say 'FAIL LogoutButton not found and the shortcut did not show the login box'; $script:fails++; Halt 'logout'; return $false }
   try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Say 'STEP logout invoked' }catch{ Say "FAIL logout invoke failed: $($_.Exception.Message)"; $script:fails++; Halt 'logout'; return $false }
-  $m=FindModal; if($m){ Say "INFO modal after logout: $($m.Current.Name)"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }; return $true }
+  $m=FindModal; if($m){ Say "INFO modal after logout: title=[$($m.Current.Name)] text=[$((@(WinBoxStatics $m)) -join ' / ')]"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }; return $true }
 # Scroll the page so the whole unassigned panel (title, note, total, header and ALL rows) is inside the window, proven by bounds, then capture.
 function PanelFit($win){ $g=Pick 'SupUnassignedGrid' 3; if(-not $g){ return @{ ok=$false; why='grid not found' } }; $rows=@(Rows 'SupUnassignedGrid'); if($rows.Count -lt 1){ return @{ ok=$false; why='no rows' } }
   $wb=$win.Current.BoundingRectangle; $bottom=$wb.Y+$wb.Height-4; $last=$rows[$rows.Count-1].Current.BoundingRectangle; $ok=($last.Y+$last.Height -le $bottom) -and (-not $rows[$rows.Count-1].Current.IsOffscreen) -and ($last.Height -gt 0)
