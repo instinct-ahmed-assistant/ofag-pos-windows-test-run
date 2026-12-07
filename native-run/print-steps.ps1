@@ -99,16 +99,29 @@ function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm,[double]$winA=-
   if($first -lt 0){ return $null }
   $wf=$winA; $wt=$winB; if($wf -ge 0 -and $wt -ge 0 -and $wf -gt $wt){ $sw=$wf; $wf=$wt; $wt=$sw }
   $gap=0.0; $gf=0.0; $gt=0.0; $run=0; $start=0
+  $anchorOk=$true; $inkAt=0.0; $anchorOff=0.0
   if($labEdge -gt 0){
-    # the record's label edge is the run's pen position, and a glyph's ink can start a little to the left or right of it, so the search opens three tenths of a millimetre to the left
-    # of that edge and takes the first ink it meets as the label's first ink, then measures the white that ends there.
-    $i=[int][math]::Floor(($labEdge-0.3)*$spm)
-    if($i -lt 0){ $i=0 }
-    while($i -lt $w -and -not $col[$i]){ $i++ }
-    if($i -lt $w){
-      $j=$i-1
+    # l412 re-dispatch (Main, 08:24): the record's label edge is only a place to look, so the gate checks it against the picture before it measures anything. The label's
+    # ink must begin near that edge, white to its left and ink to its right, and the offset is reported per line. The window is 1.5 mm because the record's edge is a run's
+    # pen position: on these pages the picture's first label ink sits between 0.31 mm left and 1.19 mm right of it, the 1.19 mm being a 16 pt label run whose text ends in a
+    # space. If no such edge exists the line is unmeasured and named as an anchor mismatch, so a record that lies about where the label starts cannot produce a pass, and a
+    # mismatch can never be reported as a fault in the paper.
+    $lo=[int][math]::Floor(($labEdge-1.5)*$spm); if($lo -lt 0){ $lo=0 }
+    $hi=[int][math]::Ceiling(($labEdge+1.5)*$spm); if($hi -gt $w-1){ $hi=$w-1 }
+    $t=-1; $bd=1e9
+    for($k=$lo;$k -le $hi;$k++){
+      if($col[$k] -and ($k -eq 0 -or -not $col[$k-1])){
+        $off=[math]::Abs(($k/$spm)-$labEdge)
+        if($off -lt $bd){ $bd=$off; $t=$k }
+      }
+    }
+    if($t -lt 0){ $anchorOk=$false }
+    else {
+      $inkAt=$t/$spm; $anchorOff=($inkAt-$labEdge)
+      $j=$t-1
       while($j -ge 0 -and -not $col[$j]){ $j-- }
-      if($j -ge 0){ $gf=(($j+1)/$spm); $gt=($i/$spm); $gap=($gt-$gf) }
+      if($j -ge 0){ $gf=(($j+1)/$spm); $gt=($t/$spm); $gap=($gt-$gf) }
+      else { $anchorOk=$false }
     }
   } else {
     for($x=$first;$x -le $last;$x++){
@@ -123,7 +136,7 @@ function InkExtent($img,[double]$spm,[double]$y0mm,[double]$y1mm,[double]$winA=-
       }
     }
   }
-  return @{ left=($first/$spm); right=(($last+1)/$spm); gap=$gap; gap_from=$gf; gap_to=$gt; win_from=$wf; win_to=$wt; lab_edge=$labEdge }
+  return @{ left=($first/$spm); right=(($last+1)/$spm); gap=$gap; gap_from=$gf; gap_to=$gt; win_from=$wf; win_to=$wt; lab_edge=$labEdge; anchor_ok=$anchorOk; ink_at=$inkAt; anchor_off=$anchorOff }
 }
 function RevText([string]$s){ if(-not $s){ return "" }; $a=$s.ToCharArray(); [array]::Reverse($a); return (-join $a) }
 function PrintSteps(){
@@ -232,18 +245,25 @@ function PrintSteps(){
             $rl=RevText ([string]$fd.label)
             $hit=@($pg.text.line_list | Where-Object { ([string]$_.text).Contains($rl) })
             if($hit.Count -gt 0){
-              $wa=-1.0; $wb=-1.0; $le=-1.0; $lm=0.0; $vm=0.0; $ll=0.0
+              $wa=-1.0; $wb=-1.0; $le=-1.0; $lm=0.0; $vm=0.0; $ll=0.0; $lw=0.0; $lx0=0.0; $lx1=0.0
               try { $ll=[double]$fd.label_left_mm } catch {}
+              # the label's own run box is the record's raw evidence of where the label was drawn, and the derived edge is checked against it before the picture is read, so a
+              # single field that lies about where the label starts cannot send the gate to the wrong place and still pass.
+              try {
+                $best=$null
+                foreach($rn in @($fd.runs)){ if([int]$rn.bidi -eq 1){ if(-not $best -or [double]$rn.x1_mm -gt [double]$best.x1_mm){ $best=$rn } } }
+                if($best){ $lx0=[double]$best.x0_mm; $lx1=[double]$best.x1_mm; if($lx0 -gt 0 -and $lx1 -gt $lx0){ $lw=$lx1-$lx0 } }
+              } catch {}
               try { $lm=[double]$fd.label_mm; $vm=[double]$fd.value_mm } catch {}
               if($ll -gt 0){ $le=$ll }
               elseif($lm -gt 0 -and $vm -gt 0){ $wa=[math]::Min($lm,$vm); $wb=[math]::Max($lm,$vm) }
-              $place+=[pscustomobject]@{ block='header'; name=[string]$fd.field; top=[double]$hit[0].top_mm; wa=$wa; wb=$wb; le=$le; lm=$lm; vm=$vm; ll=$ll }
+              $place+=[pscustomobject]@{ block='header'; name=[string]$fd.field; top=[double]$hit[0].top_mm; wa=$wa; wb=$wb; le=$le; lw=$lw; lm=$lm; vm=$vm; ll=$ll; lx0=$lx0; lx1=$lx1 }
             }
             else { Fail "$tag : $mm mm page $idx the header field [$($fd.field)] cannot be found on the page by its own label, so its placement is unmeasured" }
           }
           foreach($n in @($pg.numbers)){
             $what=[string]$n.what
-            if($what -eq 'total before discount' -or $what -eq 'discount' -or $what -eq 'total'){ $place+=[pscustomobject]@{ block='totals'; name=$what; top=[double]$n.y_mm; wa=-1.0; wb=-1.0; le=-1.0; lm=0.0; vm=0.0; ll=0.0 } }
+            if($what -eq 'total before discount' -or $what -eq 'discount' -or $what -eq 'total'){ $place+=[pscustomobject]@{ block='totals'; name=$what; top=[double]$n.y_mm; wa=-1.0; wb=-1.0; le=-1.0; lw=0.0; lm=0.0; vm=0.0; ll=0.0 } }
           }
           $img=$null
           try { $img=Read-PngRows $ppng } catch { Fail "$tag : $mm mm page $idx the picture could not be read for the placement check: $($_.Exception.Message)" }
@@ -253,15 +273,24 @@ function PrintSteps(){
             foreach($pl in $place){
               $e=$null
               try { $e=InkExtent $img $spm ($pl.top-0.6) ($pl.top+3.4) ([double]$pl.wa) ([double]$pl.wb) ([double]$pl.le) } catch { Fail "$tag : $mm mm page $idx the picture could not be scanned for the $($pl.block) line [$($pl.name)]: $($_.Exception.Message)" }
-              if($e){ $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap; gf=[double]$e.gap_from; gt=[double]$e.gap_to; wa=[double]$pl.wa; wb=[double]$pl.wb; le=[double]$pl.le } }
-              else { Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] drew no ink where the record puts it ($($pl.top) mm), so its placement is unmeasured" }
+              $unmeas=''
+              if(-not $e){ $unmeas="it drew no ink where the record puts it ($($pl.top) mm)" }
+              elseif($pl.le -gt 0 -and $pl.lx0 -gt 0 -and [math]::Abs([double]$pl.le-[double]$pl.lx0) -gt 0.05){ $unmeas="the record's label left edge at $([math]::Round($pl.le,2)) mm does not agree with the label's own run box, which starts at $([math]::Round($pl.lx0,2)) mm" }
+              elseif($pl.le -gt 0 -and -not [bool]$e.anchor_ok){ $unmeas="the record puts the label's left edge at $([math]::Round($pl.le,2)) mm and the picture shows no label ink beginning within 1.5 mm of it" }
+              elseif($pl.le -gt 0 -and $pl.lw -gt 0){
+                $inkW=[double]$e.right-[double]$e.ink_at
+                if([math]::Abs($inkW-[double]$pl.lw) -gt 2.0){ $unmeas="the ink from the edge it found at $([math]::Round($e.ink_at,2)) mm to the line's right edge at $([math]::Round($e.right,2)) mm measures $([math]::Round($inkW,2)) mm where the record's label run is $([math]::Round($pl.lw,2)) mm wide, so that edge is not the label's left edge" }
+              }
+              if($unmeas){ Fail "$tag : $mm mm page $idx the $($pl.block) line [$($pl.name)] is unmeasured: $unmeas, so the gap between the label and its value cannot be measured. Anchor mismatch, not a fault in the paper" }
+              else { $measured+=[pscustomobject]@{ block=$pl.block; name=$pl.name; left=[double]$e.left; right=[double]$e.right; gap=[double]$e.gap; gf=[double]$e.gap_from; gt=[double]$e.gap_to; wa=[double]$pl.wa; wb=[double]$pl.wb; le=[double]$pl.le; ink_at=[double]$e.ink_at; anchor_off=[double]$e.anchor_off } }
             }
             foreach($r in $measured){
               $short=$mrow-$r.right
               $where='searched across the whole line, because the record carries no label and value centres for it'
-              if($r.le -gt 0){ $where="the white that ends at the label's left edge, which the record puts at $([math]::Round($r.le,2)) mm" }
+              $anch=''
+              if($r.le -gt 0){ $where="the white that ends at the label's left edge, which the record puts at $([math]::Round($r.le,2)) mm"; $anch="anchor the label's left edge at $([math]::Round($r.le,2)) mm, label ink begins at $([math]::Round($r.ink_at,2)) mm, $([math]::Round($r.anchor_off,2)) mm from the anchor, " }
               elseif($r.wa -ge 0 -and $r.wb -gt 0){ $where="searched between the value's centre at $([math]::Round($r.wa,2)) mm and the label's centre at $([math]::Round($r.wb,2)) mm" }
-              Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.name)]: ink $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm short of the right margin at $mrow mm, widest gap inside the line $([math]::Round($r.gap,2)) mm at $([math]::Round($r.gf,2)) to $([math]::Round($r.gt,2)) mm ($where)"
+              Say "DIAG $tag : $mm mm page $idx ($case) placement of the $($r.block) line [$($r.name)]: ink $([math]::Round($r.left,2)) to $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm short of the right margin at $mrow mm, $anch widest gap inside the line $([math]::Round($r.gap,2)) mm at $([math]::Round($r.gf,2)) to $([math]::Round($r.gt,2)) mm ($where)"
               StepCheck ($short -le $tol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] ends at $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $mrow mm"
               StepCheck ($r.gap -le $gaptol) "$tag : $mm mm page $idx the $($r.block) line [$($r.name)] keeps its label and its value together: the widest gap inside the line is $([math]::Round($r.gap,2)) mm at $([math]::Round($r.gf,2)) to $([math]::Round($r.gt,2)) mm, $where"
             }
