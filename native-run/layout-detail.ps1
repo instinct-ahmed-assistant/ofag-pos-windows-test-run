@@ -44,6 +44,8 @@ function LD_Collect($tag){
       try{ $pscr=[string]$g.page_scrolls }catch{}; try{ $soff=[string]$g.scroll_offset }catch{}; try{ $ext=[string]$g.extent }catch{}
       try{ $vp=[string]$g.viewport }catch{}; try{ $gw=[string]$g.grid_width }catch{}; try{ $pvp=[string]$g.panel_viewport }catch{}
       try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
+      $rows=''; try{ if($g.PSObject.Properties['rows']){ $rows=[string]$g.rows } }catch{}
+      if($rows -ne ''){ Say "ROWCOUNT ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] rows=$rows" }
       $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
       Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
       if($cols -ne ''){ $gtab++ }
