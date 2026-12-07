@@ -7,15 +7,21 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@()
 # ---- helpers (copied verbatim from the restart-export driver by the kit build) ----
 # l220: UIA reports infinite rectangles for some off-screen elements; a plain [int] cast of them throws and used to crash the run (dpi125 run). SafeI returns -1 instead.
 function SafeI($v){ try{ $d=[double]$v; if([double]::IsInfinity($d) -or [double]::IsNaN($d)){ return -1 }; return [int][math]::Round($d) }catch{ return -1 } }
-function Say($m){ $l=(Get-Date -Format o)+' '+$m; Add-Content -Path $log -Value $l; Write-Host $l; if(([string]$m) -like 'NOTEXECUTED*'){ if(([string]$m) -match '(?i)^NOTEXECUTED (receipt preview identity|identity settings)'){ $script:notexecIntended=[int]$script:notexecIntended+1; Write-Host ($l+' [INTENDED for l409: the identity scrub makes this check report NOTEXECUTED when no identity source exists; recorded and printed, not counted against the run]') } else { $script:notexec=[int]$script:notexec+1 } }
+function Say($m,$nocount=$false){ $l=(Get-Date -Format o)+' '+$m; Add-Content -Path $log -Value $l; Write-Host $l; if(([string]$m) -like 'NOTEXECUTED*'){ if($nocount){ Write-Host ($l+' [tree fact, not a skipped step: printed and not counted against the run]') } elseif(([string]$m) -match '(?i)^NOTEXECUTED (receipt preview identity|identity settings)'){ $script:notexecIntended=[int]$script:notexecIntended+1; Write-Host ($l+' [INTENDED for l409: the identity scrub makes this check report NOTEXECUTED when no identity source exists; recorded and printed, not counted against the run]') } else { $script:notexec=[int]$script:notexec+1 } }
   # l377 (main's rule after two runs were killed at the step timeout with no summary): a running verdict every
   # 120 s, written by the logging function itself, so a timeout always leaves the state of the run in the log and
   # the verdict is read from the lines that exist rather than from a single print at the end.
   try{ if(((Get-Date)-$script:lastVerdict).TotalSeconds -ge 120){ $script:lastVerdict=Get-Date; $vl=(Get-Date -Format o)+(' RESULT-RUNNING fails={0} halt={1} everHalted={2} notexecuted={3} abort={4} elapsed={5}s' -f $script:fails,$script:halt,$script:everHalted,$script:notexec,$script:abort,[int]((Get-Date)-$script:t0).TotalSeconds); Add-Content -Path $log -Value $vl; Write-Host $vl } }catch{} }
+# l426 (Main, 11:48): one place that reports a closed gate, so the run's last line can name every one of them without a second list
+# to keep in sync with the gates themselves. The wording is the shape print-steps.ps1:340 uses: the flag and the value it read.
+function GateOff($flag,$what){
+  $v=[string][Environment]::GetEnvironmentVariable($flag)
+  Say "NOTEXECUTED ${what}: it was not asked for, because $flag=[$v], and this run continues without it"
+  $script:closedGates+="$flag=[$v]" }
 function Neutral(){ try{ [System.Windows.Forms.Cursor]::Position=New-Object System.Drawing.Point(500,8) }catch{} }
 function Shot($name){ try{ if($name -match 'inventory-default|items-sideopen|rail|layout-|default-after-login'){ try{ $rs=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'NavRailScroll'))); if($rs){ $rb2=$rs.Current.BoundingRectangle; Say "DIAG rail snap [$name]: $($rs.Current.HelpText) viewport=$((SafeI $rb2.Y))..$((SafeI ($rb2.Y+$rb2.Height)))" } }catch{} }; if($script:moreExpanded){ $script:moreExpanded=$false; try{ $mx=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvMoreExpander'))); if($mx){ $mx.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse(); Start-Sleep -Milliseconds 500 } }catch{} }; Neutral; Start-Sleep -Milliseconds 400; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png ($($b.Width)x$($b.Height))" }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" } }
 function TopWins($procId){ $c=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$procId); return @($AE::RootElement.FindAll($TS::Children,$c)) }
@@ -233,7 +239,9 @@ function FindWinStarts($prefix,$sec){ $end=(Get-Date).AddSeconds($sec); do{
     Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function Pick($id,$sec){ $e=ById $main $id $sec; if(-not $e){ if(ReLogin "Pick $id"){ $e=ById $main $id 3 } }; if(-not $e){ ReanchorMain "Pick $id"; $e=ById $main $id 1 }; if(-not $e){ $e=ExpandMoreQuiet $id }; if(-not $e){ $e=ScrollSearch $id 'Pick' }; if(-not $e){ $e=StateReveal $id }; return $e }
 function Sel($id,$tag){ if(-not (Guard $tag)){ Halt "$tag failed"; return $false }; $e=Pick $id 8; if(-not $e){ Say "NOTEXECUTED tab $tag"; Halt "$tag failed"; return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1200; Say "TAB $tag"; return $true }catch{ Say "NOTEXECUTED tab $tag select failed"; Halt "$tag failed"; return $false } }
-function Check($ok,$msg){ if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
+# l427 (Main, 12:05): a check attempted after the run halted did not execute, so it is NOTEXECUTED and never a failure. l424 reported four fails from one halt, three of
+# them on steps that never ran. Anything that did not execute must not be counted as a failure, and anything that could not be evaluated must not be counted as a pass.
+function Check($ok,$msg){ if($script:halt){ Say "NOTEXECUTED $msg : the run halted before this check could run, so it is not a failure"; return }; if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
 function TxtOf($id){ $e=Pick $id 3; if($e){ return $e.Current.Name } else { return '(missing)' } }
 function Rows($gridId){ $g=Pick $gridId 8; if(-not $g){ return $null }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
 function CellNames($row){ if($null -eq $row){ return @() }; return @($row.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Custom))) | ForEach-Object { $_.Current.Name }) }
@@ -516,6 +524,11 @@ $zh=(Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLower(); if($zh -ne $ExpectZipS
 $dir=Join-Path $env:RUNNER_TEMP 'trial'; Expand-Archive -Path $Zip -DestinationPath $dir -Force
 $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
 $eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeSha){ Say "FAIL exe hash $eh"; exit 1 }; Say 'PASS exe sha256 matches expected'
+# l426 (Main, 11:48): announced, not wired and not deleted. SliceSalesOpening at :464 is a whole block of drawer-expectation checks that
+# nothing calls, so it reads like coverage and is not. Wiring it needs the seeded state it expects, and that state is settled after the optional-steps run.
+# l426 (Main, 11:51): a standing fact about the tree, not a step this run was asked for, so it prints and does not move the verdict. Main's
+# distinction: notexecuted means a step the run was asked for did not execute; dead code that exists in the tree is a warning, not a skipped step.
+Say 'NOTEXECUTED the V7 sales and opening-stock drawer slice (SliceSalesOpening, defined at trial-l118-fresh.ps1:464): it is defined and never called, so the 1630.00 and 1680.00 drawer expectations inside it did not run and must not be counted as coverage' $true
 $FixDir=(Resolve-Path -LiteralPath $FixDir).ProviderPath; if(-not [System.IO.Path]::IsPathRooted($FixDir)){ Say "FAIL fixture dir not absolute: $FixDir"; exit 1 }; Say "INFO fixture dir resolved to the absolute path $FixDir (v2 kit change: the Open dialog resolves a relative typed path against Documents)"
 $fxSums=Join-Path $FixDir 'FIXTURE-SHA256SUMS.txt'; $fxBad=0; foreach($l in @(Get-Content $fxSums)){ if($l -match '^([0-9a-f]{64})\s+\*?(\S+)$'){ $h=(Get-FileHash -Algorithm SHA256 (Join-Path $FixDir $Matches[2])).Hash.ToLower(); if($h -ne $Matches[1]){ Say "FAIL fixture hash mismatch $($Matches[2])"; $fxBad++ } else { Say "PASS fixture sha256 $($Matches[2]) $h" } } }; if($fxBad -gt 0){ exit 1 }
 $chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -750,8 +763,14 @@ function MapDump($tag){ $g=ById $main 'MappingGrid' 6; if(-not $g){ Say "FAIL $t
 function ModalDismiss($tag){ $m=FindModal; if(-not $m){ return $null }; $script:curModal=$m; $txt=(@(WinBoxStatics $m) -join ' / '); Say "MODAL $tag title=[$($m.Current.Name)] text=[$txt]"; Shot "modal-$tag"; Dump $m "modal-$tag"
   # v4: dismiss only by a physical click on an identified OK button (UIA dump logged); no Enter/keyboard fallback. An unidentified dialog halts the run.
   $descs=ModalDescs $m; Say "INFO $tag dismiss controls: $((@($descs | ForEach-Object { $_.type.Replace('ControlType.','')+':'+$_.id+':'+$_.name }) -join ' ; '))"
-  $ok=XPickButton $descs 'ok'; if(-not $ok){ Say "FAIL $tag the dialog has no identifiable single OK button; nothing pressed"; $script:fails++; Halt "$tag dismiss"; return $txt }
-  [void](PressDesc $ok $tag 'OK'); Start-Sleep -Milliseconds 500; return $txt }
+  # l427 (Main, 12:05): a dialog with a yes and a no is not an unidentifiable dialog. l424 halted with "no identifiable single OK button" on the till's own
+  # save-cash-sale confirmation, which carries نعم and لا and no OK. A single OK is still preferred and pressed first; a yes and a no pair is answered by pressing Yes,
+  # and the line says which button it pressed and which it did not.
+  $ok=XPickButton $descs 'ok'
+  if($ok){ [void](PressDesc $ok $tag 'OK'); Start-Sleep -Milliseconds 500; Say "DISMISS $tag pressed [OK] id=[$($ok.id)] name=[$($ok.name)]"; return $txt }
+  $yes=XPickButton $descs 'yes'; $no=XPickButton $descs 'no'
+  if($yes -and $no){ [void](PressDesc $yes $tag 'Yes'); Start-Sleep -Milliseconds 500; Say "DISMISS $tag pressed [Yes] id=[$($yes.id)] name=[$($yes.name)] out of a yes-and-no pair, leaving [$($no.name)] unpressed"; return $txt }
+  Say "FAIL $tag the dialog has neither a single OK nor a yes-and-no pair; nothing pressed (controls: $((@($descs | ForEach-Object { $_.type.Replace('ControlType.','')+':'+$_.id+':'+$_.name }) -join ' ; ')))"; $script:fails++; Halt "$tag dismiss"; return $txt }
 function WaitModal($sec){ $end=(Get-Date).AddSeconds($sec); do{ $m=FindModal; if($m){ return $m }; Start-Sleep -Milliseconds 300 }while((Get-Date) -lt $end); return $null }
 # v5c: find a mapping-grid row by its FIELD LABEL (never by count or position). Returns found, the row's chooser selection and the row's own text. The grid is virtualized: unrealized rows are simply absent.
 function MapRow($tag,$labelPat){ $r=@{ found=$false; combo=''; status=''; why='' }; $g=ById $main 'MappingGrid' 6; if(-not $g){ $r.why='grid missing'; return $r }
@@ -1045,8 +1064,8 @@ function DupCheck($lt){
 }
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
-  if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $po }
-  if($env:POS_CART_PROBE -eq '1'){ . (Join-Path $PSScriptRoot 'cart-probe.ps1'); $cp=CartProbeRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $cp }
+  if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $po } else { GateOff 'POS_PRINT_ONLY' 'the print-only single-step run' }
+  if($env:POS_CART_PROBE -eq '1'){ . (Join-Path $PSScriptRoot 'cart-probe.ps1'); $cp=CartProbeRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $cp } else { GateOff 'POS_CART_PROBE' 'the cart probe run' }
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
   if($env:OFAG_PRINT -ne '0'){ try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; Say "RESULT $(if((Verdict) -ne 0){'FAILED'}else{'PASSED'}) print fails=$($script:fails) notexecuted=$($script:notexec)" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
@@ -1075,15 +1094,21 @@ if(Login 'owner' $pwOwner 'owner'){
       } else { Say 'NOTEXECUTED credit-run: the owner could not sign back in after the staff step' }
     }
   }catch{ Say "FAIL credit-run: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0){'FAILED'}elseif($cdn -gt 0){'SKIPPED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn (own line: a credit fail counts into the run verdict, a credit skip does not, because a skip is a fact about the surface and a fail is a fact about the product)" ; $script:notexec=$cn0 }
-  try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit (Verdict) }
-  if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $dr }
-  if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro }
-  if($env:POS_PRINT_FIRST -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; Say "DIAG print-first: the print step finished with $po; the rest of the run follows"; $script:halt=$false }
+  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0){'FAILED'}elseif($cdn -gt 0){'SKIPPED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn (own line: a credit fail counts into the run verdict, a credit skip does not, because a skip is a fact about the surface and a fail is a fact about the product)" ; $script:notexec=$cn0 } else { GateOff 'OFAG_CREDIT' 'the credit sale, its statement and the drawer proof' }
+  # l425: this block ends with an exit, so every step below it is unreachable in a layout-detail dispatch. Each gated one says so here,
+  # by its own flag and the value it read, instead of leaving an absence that later reads as a pass.
+  if($env:OFAG_LOYALTY -ne '1'){ GateOff 'OFAG_LOYALTY' 'the loyalty step (its call sits past this block exit)' }
+  if($env:OFAG_BUSINESS -ne '1'){ GateOff 'OFAG_BUSINESS' 'the business step list (its call sits past this block exit)' }
+  if($env:OFAG_ASK -ne '1'){ GateOff 'OFAG_ASK' 'the ask step (its call sits past this block exit)' }
+  Say "DIAG layout-detail: POS_LAYOUT_DETAIL=[$($env:POS_LAYOUT_DETAIL)] exits at the end of this block, so the rest of the script did not run in this dispatch: the sales sweep, the roles section, the second staff pass, the second print pass, the OCR block and the image pass. Nothing in this run claims they ran."
+  try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
+  if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }
+  if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro } else { GateOff 'POS_RAIL_ONLY' 'the rail-only run' }
+  if($env:POS_PRINT_FIRST -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; Say "DIAG print-first: the print step finished with $po; the rest of the run follows"; $script:halt=$false } else { GateOff 'POS_PRINT_FIRST' 'the print-first ordering' }
   LayoutSweep 'after-login'
   DupCheck 'after-login'
   NativeExportClicks
-  if($env:POS_LAYOUT_ONLY -eq '1'){ if((Verdict) -ne 0){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec)"; exit 1 } else { Say 'RESULT PASSED layout-only'; exit 0 } }
+  if($env:POS_LAYOUT_ONLY -eq '1'){ $lgList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }; if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec) closed_gates=[$lgList]"; exit 1 } elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL layout-only fails=0 notexecuted=$($script:notexec) closed_gates=[$lgList]"; exit 2 } else { Say "RESULT PASSED layout-only closed_gates=[$lgList]"; exit 0 } } else { GateOff 'POS_LAYOUT_ONLY' 'the layout-only early verdict' }
   Shot '01-default-after-login'
   $r=@(RailDiag 'default-layout')
   Check ($r.Count -ge 8) "default layout: the navigation rail is present right after the first owner login with no setting touched ($($r.Count) rail items)"
@@ -1323,8 +1348,8 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     } else { Say 'NOTEXECUTED line discount: could not open the sale page' }
   }catch{ Say "FAIL line discount block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
-  if($env:OFAG_LOYALTY -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'loyalty-steps.ps1'; if(Test-Path $lp){ . $lp; LoyaltySteps } else { Say 'NOTEXECUTED loyalty: loyalty-steps.ps1 not found';} }catch{ Say "FAIL loyalty steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
-  if($env:OFAG_BUSINESS -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'business-steps.ps1'; if(Test-Path $lp){ . $lp; $h0=$script:halt; BusinessSteps; if(-not $h0 -and $script:halt -and -not $p.HasExited -and -not (FindModal)){ Say 'INFO business: a halt raised inside the optional business step list was cleared (process alive, no modal); later blocks continue'; $script:halt=$false } } else { Say 'NOTEXECUTED business: business-steps.ps1 not found';} }catch{ Say "FAIL business steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } }
+  if($env:OFAG_LOYALTY -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'loyalty-steps.ps1'; if(Test-Path $lp){ . $lp; LoyaltySteps } else { Say 'NOTEXECUTED loyalty: loyalty-steps.ps1 not found';} }catch{ Say "FAIL loyalty steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } } else { GateOff 'OFAG_LOYALTY' 'the loyalty step' }
+  if($env:OFAG_BUSINESS -eq '1'){ try{ $lp=Join-Path $PSScriptRoot 'business-steps.ps1'; if(Test-Path $lp){ . $lp; $h0=$script:halt; BusinessSteps; if(-not $h0 -and $script:halt -and -not $p.HasExited -and -not (FindModal)){ Say 'INFO business: a halt raised inside the optional business step list was cleared (process alive, no modal); later blocks continue'; $script:halt=$false } } else { Say 'NOTEXECUTED business: business-steps.ps1 not found';} }catch{ Say "FAIL business steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ } } else { GateOff 'OFAG_BUSINESS' 'the business step list' }
   [void](RestartApp 'ctrl')
   # ---- l123: controlled-drug register (mark an item, sale asks for the register entry, entry saved, register window shows it) ----
   try{
@@ -1626,9 +1651,9 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     } else { Say 'NOTEXECUTED roles: could not open the administration page' }
   }catch{ Say "FAIL roles block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
-  if($env:OFAG_STAFF -ne '0'){ try{ $sp3=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $sp3){ . $sp3; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
-  if($env:OFAG_ASK -eq '1'){ try{ $ap=Join-Path $PSScriptRoot 'ask-steps.ps1'; if(Test-Path $ap){ . $ap; AskSteps } else { Say 'NOTEXECUTED ask: ask-steps.ps1 not found';} }catch{ Say "FAIL ask steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
-  if($env:OFAG_JOURNEYS -eq '1'){ try{ $jp=Join-Path $PSScriptRoot 'journeys-steps.ps1'; if(Test-Path $jp){ . $jp; JourneySteps } else { Say 'NOTEXECUTED journeys: journeys-steps.ps1 not found';} }catch{ Say "FAIL journeys steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
+  if($env:OFAG_STAFF -ne '0'){ try{ $sp3=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $sp3){ . $sp3; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { GateOff 'OFAG_STAFF' 'the staff step at this point' }
+  if($env:OFAG_ASK -eq '1'){ try{ $ap=Join-Path $PSScriptRoot 'ask-steps.ps1'; if(Test-Path $ap){ . $ap; AskSteps } else { Say 'NOTEXECUTED ask: ask-steps.ps1 not found';} }catch{ Say "FAIL ask steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { GateOff 'OFAG_ASK' 'the ask step' }
+  if($env:OFAG_JOURNEYS -eq '1'){ try{ $jp=Join-Path $PSScriptRoot 'journeys-steps.ps1'; if(Test-Path $jp){ . $jp; JourneySteps } else { Say 'NOTEXECUTED journeys: journeys-steps.ps1 not found';} }catch{ Say "FAIL journeys steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { GateOff 'OFAG_JOURNEYS' 'the journey step' }
   if($env:OFAG_PRINT -ne '0'){ try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   # ---- l134: invoice photo OCR on a real image (Windows OCR en-US, same path and reader as the draft receive screen). The image is drawn here with SYNTHETIC text; no real invoice. ----
   # What this proves: the engine on this runner reads printed English digits and words from pixels and the reader turns them into rows. It does NOT prove Arabic, handwriting, photos taken with a phone, skew, or the draft screen's file dialog.
@@ -1812,7 +1837,7 @@ if(Login 'owner' $pwOwner 'owner'){
     } else { Say 'NOTEXECUTED network link: no station code, the station part did not run';}
   }catch{ Say "FAIL network link block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
   # l244: the picture pass runs LAST (after every other step) so that a stuck dialog can never cascade into other steps.
-  if($env:OFAG_ASK -eq '1'){ try{ if(Get-Command ImageSteps -ErrorAction SilentlyContinue){ $h0=$script:halt; try{ ImageSteps }catch{ Say "FAIL image: $($_.Exception.Message)"; $script:fails++ }; Win32CloseDialogs 'after-image'; if(-not $h0 -and $script:halt -and (-not $p.HasExited)){ Say 'INFO image: a halt raised inside the picture pass was cleared; it ran last'; $script:halt=$false } } }catch{ Say "FAIL image (last): $($_.Exception.Message)"; $script:fails++ } }
+  if($env:OFAG_ASK -eq '1'){ try{ if(Get-Command ImageSteps -ErrorAction SilentlyContinue){ $h0=$script:halt; try{ ImageSteps }catch{ Say "FAIL image: $($_.Exception.Message)"; $script:fails++ }; Win32CloseDialogs 'after-image'; if(-not $h0 -and $script:halt -and (-not $p.HasExited)){ Say 'INFO image: a halt raised inside the picture pass was cleared; it ran last'; $script:halt=$false } } else { GateOff 'OFAG_ASK' 'the picture pass (ImageSteps is not defined)' } }catch{ Say "FAIL image (last): $($_.Exception.Message)"; $script:fails++ } } else { GateOff 'OFAG_ASK' 'the picture pass' }
   Sanitize 'before-restart'
   # persistence across a restart
   try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 3; if(-not $p.HasExited){ $p.Kill() } }catch{}
@@ -1918,4 +1943,8 @@ DumpCrashLog 'end of run'
 try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
 Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
-if((Verdict) -ne 0){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort)"; exit 1 } else { Say 'RESULT all assertions passed' }
+$closedGateList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
+if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) closed_gates=[$closedGateList]"; exit 1 }
+elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) closed_gates=[$closedGateList]: every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; exit 2 }
+else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) closed_gates=[$closedGateList]: all assertions passed"; exit 0 }
+

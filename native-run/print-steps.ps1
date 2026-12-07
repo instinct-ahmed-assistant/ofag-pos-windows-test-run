@@ -6,8 +6,9 @@
 # counted with nothing printed; the reconciliation at the end of the step compares the lines printed with the change in the run's failure counter and names any
 # difference, instead of leaving it to be found in a total that no line explains.
 $script:stepLines = 0
-function Fail($msg){ $script:stepLines++; Say ("FAIL " + $msg); $script:fails++ }
-function StepCheck($ok,$msg){ if($ok){ Say "PASS $msg" } else { $script:stepLines++; Say "FAIL $msg"; $script:fails++ } }
+# l427 (Main, 12:05): a step attempted after the run halted did not execute, so it is NOTEXECUTED and never a failure.
+function Fail($msg){ if($script:halt){ Say ("NOTEXECUTED " + $msg + " : the run halted before this step could run, so it is not a failure"); return }; $script:stepLines++; Say ("FAIL " + $msg); $script:fails++ }
+function StepCheck($ok,$msg){ if($script:halt){ Say "NOTEXECUTED $msg : the run halted before this check could run, so it is not a failure"; return }; if($ok){ Say "PASS $msg" } else { $script:stepLines++; Say "FAIL $msg"; $script:fails++ } }
 # l411 (Main, 07:36): placement, not only direction. A line can read right to left and still sit nowhere near the margin, with its number flung across the page from
 # its own label, or with one field against the left margin while its neighbours sit on the right. These read the page picture itself, so placement is measured on the
 # paper rather than asserted from the code. The png is decoded here rather than through System.Drawing, so the same reader runs wherever this step runs.
@@ -208,7 +209,9 @@ function PrintSteps(){
         StepCheck (@($pg.runs_outside_ink).Count -eq 0) "$tag : $mm mm page $idx puts every run it drew inside the ink the raster found ($((@($pg.runs_outside_ink)) -join '; '))"
         StepCheck (@($pg.elements_outside_printable).Count -eq 0) "$tag : $mm mm page $idx keeps everything it drew inside the printable box ($((@($pg.elements_outside_printable)) -join '; '))"
         # l402: the lines have to print in the order of the sale, read as the lines the item names sit on.
-        StepCheck ([bool]$pg.order.ok) "$tag : $mm mm page $idx prints the item lines in the order of the sale (their lines at $((@($pg.order.tops)) -join ',') mm)"
+        # l427 (Main, 11:58 AM): the record names the item it could not find and says what the count was, so this line can no longer report a sorting fault for a name
+        # the reader could not see. A page whose order is wrong and a page whose item name is missing now print different sentences.
+        StepCheck ([bool]$pg.order.ok) "$tag : $mm mm page $idx prints the item lines in the order of the sale (their lines at $((@($pg.order.tops)) -join ',') mm of $($pg.order.items) item(s)$(if ([string]$pg.order.why) { '; ' + [string]$pg.order.why }))"
         $s = $pg.store_name
         StepCheck ([bool]$s.found) "$tag : $mm mm the store name [$($s.text)] is on the paper ($($s.how)) at $($s.x_mm) mm, $($s.y_mm) mm"
         # l404 (Main, 5:04 AM): the verdict is the glyph indices against the font's isolated forms, and the line carries both counts. A count of glyphs against a count of
@@ -387,16 +390,62 @@ function PrintSteps(){
               $ll=@()
               if ($pg.text -and $pg.text.line_list) { $ll=@($pg.text.line_list) } elseif ($sm.line_list) { $ll=@($sm.line_list) }
               StepCheck ($ll.Count -gt 0) "$tag : batch example page $i2 the record carries the page's own line list, so a date can be looked for at all ($($ll.Count) line(s))"
-              $probe=@([pscustomobject]@{text='2030-01-01'},[pscustomobject]@{text='2030-01-0'},[pscustomobject]@{text='اسم الصنف'})
-              $pw=@($probe | Where-Object { [string]$_.text -match '\d{4}-\d{2}-\d{2}' })
-              $pb=@($probe | Where-Object { $tt=[string]$_.text; ($tt -match '\d{4}-\d{2}-') -and ($tt -notmatch '\d{4}-\d{2}-\d{2}') })
-              StepCheck ($pw.Count -eq 1 -and $pb.Count -eq 1) "$tag : the date matcher reads one whole date as whole and one split date as broken, so this assertion can fail ($($pw.Count) whole, $($pb.Count) broken on the probe)"
-              $whole=@($ll | Where-Object { [string]$_.text -match '\d{4}-\d{2}-\d{2}' })
-              $broken=@($ll | Where-Object { $tt=[string]$_.text; ($tt -match '\d{4}-\d{2}-') -and ($tt -notmatch '\d{4}-\d{2}-\d{2}') })
-              Say "DIAG $tag : batch example page $i2 lines carrying a whole date $($whole.Count), carrying a broken date $($broken.Count)"
-              if ($broken.Count -gt 0) { Say "DIAG $tag : batch example broken date line(s): $((@($broken | ForEach-Object { '['+([string]$_.text)+']' })) -join ' ')" }
+              # l427 (Main, 11:58 AM): the page draws 2030-01-01 whole on every row, and the line list stores it in the order it was drawn inside a right-to-left run, so it
+              # comes back as 01-01-2030. A matcher for YYYY-MM-DD found nothing and a matcher for a split date found nothing either, because nothing was split: the two zeros
+              # together were the signature of a whole date read backwards, and the reader was the suspect both times. This matcher reads every date-shaped token both ways, so
+              # the direction the page drew it in cannot decide the verdict, and it is proved both ways on fabricated strings before it is trusted on the page.
+              $DateRead = {
+                param([string]$t)
+                $whole=@(); $broken=@(); $ignored=@()
+                foreach ($m in [regex]::Matches($t,'(?<![\d:.])(\d{1,4})[-/.](\d{1,2})[-/.](\d{0,4})(?!\d)')) {
+                  $a=$m.Groups[1].Value; $b=$m.Groups[2].Value; $c=$m.Groups[3].Value
+                  $y=''; $d=''
+                  if ($a.Length -eq 4) { $y=$a; $d=$c } elseif ($c.Length -eq 4) { $y=$c; $d=$a }
+                  $mo=0
+                  if ($b.Length -eq 2) { $mo=[int]$b }
+                  if ($y -eq '' -or $mo -lt 1 -or $mo -gt 12) { $ignored += $m.Value; continue }
+                  if ($d.Length -ge 1 -and $d.Length -le 2 -and [int]$d -ge 1 -and [int]$d -le 31) {
+                    $whole += ('{0}-{1:D2}-{2:D2}' -f [int]$y,$mo,[int]$d)
+                  } elseif ($d.Length -le 1) {
+                    $broken += $m.Value
+                  } else {
+                    $ignored += $m.Value
+                  }
+                }
+                [pscustomobject]@{whole=$whole;broken=$broken;ignored=$ignored}
+              }
+              $probeDates=@(
+                @{text='2030-01-01'; want='2030-01-01'; why='drawn forwards'},
+                @{text='01-01-2030'; want='2030-01-01'; why='drawn backwards with the day and the month the same number'},
+                @{text='05-11-2030'; want='2030-11-05'; why='drawn backwards with the day and the month different numbers, so a silent swap cannot pass'},
+                @{text='28-02-2031'; want='2031-02-28'; why='drawn backwards into a short month'},
+                @{text='1 300.00 LONG-PC 01-01-2030'; want='2030-01-01'; why='the shape this page stores, a date at the end of a row with the other cells beside it'}
+              )
+              $probeOk=$true
+              foreach ($pc in $probeDates) {
+                $r=& $DateRead $pc.text
+                if (-not (@($r.whole) -contains $pc.want) -or @($r.broken).Count -ne 0) { $probeOk=$false; Say "DIAG $tag : the date matcher read [$($pc.text)] ($($pc.why)) as whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')], and it must read it as $($pc.want)" }
+              }
+              $splitOk=$true
+              foreach ($pc in @(@{text='2030-01-0'; why='the last digit pushed onto the next line'}, @{text='0-01-2030'; why='the same split date drawn backwards'})) {
+                $r=& $DateRead $pc.text
+                if (@($r.broken).Count -ne 1 -or @($r.whole).Count -ne 0) { $splitOk=$false; Say "DIAG $tag : the date matcher read [$($pc.text)] ($($pc.why)) as whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')], and a split date has to read as exactly one broken date" }
+              }
+              foreach ($pc in @(@{text='150.00'; why='a price'}, @{text='2150.00300.00'; why='two prices run together'}, @{text='001-01-2030'; why='a batch code glued to the front of a date, which is neither a date nor a break'})) {
+                $r=& $DateRead $pc.text
+                if (@($r.whole).Count -ne 0 -or @($r.broken).Count -ne 0) { $splitOk=$false; Say "DIAG $tag : the date matcher read [$($pc.text)] ($($pc.why)) as a date, whole [$((@($r.whole)) -join ',')] broken [$((@($r.broken)) -join ',')]" }
+              }
+              StepCheck ($probeOk -and $splitOk) "$tag : the date matcher reads a date drawn forwards and a date drawn backwards as the same date, reads a split date as broken, and reads a price and a batch code glued to a date as neither, so this assertion can fail"
+              $whole=@(); $broken=@(); $ignored=@()
+              foreach ($ln in $ll) {
+                $r=& $DateRead ([string]$ln.text)
+                foreach ($w in @($r.whole)) { $whole += [pscustomobject]@{date=$w; top=$ln.top_mm} }
+                foreach ($b in @($r.broken)) { $broken += [pscustomobject]@{date=$b; top=$ln.top_mm} }
+                foreach ($i in @($r.ignored)) { $ignored += [pscustomobject]@{date=$i; top=$ln.top_mm} }
+              }
+              Say "DIAG $tag : batch example page $i2 dates read whole $($whole.Count) [$((@($whole | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')], broken $($broken.Count) [$((@($broken | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')], neither $($ignored.Count) [$((@($ignored | ForEach-Object { $_.date + '@' + $_.top + 'mm' })) -join ' ')]"
               StepCheck ($whole.Count -ge 3) "$tag : batch example page $i2 the expiry date is drawn whole on every item row ($($whole.Count) line(s) carry a full date, three rows)"
-              StepCheck ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with its last digit pushed onto the next line ($($broken.Count) broken)"
+              StepCheck ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with a part of it pushed onto the next line ($($broken.Count) broken)"
             }
           }
         }

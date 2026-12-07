@@ -134,6 +134,49 @@ function JnYes($tag,$allowOk=$false){ $m=WaitModal 10; if(-not $m){ Say "FAIL jo
   $script:curModal=$m; $d=ModalDescs $m; $y=XPickButton $d 'yes'; if(-not $y -and $allowOk){ $y=XPickButton $d 'ok'; if($y){ Say "INFO journeys: $tag dialog has OK only; accepting OK. text=[$((@(WinBoxStatics $m)) -join ' / ')]"; Shot "jn-$tag-ok-only" } }; if(-not $y){ Say "FAIL journeys: $tag Yes button not identified; nothing pressed"; $script:fails++; return $false }; [void](PressDesc $y $tag 'Yes'); Start-Sleep 3; return $true }
 function JnFindById($id,$sec){ $end=(Get-Date).AddSeconds($sec); do{ foreach($w in @(AllWinsDeep)){ $e=ById $w $id 1; if($e){ return $e } }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end); return $null }
 function JnLeftoverModal($tag){ $mm=FindModal; if($mm){ Say "INFO journeys: $tag left a dialog open: title=[$($mm.Current.Name)] text=[$((@(WinBoxStatics $mm)) -join ' / ')]"; Shot "jn-$tag-leftover-dialog"; $script:curModal=$mm; [void](ModalDismiss "jn-$tag"); return $true }; return $false }
+# l425: the shift-day helpers. The drawer record is read through the read-only "closure" verb of the in-app bridge (TRIAL build only,
+# MainWindow.Narrow.cs), so the screen is compared to what the app stored and not only to itself. Every record amount is a minor unit
+# integer, so no formatted text and no culture is involved; a screen amount that cannot be read returns $null and never a zero.
+function JnMoney($text){
+  $x=[string]$text; if($x -eq ''){ return $null }
+  $x=$x.Replace([string][char]0x066C,'').Replace([string][char]0x060C,'').Replace(',','').Replace([string][char]0x2212,'-')
+  if(Get-Command NormDigits -ErrorAction SilentlyContinue){ $x=NormDigits $x }
+  $m=[regex]::Match($x,'(-?\d+(?:\.\d+)?)\s*ج\.م')
+  if(-not $m.Success){ return $null }
+  $d=[decimal]0
+  if(-not [decimal]::TryParse($m.Groups[1].Value,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$d)){ return $null }
+  return $d }
+function JnNum($cell){
+  $x=[string]$cell; if($x.Trim() -eq ''){ return $null }
+  $x=$x.Replace([string][char]0x066C,'').Replace(',','').Replace([string][char]0x2212,'-').Trim()
+  if(Get-Command NormDigits -ErrorAction SilentlyContinue){ $x=NormDigits $x }
+  $d=[decimal]0
+  if([decimal]::TryParse($x,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$d)){ return $d }
+  return $null }
+function JnClosure($tag){
+  $script:jnRec=@{}
+  $r=[string](StateCmd 'closure' '')
+  Say "DIAG journeys: drawer record at $tag [$r]"
+  if($r -like 'closure=*'){ foreach($kv in (@($r -replace '^closure=','') -split ' ')){ $p2=$kv.IndexOf('='); if($p2 -gt 0){ $script:jnRec[$kv.Substring(0,$p2)]=$kv.Substring($p2+1) } } }
+  if($script:jnRec.Count -eq 0){ Say "FAIL journeys: the drawer record could not be read at $tag, so no check below can be compared to it"; $script:fails++ }
+  return ($script:jnRec.Count -gt 0) }
+function JnMinorEq($h,$key,$minor){
+  if(-not $h.ContainsKey($key)){ return $false }
+  $v=[long]0
+  if(-not [long]::TryParse([string]$h[$key],[ref]$v)){ return $false }
+  return ($v -eq [long]$minor) }
+function JnModalRead($tag,$sec){
+  $script:jnModal=$null; $script:jnModalTitle=''; $script:jnModalText=''
+  $m=WaitModal $sec
+  if(-not $m){ Say "FAIL journeys: $tag no dialog appeared within $sec s"; $script:fails++; return $false }
+  $script:curModal=$m; $script:jnModal=$m; $script:jnModalTitle=[string]$m.Current.Name; $script:jnModalText=(@(WinBoxStatics $m) -join ' / ')
+  Say "MODAL $tag title=[$($script:jnModalTitle)] text=[$($script:jnModalText)]"; Shot "jn-$tag"; Dump $m "jn-$tag"
+  return $true }
+function JnModalYes($tag){
+  if(-not $script:jnModal){ Say "FAIL journeys: $tag there is no dialog to confirm"; $script:fails++; return $false }
+  $d=ModalDescs $script:jnModal; $y=XPickButton $d 'yes'
+  if(-not $y){ Say "FAIL journeys: $tag no Yes button was identified, so nothing was pressed"; $script:fails++; return $false }
+  [void](PressDesc $y $tag 'Yes'); Start-Sleep 3; return $true }
 # Cashier: open shift, sell one line, see the refund path unavailable, close the shift.
 function JnCashierFlow(){
   Say 'INFO journeys: cashier flow (open shift, sell, refund availability, close shift)'
@@ -155,10 +198,129 @@ function JnCashierFlow(){
         if($ctrl){ Say 'NOTEXECUTED journeys: the chosen line is a controlled drug and its register dialog opened; the sale was not completed by this journey'; Shot 'jn-cashier-controlled-dialog' }
         else { [void](JnLeftoverModal 'cashier-after-sale'); if($script:jnCustomerAttached){ $stx=JnStatusText; Say "DIAG journeys cashier customer: status after sale [$stx]"; JnCustomerAfterSale }; $c2=@(Rows 'CartGrid').Count; Shot 'jn-cashier-after-sale'; Say "DIAG journeys: cart rows after sale = $c2; last sale [$(ValTxt 'LastSaleLabel')]; status [$(ValTxt 'StatusLabel')]"; Check ($c2 -eq 0) 'journeys cashier: after paying the cart is empty (sale saved)' } } } }
   try{ JnReprint }catch{ Say "FAIL journeys reprint: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-reports' 'SalesGrid'){ $rf=ById $main 'RefundButton' 3; $vis=$false; if($rf){ try{ $vis=(-not $rf.Current.IsOffscreen) -and $rf.Current.IsEnabled }catch{} }; Say "DIAG journeys: cashier sees an enabled RefundButton = $vis"; Shot 'jn-cashier-reports-refund'
+  if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-reports' 'SalesGrid'){
+    # l425: the record first, so the row in the list is identified by the shift id the app stores rather than by a number found loose in the row.
+    $script:jnShiftId=''; $script:jnHeads=@(); $script:jnRowBefore=@()
+    if(JnClosure 'before-close'){ $script:jnShiftId=[string]$script:jnRec['shift'] }
+    $g0=ById $main 'ShiftsGrid' 8
+    if($g0){ try{ $script:jnHeads=@(GridHeads $g0 | ForEach-Object { NormTxt $_.Current.Name }) }catch{} }
+    $bi=0; foreach($rr in @(RowsIn $main 'ShiftsGrid')){ $cells0=@(RowCells $rr); Say "DIAG journeys shift list: row $bi before the close [$($cells0 -join ' | ')]"; if($script:jnShiftId -ne '' -and (@($cells0) -ccontains $script:jnShiftId)){ $script:jnRowBefore=$cells0 }; $bi++ }
+    Say "DIAG journeys shift list: headers [$($script:jnHeads -join ' | ')]; the row for shift [$($script:jnShiftId)] was found before the close=$($script:jnRowBefore.Count -gt 0)"
+    $rf=ById $main 'RefundButton' 3; $vis=$false; if($rf){ try{ $vis=(-not $rf.Current.IsOffscreen) -and $rf.Current.IsEnabled }catch{} }; Say "DIAG journeys: cashier sees an enabled RefundButton = $vis"; Shot 'jn-cashier-reports-refund'
     if($vis){ Say 'NOTEXECUTED journeys: the refund button is visible to the cashier; Core refuses the action for a cashier (Refund is Owner and Manager only), not clicked here' } else { Check $true 'journeys cashier: the refund button is not offered to a cashier' } }
   if(NavTo @('البيع','Sales') 'jn-cashier-sell2' 'StockGrid'){
-    if(JnSet 'CountedCash' '100'){ if(JnInvoke 'CloseShiftButton'){ Start-Sleep 1; [void](JnYes 'jn-cashier-closeshift-confirm' $true); Start-Sleep 2; $lm=JnLeftoverModal 'cashier-closeshift'; Shot 'jn-cashier-shift-closed'; Say "DIAG journeys: shift status after close [$(ValTxt 'ShiftStatusLabel')] dialog=$lm"; $mm2=FindModal; Check (-not $mm2) 'journeys cashier: no dialog is left open after closing the shift' } } }
+    # ---- l425 check 1 (Main, 11:36): the cart guard. One line in the cart, one press on Close, and the shift has to survive the refusal. ----
+    $rg=$null; foreach($rr in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $rg=$rr; break } }
+    if(-not $rg){ Say 'NOTEXECUTED journeys cart guard: no non-controlled stock row to put in the cart' }
+    else {
+      $sg=$false; try{ $rg.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sg=$true }catch{}; if(-not $sg){ [void](ClickRow $rg $false) }; Start-Sleep 1
+      [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
+      $cg=@(Rows 'CartGrid').Count; Say "DIAG journeys cart guard: cart rows before the close press = $cg"
+      if($cg -lt 1){ Say 'NOTEXECUTED journeys cart guard: the cart is empty, so the guard has nothing to refuse' }
+      else {
+        $pressed=$false
+        if(JnSet 'CountedCash' '100'){ $pressed=JnInvoke 'CloseShiftButton' }
+        if($pressed){
+          if(JnModalRead 'cashier-cart-guard' 8){
+            Check (($script:jnModalTitle -like '*لم يتم الإجراء*') -and ($script:jnModalText -like '*امسح السلة أو احفظها قبل إغلاق الوردية*')) "journeys cashier: closing the shift with a line in the cart is refused, and the refusal says why (title [$($script:jnModalTitle)] text [$($script:jnModalText)])"
+            [void](ModalDismiss 'jn-cashier-cart-guard'); Start-Sleep 1
+          }
+          $stg=ValTxt 'ShiftStatusLabel'; Say "DIAG journeys cart guard: shift status after the refused close [$stg]"
+          Check (($stg -like '*وردية مفتوحة*') -and ($stg -notlike '*لا توجد وردية*')) "journeys cashier: the shift is still open after the refused close, so the guard refused instead of closing it [$stg]"
+          Shot 'jn-cashier-cart-guard-after'
+        } else { Say 'FAIL journeys cart guard: the Close button could not be pressed, so the guard was not exercised'; $script:fails++ }
+      }
+      $clr=Pick 'ClearCart' 4; if($clr){ try{ $clr.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
+      $cg2=@(Rows 'CartGrid').Count; Say "DIAG journeys cart guard: cart rows after ClearCart = $cg2"
+      Check ($cg2 -eq 0) "journeys cashier: the cart is empty after clearing it ($cg2 rows left)"
+    }
+    # ---- l425 check 2: one close with a deliberate 2.50 shortage, and the dialog's three numbers against the closure the app records. ----
+    $labRaw=''; $lab=$null
+    for($li=1;$li -le 3;$li++){ $labRaw=ValTxt 'ShiftStatusLabel'; $lab=JnMoney $labRaw; if($null -ne $lab){ break }; Start-Sleep 1 }
+    Say "DIAG journeys variance: drawer label before the close [$labRaw] reads $(if($null -eq $lab){'(unreadable)'}else{$lab})"
+    if($null -eq $lab){ Say "FAIL journeys variance: the drawer label could not be read as an amount [$labRaw], so the shortage cannot be computed and nothing defaults to zero"; $script:fails++ }
+    else {
+      $want=[decimal]$lab-[decimal]2.50
+      $haveRec=JnClosure 'before-close'
+      Check ($haveRec -and ($script:jnRec['state'] -eq 'open')) "journeys cashier: the app records an open cash shift before the close (state [$($script:jnRec['state'])] shift [$($script:jnRec['shift'])])"
+      Check (JnMinorEq $script:jnRec 'expected' ([long]([decimal]$lab*100))) "journeys cashier: the drawer label agrees with the open shift's recorded expected ($([long]([decimal]$lab*100)) minor from the label vs $($script:jnRec['expected']) minor from the record; label [$labRaw])"
+      $setOk=JnSet 'CountedCash' ('{0:0.00}' -f $want)
+      if($setOk -and (JnInvoke 'CloseShiftButton')){
+        if(JnModalRead 'cashier-close-dialog' 10){
+          $dtxt=[string]$script:jnModalText
+          $dtxt=$dtxt.Replace([string][char]0x2212,'-').Replace([string][char]0x200E,'').Replace([string][char]0x200F,'').Replace([string][char]0x066C,'')
+          $dm=@(); foreach($mm2 in [regex]::Matches($dtxt,'(-?\d+(?:\.\d+)?)\s*ج\.م')){ $dm+=[decimal]::Parse($mm2.Groups[1].Value,[Globalization.CultureInfo]::InvariantCulture) }
+          Say "DIAG journeys variance: the close dialog prints $($dm.Count) amount(s) [$(($dm | ForEach-Object { $_.ToString('0.00',[Globalization.CultureInfo]::InvariantCulture) }) -join ' | ')]"
+          Check ($dm.Count -eq 3) "journeys cashier: the close dialog prints exactly three amounts, expected, counted and variance (printed $($dm.Count): [$($dm -join ' | ')])"
+          if($dm.Count -eq 3){
+            Check ($dm[0] -eq [decimal]$lab) "journeys cashier: the dialog's expected equals the drawer label ($($dm[0]) vs $lab)"
+            Check ($dm[1] -eq $want) "journeys cashier: the dialog's counted equals the amount typed ($($dm[1]) vs $want)"
+            Check ($dm[2] -eq ([decimal]$want-[decimal]$lab)) "journeys cashier: the dialog's variance equals counted minus expected ($($dm[2]) vs $([decimal]$want-[decimal]$lab))"
+            Check ($dm[2] -eq [decimal]-2.50) "journeys cashier: the dialog's variance is the deliberate 2.50 shortage, so this close carries a real variance and a zero could not pass ($($dm[2]))"
+          }
+          if(JnModalYes 'jn-cashier-close-confirm'){
+            Start-Sleep 2; [void](JnLeftoverModal 'cashier-closeshift')
+            $recOk=JnClosure 'after-close'
+            Check ($recOk -and ($script:jnRec['state'] -eq 'closed')) "journeys cashier: the shift is closed in the record after the confirmed close (state [$($script:jnRec['state'])] shift [$($script:jnRec['shift'])])"
+            Check (JnMinorEq $script:jnRec 'expected' ([long]([decimal]$lab*100))) "journeys cashier: the closure records the expected the dialog printed ($($script:jnRec['expected']) minor vs $([long]([decimal]$lab*100)))"
+            Check (JnMinorEq $script:jnRec 'counted' ([long]([decimal]$want*100))) "journeys cashier: the closure records the counted amount typed ($($script:jnRec['counted']) minor vs $([long]([decimal]$want*100)))"
+            Check (JnMinorEq $script:jnRec 'variance' (-250)) "journeys cashier: the closure records the 2.50 shortage as a variance of -250 minor ($($script:jnRec['variance']))"
+            Check (($script:jnRec['immutable'] -eq '1') -and ($script:jnRec['rec_expected'] -eq $script:jnRec['expected']) -and ($script:jnRec['rec_counted'] -eq $script:jnRec['counted']) -and ($script:jnRec['rec_variance'] -eq $script:jnRec['variance'])) "journeys cashier: the immutable closure row agrees with the reconciliation row it was read from (reconciliation [$($script:jnRec['expected'])/$($script:jnRec['counted'])/$($script:jnRec['variance'])] closure [$($script:jnRec['rec_expected'])/$($script:jnRec['rec_counted'])/$($script:jnRec['rec_variance'])])"
+            if([string]$script:jnRec['shift'] -ne ''){ $script:jnShiftId=[string]$script:jnRec['shift'] }
+            # Main, 11:36: the same treatment as the cart guard on the other side. A close that leaves an amount on the drawer line is caught, not assumed.
+            $stc=ValTxt 'ShiftStatusLabel'; $left=JnMoney $stc
+            Say "DIAG journeys variance: shift status after the close [$stc] reads $(if($null -eq $left){'(no amount)'}else{$left})"
+            Check ($stc -like '*لا توجد وردية*') "journeys cashier: after the confirmed close the drawer line reads closed [$stc]"
+            Check (($null -eq $left) -or ($left -eq [decimal]0)) "journeys cashier: no expected amount is left on the drawer line after the close (read [$left] from [$stc])"
+            # ---- l425 check 3: the label by the negative phrase, proven both ways, then the shift in the list compared cell by cell. ----
+            $isClosed={ param($t) ((([string]$t) -like '*لا توجد وردية*') -and ((([string]$t) -notlike '*وردية مفتوحة ·*'))) }
+            $probeOpen=& $isClosed 'وردية مفتوحة · المتوقع في الدرج 100.00 ج.م'
+            $probeClosed=& $isClosed 'لا توجد وردية مفتوحة. افتح وردية قبل أول بيع.'
+            Say "DIAG journeys label probe: the open label is judged closed=$probeOpen, the closed label is judged closed=$probeClosed"
+            Check ((-not $probeOpen) -and $probeClosed) 'journeys cashier: the closed-label test rejects the open label and accepts the closed one, so it cannot pass on the open state'
+            Check (& $isClosed $stc) "journeys cashier: the drawer label reads closed after the close by the negative phrase [$stc]"
+            if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-shift-list' 'ShiftsGrid'){
+              $heads=@(); $g1=ById $main 'ShiftsGrid' 8
+              if($g1){ try{ $heads=@(GridHeads $g1 | ForEach-Object { NormTxt $_.Current.Name }) }catch{} }
+              $rowsAfter=@(); $ai=-1; $ri=0
+              foreach($rr in @(RowsIn $main 'ShiftsGrid')){ $cellsA=@(RowCells $rr); Say "DIAG journeys shift list: row $ri after the close [$($cellsA -join ' | ')]"; if($script:jnShiftId -ne '' -and (@($cellsA) -ccontains $script:jnShiftId) -and $ai -lt 0){ $ai=$ri; $rowsAfter=$cellsA }; $ri++ }
+              Say "DIAG journeys shift list: headers [$($heads -join ' | ')]; the row for shift [$($script:jnShiftId)] found before=$($script:jnRowBefore.Count -gt 0) after=$($ai -ge 0)"
+              Check ($script:jnRowBefore.Count -gt 0) "journeys cashier: the open shift is in the shifts list before the close, found by its own shift id [$($script:jnShiftId)]"
+              Check ($ai -ge 0) "journeys cashier: the same shift id is still in the shifts list after the close (row $ai)"
+              if(($script:jnRowBefore.Count -gt 0) -and ($ai -ge 0)){
+                $changed=@(); $n=([Math]::Min($script:jnRowBefore.Count,$rowsAfter.Count))
+                for($k=0;$k -lt $n;$k++){ if([string]$script:jnRowBefore[$k] -cne [string]$rowsAfter[$k]){ $changed+=$k } }
+                $names=@(); foreach($k in $changed){ $nm=if($k -lt $heads.Count){ $heads[$k] } else { "col$k" }; $names+=("[{0}: [{1}] -> [{2}]]" -f $nm,$script:jnRowBefore[$k],$rowsAfter[$k]) }
+                Say "DIAG journeys shift list: cells that changed in the row for shift [$($script:jnShiftId)] = $(if($changed.Count){ $names -join ' ; ' } else { '(none)' })"
+                Check ($changed.Count -eq 2) "journeys cashier: exactly two cells in that row changed when the shift closed, the counted amount and the closing time; changed $($changed.Count) $(if($names.Count){ $names -join ' ; ' } else { '(none)' })"
+                if($changed.Count -eq 2){
+                  $c0=$changed[0]; $c1=$changed[1]
+                  $v0=JnNum $rowsAfter[$c0]; $v1=JnNum $rowsAfter[$c1]
+                  $ci=-1; if(($null -ne $v0) -and ($v0 -eq $want)){ $ci=$c0 } elseif(($null -ne $v1) -and ($v1 -eq $want)){ $ci=$c1 }
+                  Check ($ci -ge 0) "journeys cashier: one of the two changed cells shows the counted amount $want, so the list carries the count that was typed (read [$v0] and [$v1])"
+                  if($ci -ge 0){
+                    $nmc=if($ci -lt $heads.Count){ $heads[$ci] } else { "col$ci" }
+                    $was=JnNum $script:jnRowBefore[$ci]
+                    Check ($null -eq $was) "journeys cashier: the counted cell was blank while the shift was open and now holds $want (column [$nmc], before [$($script:jnRowBefore[$ci])])"
+                    $ti=if($ci -eq $c0){ $c1 } else { $c0 }
+                    $nmt=if($ti -lt $heads.Count){ $heads[$ti] } else { "col$ti" }
+                    Check (([string]$script:jnRowBefore[$ti]).Trim() -eq '') "journeys cashier: the other changed cell was blank while the shift was open, so it is the closing time (column [$nmt])"
+                    Check (([string]$rowsAfter[$ti]).Trim() -ne '') "journeys cashier: that cell now holds the closing time (column [$nmt], now [$($rowsAfter[$ti])])"
+                  }
+                  $opening=$null; if($script:jnRec.ContainsKey('opening')){ $opening=[decimal]([long]$script:jnRec['opening'])/100 }
+                  if($null -ne $opening){
+                    $oi=@(); for($k=0;$k -lt $rowsAfter.Count;$k++){ $v=JnNum $rowsAfter[$k]; if(($null -ne $v) -and ($v -eq $opening)){ $oi+=$k } }
+                    if($oi.Count -eq 1){ $nmo=if($oi[0] -lt $heads.Count){ $heads[$oi[0]] } else { "col$($oi[0])" }; Check $true "journeys cashier: the row shows the opening amount $opening in exactly one cell (column [$nmo])" }
+                    else { Say "DIAG journeys shift list: the opening amount $opening matches $($oi.Count) cells in the row, so no cell is named for it and it is not asserted" }
+                  } else { Say 'DIAG journeys shift list: the record carries no opening amount, so the opening cell is not asserted' }
+                }
+              }
+            } else { Say 'NOTEXECUTED journeys shift list: the sales and shifts page did not open, so the closed shift could not be read from the list' }
+          }
+        }
+      } else { Say 'FAIL journeys variance: the counted amount or the Close press did not take, so the close was not attempted'; $script:fails++ }
+    }
+  }
 }
 # Manager: refund the whole sale made by the cashier (confirm, reason, continue) and read the result.
 function JnManagerRefund(){
