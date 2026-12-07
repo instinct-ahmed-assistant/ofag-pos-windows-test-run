@@ -330,13 +330,23 @@ function PrintSteps(){
     # l416 (Main, 9:36 AM): the four example pages the owner asked to see before any of them is built. One printed A4 page per addition, drawn by the same build, the same renderer and the
     # same measuring as the invoice above, so what he looks at is the printing path and not a drawing of it. Each page is exported as a picture and its counters printed. The examples
     # live in their own record, so an example can never change the shipping page; a problem in an example is named here.
-    # l416b (coordinator): the app writes the specimen record to the path it was launched with; a path chosen here, after the app has started, never reaches it. Honour the launch path first.
-    $spf = if($env:OFAG_SPECIMEN_OUT){ $env:OFAG_SPECIMEN_OUT } else { Join-Path ([System.IO.Path]::GetTempPath()) ("ofag-specimens-{0}.json" -f ([guid]::NewGuid().ToString('N'))) }
-    $env:OFAG_SPECIMEN = '1'
-    $env:OFAG_SPECIMEN_OUT = $spf
-    try { $r2 = StateCmd 'printcapture' 'specimen' 300 } finally { Remove-Item Env:OFAG_SPECIMEN -ErrorAction SilentlyContinue; Remove-Item Env:OFAG_SPECIMEN_OUT -ErrorAction SilentlyContinue }
-    if (-not (Test-Path $spf)) { Fail "$tag : the example pages were not written at $spf (state-cmd answer [$r2])" }
+    # l421 (Main, 10:17 AM): the app is a running process driven by a polled command file, so an environment variable set here never reaches it. The path is read from the launch
+    # environment, which is the only moment the app can be told; the record's own fallback path is tried after the command; and when the app was never launched with the flag,
+    # the step says so in words instead of reporting a page that failed to appear.
+    $spf = [string]$env:OFAG_SPECIMEN_OUT
+    $specFlag = [string]$env:OFAG_SPECIMEN
+    $stateRecord = ''
+    if ($env:POS_UI_STATE) { $stateRecord = ([string]$env:POS_UI_STATE) + '.specimens.json' }
+    if ($specFlag -ne '1') {
+      Say "NOTEXECUTED $tag : the example pages were not asked for, because the app was not launched with OFAG_SPECIMEN=1, and a step cannot set that for a process that is already running"
+    }
     else {
+      $r2 = StateCmd 'printcapture' 'specimen' 300
+      if ((-not $spf) -or (-not (Test-Path $spf))) { if ($stateRecord -and (Test-Path $stateRecord)) { $spf = $stateRecord } }
+      if ((-not $spf) -or (-not (Test-Path $spf))) {
+        Fail "$tag : the example pages were asked for and the app wrote no record (it was told the path [$spf]; the state-cmd answer was [$r2])"
+      }
+      else {
       Copy-Item $spf (Join-Path $OutDir 'specimens.json') -Force -ErrorAction SilentlyContinue
       $sj = Get-Content $spf -Raw -Encoding UTF8 | ConvertFrom-Json
       $probs = @($sj.problems)
@@ -360,8 +370,21 @@ function PrintSteps(){
             Say "DIAG $tag : example $nm page $i2 lines drawn $($sm.rtl_drawn), carrying Arabic $($sm.rtl_arabic), Arabic left-to-right $($sm.rtl_arabic_left_to_right), first wrong [$($sm.rtl_first_wrong)], self-check $($sm.rtl_selfcheck_arabic_left_to_right) naming [$($sm.rtl_selfcheck_first_wrong)]"
             StepCheck ([int]$sm.rtl_arabic_left_to_right -eq 0) "$tag : example $nm page $i2 every line that carries Arabic is drawn right to left ($($sm.rtl_arabic_left_to_right) left-to-right, first wrong [$($sm.rtl_first_wrong)])"
             StepCheck ([int]$sm.rtl_selfcheck_arabic_left_to_right -eq 1) "$tag : example $nm page $i2 the counter finds the one line broken on purpose, and only that one ($($sm.rtl_selfcheck_arabic_left_to_right) found)"
+            if ($nm -eq 'specimen-batch') {
+              # l421 (Main, 10:44 AM): the expiry date must never wrap. The defect was «2030-01-0» on one line and «1» on the next, so this reads the page's own line list
+              # and fails on any line that carries a date with its last digit pushed onto the next line. The batch example is printed on a sale whose first product name is
+              # long enough to squeeze that column, which is the case that breaks in a real pharmacy, not the short synthetic names.
+              $ll=@($sm.line_list)
+              $whole=@($ll | Where-Object { [string]$_.text -match '\d{4}-\d{2}-\d{2}' })
+              $broken=@($ll | Where-Object { $tt=[string]$_.text; ($tt -match '\d{4}-\d{2}-') -and ($tt -notmatch '\d{4}-\d{2}-\d{2}') })
+              Say "DIAG $tag : batch example page $i2 lines carrying a whole date $($whole.Count), carrying a broken date $($broken.Count)"
+              if ($broken.Count -gt 0) { Say "DIAG $tag : batch example broken date line(s): $((@($broken | ForEach-Object { '['+([string]$_.text)+']' })) -join ' ')" }
+              Check ($whole.Count -ge 3) "$tag : batch example page $i2 the expiry date is drawn whole on every item row ($($whole.Count) line(s) carry a full date, three rows)"
+              Check ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with its last digit pushed onto the next line ($($broken.Count) broken)"
+            }
           }
         }
+      }
       }
     }
     # l402: A4 is an invoice, so the sheet has to carry an invoice's blocks and not the receipt layout with the lower half empty.

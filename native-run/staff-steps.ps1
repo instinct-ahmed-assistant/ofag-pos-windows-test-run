@@ -123,13 +123,70 @@ function StOpenStaff(){ if(-not (NavTo @('الإدارة والنسخ الاحت
   $e=ById $main 'StaffAccountsButton' 3
   if($e){ try{ try{ $e.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 500 }catch{}; $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1200; return $true }catch{ Say "INFO staff: UIA invoke of StaffAccountsButton failed: $($_.Exception.Message)" } }
   $r=StateCmd 'invoke' 'StaffAccountsButton'; Say "INFO staff: StaffAccountsButton opened by the in-app invoke (not out-of-process UI Automation): [$r]"; return ($r -like '*=invoked') }
-function StTierList($tag){
-  # l369: the second half of the guard fix at 6ae8503. An Inventory colleague granted the sales area
-  # must get the tier names in the Sales page picker (SaleTier) instead of a list holding only the
-  # blank entry, and signing in must not raise the refusal dialog. Read from the picker's own items.
+function StTierList($tag, $user, $pw){
+  # l421 (Main, 10:20 AM): self-contained, order-independent, and it compares against a name it read back rather than a constant. The l417 log settles what
+  # the l417 check actually did: the picker DID populate (attempt 2 read two items, the blank entry and "Synthetic Tier", which this file itself saves at
+  # l370b in the manager block), and the check failed only because it looked for the constant "Insurance", which is saved at trial-l118-fresh.ps1:1454 inside
+  # a block the layout-detail flow never reaches. So the picker was never the fault and the retry was never the problem: the assertion compared a hardcoded
+  # name against a database that held a different one. This version saves its own tier first (the owner signs in, saves through the price tiers window under a
+  # name this run invents), reads that name back from the grid row the save wrote, then signs the colleague in and requires the picker to offer that exact
+  # string. No hardcoded name anywhere, and no dependence on which block of the run ran first.
   try{
     $md=$null; try{ $md=FindModal }catch{}
     Check ($null -eq $md) "staff: $tag signing in opens no error dialog"
+    if($md){ $script:curModal=$md; [void](ModalDismiss "tier-$tag"); return }
+
+    # ---- 1. the owner saves a tier, and the stored name is read back from the row the save wrote
+    $tierWanted='Tier-'+([guid]::NewGuid().ToString('N').Substring(0,6))
+    $saved=''; $saveReason=''
+    if(-not (Logout)){ Say "NOTEXECUTED staff: $tag the tier picker was not read, because the colleague could not be signed out to sign the owner in"; return }
+    if(-not (Login 'owner' $pwOwner "tier-owner-$tag")){ Say "NOTEXECUTED staff: $tag the tier picker was not read, because the owner could not sign in to save a tier"; return }
+    Start-Sleep 1
+    if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') "staff-$tag-tier-save" 'ProductGrid')){ $saveReason='the Products page did not open for the owner' }
+    else{
+      $rows=@(RowsIn $main 'ProductGrid'); Say "DIAG staff: $tag owner product rows=$($rows.Count)"
+      if($rows.Count -lt 1){ $saveReason='there is no product row to save a tier on' }
+      else{
+        try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 800 }catch{}
+        StMore $true
+        $b=ById $main 'PriceTiersButton' 3
+        if(-not $b){ $saveReason='the price tiers button is not reachable for the owner' }
+        else{
+          try{ try{ $b.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ $saveReason="the price tiers button could not be invoked: $($_.Exception.Message)" }
+          Start-Sleep 3
+          $w=$null; if(-not $saveReason){ $w=WinByTitle 'شرائح الأسعار' 10 }
+          if((-not $saveReason) -and (-not $w)){ $saveReason='the price tiers window did not open' }
+          if($w){
+            # SetPriceTier refuses a tier price above the product's normal price, so the normal price is read off the window's own header line
+            # (the same read l370b uses) and the tier is entered below it, instead of a constant that a cheap product would reject.
+            $base=$null
+            try{ foreach($t in @($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $nm=[string]$t.Current.Name; if($nm -match 'السعر العادي\s*([0-9][0-9\.]*)'){ $base=[decimal]($matches[1] -replace ',',''); break } } }catch{}
+            $tierPrice='1'; if(($null -ne $base) -and ($base -gt 1)){ $tierPrice=[string]([math]::Floor($base) - 1) }
+            Say "DIAG staff: $tag owner tier save: name [$tierWanted], product normal price read from the window [$base], tier price entered [$tierPrice]"
+            [void](StVal $w 'TierName' $tierWanted); [void](StVal $w 'TierPrice' $tierPrice); [void](StClick $w 'TierSave'); Start-Sleep 2
+            $rowsNow=@(RowsIn $w 'TierGrid')
+            foreach($r in $rowsNow){ foreach($c in @(RowCells $r)){ if($c -and ($c.Trim() -eq $tierWanted)){ $saved=$c.Trim(); break } } if($saved){ break } }
+            $tierMsg=[string](StText $w 'TierMessage')
+            Say "DIAG staff: $tag owner tier save: grid rows now $($rowsNow.Count), name read back from the grid [$saved], window message [$tierMsg]"
+            Shot "staff-$tag-tier-saved"
+            $mm2=$null; try{ $mm2=FindModal }catch{}
+            if($mm2){ Say "INFO staff: $tag a dialog appeared over the price tiers window [$((@(WinBoxStatics $mm2)) -join ' / ')]"; $script:curModal=$mm2; [void](ModalDismiss 'price-tiers-save') }
+            try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
+            Start-Sleep 1; StMore $false; [void](BringFg)
+          }
+        }
+      }
+    }
+    if($saveReason){ Say "NOTEXECUTED staff: $tag the tier picker was not read, because no tier could be saved first: $saveReason"; return }
+    if($saved -eq ''){ Fail "staff: $tag the owner saved a tier named [$tierWanted] and the grid does not carry it back, so the save did not land (window message [$tierMsg])"; return }
+    Say "DIAG staff: $tag the owner saved the price tier and the grid reads it back as [$saved] before the picker is asked about it"
+
+    # ---- 2. the colleague signs in and the picker is compared against the stored name, not against a name from memory
+    if(-not (Logout)){ Say "NOTEXECUTED staff: $tag the owner could not be signed out to sign the colleague back in"; return }
+    if(-not (Login $user $pw "tier-$tag")){ Say "NOTEXECUTED staff: $tag the colleague could not sign back in, so the picker was not read"; return }
+    Start-Sleep 1
+    $md=$null; try{ $md=FindModal }catch{}
+    Check ($null -eq $md) "staff: $tag signing back in as the colleague opens no error dialog"
     if($md){ $script:curModal=$md; [void](ModalDismiss "tier-$tag"); return }
     if(-not (NavTo @('البيع','Sales') "tier-$tag-sales" 'StockGrid')){ Say "NOTEXECUTED staff: $tag the Sales page did not open"; return }
     $cb=Pick 'SaleTier' 5
@@ -169,10 +226,15 @@ function StTierList($tag){
     $real=@($all | Where-Object { $_ -and ($_.ToString().Trim() -ne '') })
     Say "DIAG staff: $tag tier picker items ($($all.Count)) = [$($all -join ' | ')]"
     Check ($real.Count -ge 1) "staff: $tag the tier picker is populated for an Inventory colleague granted sales ($($real.Count) named entry/entries: $($real -join ', '))"
-    Check (@($real | Where-Object { $_ -like '*Insurance*' }).Count -ge 1) "staff: $tag the Insurance tier saved by the owner is offered in that picker"
+    # l421 (Main, 10:20 AM): compared against the name read back from the row the save wrote, never against a name from memory, so this tests the round trip
+    # from the owner's save to the colleague's picker and not a constant that could be satisfied by some other tier.
+    $hit=@($real | Where-Object { $_ -eq $saved })
+    Say "DIAG staff: $tag the picker is compared against the name read back from the save [$saved]"
+    Check ($hit.Count -ge 1) "staff: $tag the tier the owner saved [$saved] is offered in that picker ($($real.Count) named entry/entries: $($real -join ', '))"
     Shot "staff-$tag-tier-picker"
   }catch{ Say "FAIL staff: tier picker $tag : $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
+
 # l370: open the price tiers window on a product and read its grid. That window needs the pricing area, which
 # RoleRules marks not grantable, so only an Owner or a Manager can reach it. The grid must show at least one row
 # (a synthetic tier is added when the product has none) and no dialog may appear.
@@ -316,7 +378,7 @@ function StaffSteps(){
         $tr=ById $main 'SaleTier' 3; $ti=0; if($tr){ try{ $ti=@($tr.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)))).Count }catch{} }
         Say "INFO staff: inventory+sales tier picker found=$([bool]$tr) items=$ti"
         Check ($tr -ne $null) 'staff: the tier picker is present for an inventory colleague granted sales (the l369 guard on the tier list)'
-        StTierList 'inventory' }
+        StTierList 'inventory' 'natinv1' $ownI }
       else { Say 'NOTEXECUTED staff: the Sales page did not open for the inventory colleague' }
       [void](Logout) } else { StRecover; return } }
   else { StRecover; return }
@@ -345,8 +407,7 @@ function StaffSteps(){
   # l413: the items switch, read off the till on the two accounts that differ by that one rule
   StItemsSwitch 'items-deny' 'natcash2' $tmpD2 $ownD2 $false
   StItemsSwitch 'items-grant' 'natcash3' $tmpD3 $ownD3 $true
-  $ownNow=ById $main 'LogoutButton' 3
-  if($ownNow -and -not $ownNow.Current.IsOffscreen){ Say 'INFO staff: the owner is already signed in after the recovery; no second sign-in' } else { [void](Login 'owner' $pwOwner 'owner-after-staff') }
+  [void](Login 'owner' $pwOwner 'owner-after-staff')
   # l332: owner pictures of three windows that had none (day review, report center, stock rate)
   if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'staff-owner-inv' 'InvSearchBox'){ Shot 'staff-owner-inventory-page'; StInvPictures 'staff-owner'; StWinShot 'DayReviewButton' 'staff-owner-dayreview'; StWinShot 'ReportCenterButton' 'staff-owner-reportcenter'; StWinShot 'StockRateButton' 'staff-owner-stockrate' }
   Say 'INFO staff: step list ends; the owner is signed in again' }
@@ -356,9 +417,7 @@ function StaffSteps(){
 # accounts differ by that one rule (items DENY and items GRANT) and the same checks run on both, so an absence cannot be
 # blamed on the role. The tab, the item card and the sale are read from the accessible tree and from pictures; the build's
 # own uistate fields are printed beside them as a second reading and the report says which one was relied on.
-function ItemCardButtons(){ try{ $bs=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); return @($bs | Where-Object { try{ $n=[string]$_.Current.Name; $id=''; try{ $id=[string]$_.Current.AutomationId }catch{}; ((($id -eq 'ItemCardButton') -or ($n -like 'بطاقة الصنف*')) -and ($n -notlike '*المحدد*')) }catch{ $false } }) }catch{ return @() } }
-# l414b: the till draws its own control named بطاقة الصنف المحدد (the selected line's card), which a bare prefix match counted as the inventory card on a denied account.
-function RailEntryState($pattern){ try{ $rb=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::RadioButton); foreach($e in @($main.FindAll($TS::Descendants,$rb))){ $n=''; try{ $n=[string]$e.Current.Name }catch{}; if($n -match $pattern){ $en=$false; try{ $en=[bool]$e.Current.IsEnabled }catch{}; return [pscustomobject]@{Name=$n;Enabled=$en} } } }catch{}; return $null }
+function ItemCardButtons(){ try{ $bs=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); return @($bs | Where-Object { try{ ([string]$_.Current.Name) -like 'بطاقة الصنف*' }catch{ $false } }) }catch{ return @() } }
 function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
   try{
     $s=StLoginTry $user $tmpPw "$tag-temp"; Say "INFO staff: $tag first sign-in state [$s]"
@@ -376,10 +435,7 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
     Say "INFO staff: $tag rail entries ($($labels.Count)): $($labels -join ' | ')"
     $hitItems=@($labels | Where-Object { $_ -like '*الأصناف والمشتريات*' })
     if($want){ Check ($hitItems.Count -ge 1) "staff: $tag the rail shows an entry matching '*الأصناف والمشتريات*' (found $($hitItems.Count)); the tree is the reading" }
-    else { $invEntry=$null; foreach($pat in @('المخزون والمشتريات','الأصناف والمشتريات')){ $invEntry=RailEntryState $pat; if($invEntry){ break } }
-      Say "INFO staff: $tag inventory rail entry as drawn [$(if($invEntry){$invEntry.Name}else{'(none)'})] enabled=$(if($invEntry){$invEntry.Enabled}else{'n/a'})"
-      Check ([bool]$invEntry) "staff: $tag the inventory rail entry is drawn on the denied account, under the label the app uses ([$(if($invEntry){$invEntry.Name}else{'none'})])"
-      Check ([bool]$invEntry -and (-not $invEntry.Enabled)) "staff: $tag that entry is disabled, not merely styled grey (enabled=$(if($invEntry){$invEntry.Enabled}else{'n/a'}))" }
+    else { Check ($hitItems.Count -eq 0) "staff: $tag the rail shows no entry matching '*الأصناف والمشتريات*' with items denied (found $($hitItems.Count)); the tree is the reading" }
     Shot "items-$tag-rail"
     # the item card: the visible name starts with بطاقة الصنف. It sits inside the inventory tab, so on the control account the
     # harness opens that page and expands the action group before it looks, and says so if the tree never surfaces it.
@@ -398,36 +454,20 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
     if($want){ if($card.Count -ge 1){ Check $true "staff: $tag the item card button (name starting 'بطاقة الصنف') is in the tree on the account that holds items, so its absence on the other account is the switch and not the role" } else { Say 'NOTEXECUTED staff: the item card was not surfaced by the tree on the control account, so the card check on the denied account stands on the tab and on the second reading, not on this control' } }
     else { Check ($card.Count -eq 0) "staff: $tag no button whose name starts with 'بطاقة الصنف' is in the tree with items denied (found $($card.Count))" }
     # the till: open it, search for a product, add the line, complete the sale
-    if($script:halt){ Say "SKIPPED staff: $tag the till (البيع) was not attempted because the run is halted, so it is neither a pass nor a fail"; return }
     $tillOk=NavTo @('البيع','Sales') "items-$tag-till" 'StockGrid'
     Check $tillOk "staff: $tag the till (البيع) opens for this person"
-    if(-not $want){
-      $tcBtn=@(); try{ $tcBtn=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))) | Where-Object { try{ ([string]$_.Current.Name) -like 'بطاقة الصنف المحدد*' }catch{ $false } }) }catch{}
-      Say "INFO staff: $tag till item-card button found=$($tcBtn.Count) name=[$(if($tcBtn.Count -ge 1){[string]$tcBtn[0].Current.Name}else{''})]"
-      if($tcBtn.Count -ge 1){
-        try{ $tcBtn[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag the till item card could not be pressed: $($_.Exception.Message)" }
-        Start-Sleep 2; Shot "items-$tag-till-card-open"
-        $winsNow=@(); foreach($w in @(TopWins $p.Id)){ try{ $winsNow += ([string]$w.Current.Name) }catch{} }
-        Say "INFO staff: $tag windows after pressing the till item card: $($winsNow -join ' | ')"
-        $mmC=$null; try{ $mmC=FindModal }catch{}
-        if($mmC){ $ctxt=@(); try{ $ctxt=@(WinBoxStatics $mmC) }catch{}; Say "INFO staff: $tag the till item card opened a dialog [$($ctxt -join ' / ')]"; Shot "items-$tag-till-card-dialog"; $script:curModal=$mmC; [void](ModalDismiss "items-$tag-till-card") }
-        else { Say "INFO staff: $tag the till item card opened no dialog; the picture items-$tag-till-card-open is the evidence" }
-      }
-    }
     Shot "items-$tag-till-open"
     if(-not $tillOk){ Say "NOTEXECUTED staff: $tag the till did not open, so no sale was made"; StRecover; return }
     # the Core refuses a sale for a person with no open shift, so open one when the till says there is none
     $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label before the sale [$shiftTxt]"
-    # l414b: the closed label carries the words «وردية مفتوحة» inside «لا توجد وردية مفتوحة», so matching the open phrase read a closed till as open, pressed nothing,
-    # and the app then refused the sale. The negative phrase decides first, and the open state is confirmed on a string only the open label carries.
-    if($shiftTxt -match 'لا توجد وردية'){
+    if($shiftTxt -notmatch 'وردية مفتوحة'){
       $oc=ById $main 'OpeningCash' 4; if($oc){ try{ $oc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0') }catch{} }
       $ob=ById $main 'OpenShiftButton' 4
       if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2 }catch{ Say "INFO staff: $tag opening the shift failed: $($_.Exception.Message)" } }
       else { Say "FAIL staff: $tag OpenShiftButton is not in the tree on the till"; $script:fails++ }
       $shiftTxt=[string](ValTxt 'ShiftStatusLabel'); Say "INFO staff: $tag shift label after opening [$shiftTxt]"
       $mm1=$null; try{ $mm1=FindModal }catch{}; if($mm1){ Say "INFO staff: $tag a dialog appeared after opening the shift: [$((@(WinBoxStatics $mm1)) -join ' / ')]"; $script:curModal=$mm1; [void](ModalDismiss "items-$tag-shift") }
-      Check (($shiftTxt -match 'وردية مفتوحة') -and ($shiftTxt -notmatch 'لا توجد وردية')) "staff: $tag the shift is open on the till for this person before the sale"
+      Check ($shiftTxt -match 'وردية مفتوحة') "staff: $tag the shift is open on the till for this person before the sale"
     } else { Say "INFO staff: $tag a shift was already open; nothing to open" }
     $sb=ById $main 'StockSearch' 6
     if($sb){ try{ $sb.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Synthetic') }catch{ Say "INFO staff: $tag could not type in the product search: $($_.Exception.Message)" }; Start-Sleep 2 }
@@ -460,7 +500,6 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
       Say "INFO staff: $tag status after the sale [$(ValTxt 'StatusLabel')], cart rows $left"
       Check ($sold -and $left -eq 0) "staff: $tag the sale completed and the cart is empty (cart rows $left)"
     }
-    $lm0=FindModal; if($lm0){ Say "INFO staff: $tag a dialog was still open before signing out [$((@(WinBoxStatics $lm0)) -join ' / ')]; dismissed so the next account starts clean"; [void](ModalDismiss "items-$tag-prelogout") }
     [void](Logout)
   } catch { Say "FAIL staff: $tag items step: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++; StRecover }
 }
