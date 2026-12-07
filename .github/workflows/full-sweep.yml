@@ -1,6 +1,11 @@
 name: "POS FULL SWEEP on the l434 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the Pane reader and the journey fixes in the harness (manual run, synthetic data only)"
 on:
   workflow_dispatch:
+    inputs:
+      scales:
+        description: 'JSON list of display scales, one job per entry, so one run is still one Windows runner: [100] or [125]'
+        required: false
+        default: '[125]'
 permissions:
   contents: read
 jobs:
@@ -9,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scale: [125]
+        scale: ${{ fromJSON(github.event.inputs.scales || '[125]') }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
