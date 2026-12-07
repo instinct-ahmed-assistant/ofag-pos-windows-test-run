@@ -181,7 +181,10 @@ function PrintSteps(){
           Say "DIAG $tag : $mm mm right-to-left audit: lines drawn $($rm.rtl_drawn), carrying Arabic $($rm.rtl_arabic), right-to-left paragraphs $($rm.rtl_paragraphs), Arabic left-to-right $($rm.rtl_arabic_left_to_right), first wrong [$($rm.rtl_first_wrong)]"
           StepCheck ([int]$rm.rtl_arabic_left_to_right -eq 0) "$tag : $mm mm every line that carries Arabic is drawn right to left ($($rm.rtl_arabic) of $($rm.rtl_drawn) lines carry Arabic, $($rm.rtl_arabic_left_to_right) left-to-right, first wrong [$($rm.rtl_first_wrong)])"
           Say "DIAG $tag : $mm mm counter self-check on a deliberately broken copy: Arabic left-to-right $($rm.rtl_selfcheck_arabic_left_to_right), named line [$($rm.rtl_selfcheck_first_wrong)]"
-          StepCheck ([int]$rm.rtl_selfcheck_arabic_left_to_right -eq 1) "$tag : $mm mm the counter finds the one line broken on purpose, and only that one ($($rm.rtl_selfcheck_arabic_left_to_right) found)"
+          $ra=@($rm.rtl_allowed_lines)
+          $rbad=@($ra | Where-Object { -not ([string]$_ -match '\d{5,}') -and -not ([string]$_ -match '\.[a-z]{2,}') })
+          StepCheck ($rbad.Count -eq 0) "$tag : $mm mm every line the page marks as deliberately left to right is a link or a phone line ($($ra.Count) allowed: $($ra -join ' | '))"
+          StepCheck ([int]$rm.rtl_selfcheck_arabic_left_to_right -eq ([int]$rm.rtl_arabic_left_to_right + 1)) "$tag : $mm mm the counter finds exactly one more left-to-right Arabic line than the page legitimately carries, and that one is the line broken on purpose ($($rm.rtl_selfcheck_arabic_left_to_right) against $($rm.rtl_arabic_left_to_right))"
           StepCheck ([string]$rm.rtl_selfcheck_first_wrong -match '[\u0600-\u06FF]') "$tag : $mm mm the counter names the broken line [$($rm.rtl_selfcheck_first_wrong)]"
         }
         $m = $pg.metrics
@@ -369,18 +372,31 @@ function PrintSteps(){
           } else {
             Say "DIAG $tag : example $nm page $i2 lines drawn $($sm.rtl_drawn), carrying Arabic $($sm.rtl_arabic), Arabic left-to-right $($sm.rtl_arabic_left_to_right), first wrong [$($sm.rtl_first_wrong)], self-check $($sm.rtl_selfcheck_arabic_left_to_right) naming [$($sm.rtl_selfcheck_first_wrong)]"
             StepCheck ([int]$sm.rtl_arabic_left_to_right -eq 0) "$tag : example $nm page $i2 every line that carries Arabic is drawn right to left ($($sm.rtl_arabic_left_to_right) left-to-right, first wrong [$($sm.rtl_first_wrong)])"
-            StepCheck ([int]$sm.rtl_selfcheck_arabic_left_to_right -eq 1) "$tag : example $nm page $i2 the counter finds the one line broken on purpose, and only that one ($($sm.rtl_selfcheck_arabic_left_to_right) found)"
+            $sa=@($sm.rtl_allowed_lines)
+            $sbad=@($sa | Where-Object { -not ([string]$_ -match '\d{5,}') -and -not ([string]$_ -match '\.[a-z]{2,}') })
+            StepCheck ($sbad.Count -eq 0) "$tag : example $nm page $i2 every line the page marks as deliberately left to right is a link or a phone line ($($sa.Count) allowed: $($sa -join ' | '))"
+            StepCheck ([int]$sm.rtl_selfcheck_arabic_left_to_right -eq ([int]$sm.rtl_arabic_left_to_right + 1)) "$tag : example $nm page $i2 the counter finds exactly one more left-to-right Arabic line than the page legitimately carries, and that one is the line broken on purpose ($($sm.rtl_selfcheck_arabic_left_to_right) against $($sm.rtl_arabic_left_to_right))"
+            StepCheck (([string]$sm.rtl_selfcheck_broken).Length -gt 0 -and [string]$sm.rtl_selfcheck_broken -match '[\u0600-\u06FF]') "$tag : example $nm page $i2 the line broken on purpose is named on the record [$($sm.rtl_selfcheck_broken)]"
             if ($nm -eq 'specimen-batch') {
               # l421 (Main, 10:44 AM): the expiry date must never wrap. The defect was «2030-01-0» on one line and «1» on the next, so this reads the page's own line list
               # and fails on any line that carries a date with its last digit pushed onto the next line. The batch example is printed on a sale whose first product name is
               # long enough to squeeze that column, which is the case that breaks in a real pharmacy, not the short synthetic names.
-              $ll=@($sm.line_list)
+              # l423 (Main, 11:22 AM): the line list lives on the page record's text block, not on its metrics block. Reading the wrong one returned nothing, so the check
+              # reported "0 whole, 0 broken" on a page that plainly carries three whole dates, and a count of zero can never pass. The list is now read where it is written,
+              # the check fails loudly when the record carries no list at all, and the matcher is proven both ways on a probe before it is trusted on the page.
+              $ll=@()
+              if ($pg.text -and $pg.text.line_list) { $ll=@($pg.text.line_list) } elseif ($sm.line_list) { $ll=@($sm.line_list) }
+              StepCheck ($ll.Count -gt 0) "$tag : batch example page $i2 the record carries the page's own line list, so a date can be looked for at all ($($ll.Count) line(s))"
+              $probe=@([pscustomobject]@{text='2030-01-01'},[pscustomobject]@{text='2030-01-0'},[pscustomobject]@{text='اسم الصنف'})
+              $pw=@($probe | Where-Object { [string]$_.text -match '\d{4}-\d{2}-\d{2}' })
+              $pb=@($probe | Where-Object { $tt=[string]$_.text; ($tt -match '\d{4}-\d{2}-') -and ($tt -notmatch '\d{4}-\d{2}-\d{2}') })
+              StepCheck ($pw.Count -eq 1 -and $pb.Count -eq 1) "$tag : the date matcher reads one whole date as whole and one split date as broken, so this assertion can fail ($($pw.Count) whole, $($pb.Count) broken on the probe)"
               $whole=@($ll | Where-Object { [string]$_.text -match '\d{4}-\d{2}-\d{2}' })
               $broken=@($ll | Where-Object { $tt=[string]$_.text; ($tt -match '\d{4}-\d{2}-') -and ($tt -notmatch '\d{4}-\d{2}-\d{2}') })
               Say "DIAG $tag : batch example page $i2 lines carrying a whole date $($whole.Count), carrying a broken date $($broken.Count)"
               if ($broken.Count -gt 0) { Say "DIAG $tag : batch example broken date line(s): $((@($broken | ForEach-Object { '['+([string]$_.text)+']' })) -join ' ')" }
-              Check ($whole.Count -ge 3) "$tag : batch example page $i2 the expiry date is drawn whole on every item row ($($whole.Count) line(s) carry a full date, three rows)"
-              Check ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with its last digit pushed onto the next line ($($broken.Count) broken)"
+              StepCheck ($whole.Count -ge 3) "$tag : batch example page $i2 the expiry date is drawn whole on every item row ($($whole.Count) line(s) carry a full date, three rows)"
+              StepCheck ($broken.Count -eq 0) "$tag : batch example page $i2 no line carries a date with its last digit pushed onto the next line ($($broken.Count) broken)"
             }
           }
         }
