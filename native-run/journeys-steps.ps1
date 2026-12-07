@@ -435,7 +435,7 @@ function JnCashierFlow(){
                   if($inCrop.Count -gt 16){ $inCrop=@($inCrop[0..15])+@("and $($inCrop.Count-16) more") }
                   Say "DIAG journeys shift list: what the crop contains, by UIA text whose whole box falls inside it [$($inCrop -join ' | ')]"
                   Say "DIAG journeys shift list: crop proof - the closed row sits at $rx,$ry ${rw}x${rh} inside a ${gw}x${gh} crop, inside=$inside, ink $($ink.dark) dark pixel(s) over $($ink.rows) text row(s); the UIA reveal fraction is context only"
-                  if($inside){ $script:pixelClaims=[int]$script:pixelClaims+1 } else { $script:pixelRefused=[int]$script:pixelRefused+1 }
+                  if($inside){ $script:pixelClaims=[int]$script:pixelClaims+1; $script:claimedShots+=@('jn-shifts-after-close.png') } else { $script:pixelRefused=[int]$script:pixelRefused+1 }
                   Check ($inside -and ($ink.dark -ge 60) -and ($ink.rows -ge 5)) "journeys cashier: the closed row is inside the saved crop and its own text is ink there (row at $rx,$ry ${rw}x${rh} in a ${gw}x${gh} crop, ink $($ink.dark) over $($ink.rows) row(s)); a row below the fold cannot satisfy this"
                 } }
               if(($script:jnRowBefore.Count -gt 0) -and ($aIdx.Count -eq 1)){

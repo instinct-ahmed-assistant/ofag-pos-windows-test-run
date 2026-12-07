@@ -7,7 +7,7 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''; $script:pixelClaims=0; $script:pixelRefused=0
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''; $script:pixelClaims=0; $script:claimedShots=@(); $script:pixelRefused=0
 # l429 (Main, 1:06 PM): every file this run saves carries this token, so a second run in the same evidence directory writes its own files instead of failing on the first run's names.
 # The CI run id when there is one, the local clock when there is not.
 $script:runTok=if($env:GITHUB_RUN_ID){ 'r'+$env:GITHUB_RUN_ID } else { (Get-Date).ToString('yyyyMMddTHHmm') }
@@ -92,8 +92,21 @@ function WriteVerdict($tag){
   try{
     if($script:haltWhy){ $tag="$tag; halt: $($script:haltWhy)" }
     $gl=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
+    # l437 (Main, 4:23 PM): a picture with no pixel claim behind it is not proof of anything, so every run names the pictures it saved and did not
+    # measure. The list is read off the disk rather than off a convention: every picture in the evidence directory minus the ones a claim was made about.
+    $unclaimed=@(); $claimed=@()
+    try{
+      $pics=@(Get-ChildItem $OutDir -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.png','.jpg','.jpeg' } | Sort-Object Name)
+      $cl=@($script:claimedShots | ForEach-Object { [string]$_ })
+      foreach($pp in $pics){ if($cl -contains $pp.Name){ $claimed+=$pp.Name } else { $unclaimed+=$pp.Name } }
+      Say "PIXELS CLAIMED: $($claimed.Count) picture(s) carry a pixel claim behind them: [$((@($claimed | Select-Object -First 20)) -join ', ')]"
+      Say "PIXELS UNCLAIMED: $($unclaimed.Count) picture(s) were saved with no pixel claim behind them, so none of them is proof that anything was measured:"
+      foreach($u in @($unclaimed | Select-Object -First 40)){ Say "PIXELS UNCLAIMED: $u" }
+      if($unclaimed.Count -gt 40){ Say "PIXELS UNCLAIMED: and $($unclaimed.Count-40) more, every one named in unclaimed-pictures.txt" }
+      Set-Content -Path (Join-Path $OutDir 'unclaimed-pictures.txt') -Value (@($unclaimed) -join "`n") -Encoding UTF8
+    }catch{ Say "INFO pixels unclaimed: the picture list could not be built: $($_.Exception.Message)" }
     $st=BlockResult $script:fails $script:notexec
-    $line="VERDICT $st fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$gl] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused) ($tag)"
+    $line="VERDICT $st fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$gl] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused) pixel_unclaimed=$($unclaimed.Count) unclaimed_names=[$((@($unclaimed | Select-Object -First 12)) -join ', ')] ($tag)"
     Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Value $line -Encoding UTF8
     $script:verdictWritten=$true
     Say $line
