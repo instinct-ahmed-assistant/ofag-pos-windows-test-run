@@ -12,4 +12,11 @@
 set -e
 root=$(git rev-parse --show-toplevel)
 python3 "$root/tools/yaml-gate.py" "$root"
+# The identity guard runs here, before the push. It used to run only as a workflow on push, which
+# meant the bytes landed publicly first and the workflow failed second: that is a report, not a guard.
+# Exit 2 (nothing scanned) is a refusal too: an empty scan is not a pass.
+if ! python3 "$root/tools/identity-guard/scan.py" "$root"; then
+  echo "IDENTITY GUARD: refusing the push. A blob in this history carries a value that must never be public." >&2
+  exit 1
+fi
 exec git push "$@"
