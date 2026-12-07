@@ -1,4 +1,4 @@
-name: "POS FULL SWEEP on the l429 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the Pane reader and the journey fixes in the harness (manual run, synthetic data only)"
+name: "POS FULL SWEEP on the l434 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the Pane reader and the journey fixes in the harness (manual run, synthetic data only)"
 on:
   workflow_dispatch:
 permissions:
@@ -34,7 +34,7 @@ jobs:
           "CORRECTION, 7 December 2026, and it is written here rather than edited away: the first run of this workflow, run 47770559093, and the l413 run before it did NOT run the staff steps at all. The layout-detail flow exits before the staff block in trial-l118-fresh.ps1, so no staff line was in that log, and its RESULT line's notexecuted=0 said nothing about the staff steps because a block that is never reached prints nothing. The paragraph above claimed those two cashiers and their buttons were read off that run. That claim was wrong for those runs. From commit 039b681 the driver calls the staff steps from inside the layout-detail flow, after the print step and before the flow exits, in the same process where the owner is still signed in, and the run prints its own RESULT line for the staff step with a per-step count: an unexecuted or partly executed staff step now counts as a failure instead of a silence. A run whose log carries no 'RESULT ... staff fails=N notexecuted=N' line did not read the staff accounts, whatever else its RESULT lines say."
           "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
           "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
-          "This run tests the l429 CANDIDATE bytes (not a release): zip 8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325, 5,444,258 bytes, TRIAL exe 6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5, 15,806,146 bytes. The zip carries the exe and two pdb files. Both pins were computed from the bytes by main before dispatch and recomputed from the attached bytes by the coordinator; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
+          "This run tests the l434 CANDIDATE bytes (not a release): zip c256ba92e0ce6ad1e362fba118e14e78671fce9d9b8a1a97c4ce507aed24b3af, 5,445,580 bytes, TRIAL exe 327d2bea10e882ff850eaca3f75598a541dbae88364d7cb0568531868bf935b5, 15,810,754 bytes. The zip carries the exe and two pdb files. Both pins were computed from the bytes by main before dispatch and recomputed from the attached bytes by the coordinator; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
           "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
           "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
           "WHAT THE TWO XPS STEPS ARE, and what they are not: proof of what this run wrote to disk, not the repair. The cause of the missing printed pages was a delete-before-write in the receipt block, and that delete is gone from these scripts. The pre-upload listing and the explicit *.xps upload exist so a reader can see every file with its size, and every *.xps by name with its pass number and its write time. A passing upload is not evidence that the repair works, and nobody should read it as one."
@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l429-candidate/POS-TRIAL-win-x64.zip'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l434-candidate/POS-TRIAL-win-x64.zip'
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
           "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
@@ -52,7 +52,7 @@ jobs:
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
           $zip='./POS-TRIAL-win-x64.zip'
-          $pinZip='8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325'
+          $pinZip='c256ba92e0ce6ad1e362fba118e14e78671fce9d9b8a1a97c4ce507aed24b3af'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -63,7 +63,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z2=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $en=$z2.Entries|Where-Object{$_.FullName -eq 'OneForAllGood.Pharmacy.TRIAL.exe'}; $ms=New-Object System.IO.MemoryStream; $en.Open().CopyTo($ms); $z2.Dispose()
           $tmpExe=Join-Path $env:RUNNER_TEMP 'pin-check.exe'; [System.IO.File]::WriteAllBytes($tmpExe,$ms.ToArray())
-          $exePin='6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5'
+          $exePin='327d2bea10e882ff850eaca3f75598a541dbae88364d7cb0568531868bf935b5'
           $gotExe=(Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
           if($gotExe -ne $exePin){ throw "exe sha256 mismatch inside the zip: got $gotExe expected $exePin" }
           "PASS exe inside the zip matches the pin ($gotExe, $((Get-Item $tmpExe).Length) bytes)"
@@ -83,7 +83,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325 -ExpectExeSha 6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha c256ba92e0ce6ad1e362fba118e14e78671fce9d9b8a1a97c4ce507aed24b3af -ExpectExeSha 327d2bea10e882ff850eaca3f75598a541dbae88364d7cb0568531868bf935b5 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh

@@ -500,30 +500,23 @@ function StItemsSwitch($tag,$user,$tmpPw,$newPw,$want){
         $pay0=ById $main 'Pay' 4
         if($pay0){
           try{ $pay0.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO staff: $tag the no-shift pay attempt failed: $($_.Exception.Message)" }
-          # l427 (Main, 12:05): the till asks first and refuses second. With no shift open, Pay raises «حفظ بيع نقدي بقيمة 15.00 ج.م؟» with نعم and لا, the sale is confirmed,
-          # and only then does the refusal appear: «لم يتم الإجراء. افتح ورديتك قبل أول بيع.». l424 read the first dialog as the refusal and reported a correct sequence as a
-          # fault. The probe now reads the confirmation, presses the yes, says which button it pressed, and only then reads the refusal and prints the conclusion it drew.
-          $m0=WaitModal 10
-          $confTxt='(no dialog)'; $pressed='none'
-          if($m0){
-            $ct=[string]$m0.Current.Name; $cb=(@(WinBoxStatics $m0) -join ' / ')
-            Say "MODAL items-$tag-noshift-first title=[$ct] text=[$cb]"; Shot "items-$tag-noshift-first"; Dump $m0 "items-$tag-noshift-first"
-            $cd=ModalDescs $m0; $cy=XPickButton $cd 'yes'
-            if($cy){ if(PressDesc $cy "items-$tag-noshift-first" 'Yes'){ $pressed='yes'; Say "CONFIRM-CLICK items-$tag-noshift-first pressed [Yes] name=[$($cy.name)] id=[$($cy.id)] on the save-cash-sale confirmation" } }
-            else { Say "INFO staff: $tag the first dialog carried no single yes button, so it was read as the refusal itself; controls: $((@($cd | ForEach-Object { $_.type.Replace('ControlType.','')+':'+$_.id+':'+$_.name }) -join ' ; '))" }
-            $confTxt="[$ct] [$cb]"
-            Start-Sleep 1
-          } else { Say "INFO staff: $tag the till showed no dialog at all when Pay was pressed with no shift open" }
+          # l434 (Main, 2:50 PM): the shift is now checked before the save confirmation, so with no shift open the first thing the cashier sees has to be the refusal.
+          # The run before this one showed the till asking «حفظ بيع نقدي بقيمة 15.00 ج.م؟» first and refusing only after a yes, which asks a cashier to confirm saving a
+          # sale that cannot be saved. This reads the FIRST dialog and nothing else: a save confirmation in that position is the defect and fails here, instead of being
+          # pressed through and the refusal after it counted as the right sequence.
           $m0=WaitModal 10
           if($m0){
             $t0=[string]$m0.Current.Name; $b0=(@(WinBoxStatics $m0) -join ' / ')
             Say "MODAL items-$tag-noshift title=[$t0] text=[$b0]"; Shot "items-$tag-noshift"; Dump $m0 "items-$tag-noshift"
-            Check (($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*')) "staff: $tag a sale with no shift open is refused and the refusal says why (title [$t0] text [$b0])"
-            Say "GUARD staff: $tag conclusion: with no shift open the till $(if (($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*')) { 'refused the sale and said why' } else { 'showed a dialog that is not the expected refusal' }), after the confirmation $confTxt was answered [$pressed]; label read [$shiftTxt]"
+            $isConfirm=(($t0 -like '*تأكيد البيع*') -or ($b0 -like '*حفظ بيع*'))
+            $isRefusal=(($t0 -like '*لم يتم الإجراء*') -and ($b0 -like '*افتح ورديتك قبل البيع*'))
+            Say "GUARD staff: $tag first dialog after Pay with no shift open: title=[$t0] body=[$b0]; save confirmation=$isConfirm refusal=$isRefusal"
+            Check (-not $isConfirm) "staff: $tag the till never asks to save a sale it cannot save: the first dialog after Pay with no shift open is not the save confirmation (title [$t0] text [$b0])"
+            Check $isRefusal "staff: $tag the refusal comes first, before any confirmation, and says why (title [$t0] text [$b0])"
             $script:curModal=$m0; [void](ModalDismiss "items-$tag-noshift"); Start-Sleep 1
             $left0=@(Rows 'CartGrid').Count
             Check ($left0 -ge 1) "staff: $tag the refused sale left the cart alone (cart rows $left0)"
-          } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no refusal dialog appeared (label read [$shiftTxt], confirmation $confTxt answered [$pressed])"; $script:fails++ }
+          } else { Say "FAIL staff: $tag the till did not refuse a sale with no shift open, and no dialog appeared at all (label read [$shiftTxt])"; $script:fails++ }
         } else { Say "FAIL staff: $tag the Pay button is not in the tree, so the no-shift refusal could not be exercised"; $script:fails++ }
       } else { Say "GUARD staff: $tag conclusion: a shift is open on this till (label read [$shiftTxt]), so the no-shift refusal cannot be exercised here and nothing was attempted" }
       $sold=$false; $pay=ById $main 'Pay' 4

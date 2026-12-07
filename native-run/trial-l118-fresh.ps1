@@ -457,7 +457,18 @@ function FindLogout($sec){
     try{ Dump $main 'logout-notfound-main' }catch{}; try{ PointScan 'logout-notfound' }catch{}
     Shot 'dlg-logout-not-found' }catch{ Say "INFO FindLogout diag: $($_.Exception.Message)" }
   return $null }
-function Logout(){ $lo=FindLogout 5
+function Logout(){
+  # l434 (Main, 2:50 PM): a dialog left open is what swallowed a logout in the sweep: the press went to the dialog, the button lookup then failed, and the block halted on a
+  # logout it had never attempted. Anything open is dismissed first and named, with the reason, so the log says which dialog stood in the way instead of reporting a button
+  # that was never pressed.
+  $pre=FindModal
+  if($pre){ $pt=[string]$pre.Current.Name; $pb=(@(WinBoxStatics $pre) -join ' / ')
+    Say "DIAG logout: a dialog was open before the sign-out, so it is dismissed first instead of being left across the logout: title=[$pt] text=[$pb]"
+    Shot 'dlg-logout-before'; Dump $pre 'dlg-logout-before'
+    [void](ModalDismiss 'logout-before'); Start-Sleep 1
+    $still=FindModal
+    if($still){ $st=[string]$still.Current.Name; Say "FAIL logout: the dialog [title [$st]] was still open after a dismiss, so the logout was not attempted"; $script:fails++; Halt 'logout blocked by a dialog that would not close'; return $false } }
+  $lo=FindLogout 5
   if(-not $lo){ # l222: keyboard fallback (Ctrl+Shift+L is the app's lock shortcut); judged by the login box coming back
     Say 'INFO logout: button not reachable by UI Automation; trying the Ctrl+Shift+L lock shortcut'
     try{ [void](BringFg); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^+l'); Start-Sleep 3 }catch{ Say "INFO logout shortcut: $($_.Exception.Message)" }
@@ -969,6 +980,11 @@ function DoValidate($tag){ if(-not (PressByName 'تحقق دون حفظ' "$tag-v
 # Commit (v3): the confirmation dialog is recognised by its title and its Yes/No buttons are chosen by name or id from a logged UIA dump; Yes is invoked on purpose (never Enter on a default button). An unexpected confirm is answered No and recorded as FAIL. A refusal dialog (no confirm title) is dismissed with its OK button.
 function ModalDescs($m){ $o=@(); foreach($e in @($m.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $o+=@{ type=[string]$e.Current.ControlType.ProgrammaticName; id=[string]$e.Current.AutomationId; name=[string]$e.Current.Name; el=$e } }; return ,$o }
 function PressDesc($d,$tag,$label){ $el=$d.el; $m=$script:curModal
+  # l434 (Main, 2:52 PM): the handle the caller read the dialog's controls from is not always the handle this press gets. In the sweep the first press failed with
+  # "no modal handle" while the next line read that same dialog in full and the press after it worked, so the dialog is re-found here when the stored handle is gone,
+  # and the button is re-read by its own id when its element is gone. The log says which of the two was re-found instead of reporting a press that never happened.
+  if(-not $m){ $m=FindModal; if($m){ $script:curModal=$m; Say "INFO $tag the modal handle was missing when [$label] was pressed; re-found the dialog title=[$([string]$m.Current.Name)] and pressed that" } }
+  if($m -and -not $el){ try{ $re=@(ModalDescs $m | Where-Object { [string]$_.id -eq [string]$d.id })[0]; if($re){ $el=$re.el; Say "INFO $tag the button handle for [$label] was missing; re-read it from the dialog by id [$($d.id)]" } }catch{} }
   # v4: physical mouse click on the observed button bounds. Checks: modal exists and is our process's top-level #32770, button bounds non-empty and inside the modal bounds, modal is foreground (one SetForegroundWindow attempt, then re-check). No keyboard fallback.
   if(-not $m){ Say "FAIL $tag no modal handle for pressing [$label]"; $script:fails++; return $false }
   try{ $mb=$m.Current.BoundingRectangle; $bb=$el.Current.BoundingRectangle; $mh=[int64]$m.Current.NativeWindowHandle }catch{ Say "FAIL $tag could not read modal/button bounds for [$label]: $($_.Exception.Message)"; $script:fails++; return $false }
