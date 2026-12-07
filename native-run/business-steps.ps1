@@ -904,7 +904,20 @@ function CreditSignIn($user,$pw,$tag){
   $t=ById $main 'Tabs' 10; if($t -and -not $t.Current.IsOffscreen){ Say "PASS ${tag}: [$user] is signed in"; return 'tabs' }
   Say "INFO ${tag}: after the press for [$user] there are neither tabs nor a dialog, so the state is unknown"
   return 'unknown' }
+function CreditOwnerBack($tag){
+  # l446b (Main, 10:35 PM): a named step, because the first run of the cashier case lost the session exactly here. The cashier
+  # was still signed in, there was no login screen to type into, CreditSignIn said so and returned a state that reads as true,
+  # and the switch navigation that followed halted the block on a rail item a cashier does not have. The owner signs back in
+  # from the login screen now, and anything other than a signed-in owner stops the case instead of walking on.
+  $st=CreditSignIn 'owner' $pwOwner $tag
+  if($st -ne 'tabs'){ Say "FAIL ${tag}: the owner could not sign back in (state $st), so the cashier cases stop here"; $script:fails++; return $false }
+  Start-Sleep 2
+  return $true }
 function CreditSwitchSet($tag,$want){
+  # l446b: the owner's page is only in an owner's rail, and NavTo halts the block when the item is not there, so the session is
+  # checked before the navigation rather than discovered by it. A diagnostic case must not be able to stop the block it lives in.
+  $rail=@(RailItemsEnglish); $hit=@($rail | Where-Object { ([string]$_.Label) -like '*الإدارة*' -or ([string]$_.Raw) -like '*الإدارة*' })
+  if($hit.Count -lt 1){ Say "NOTEXECUTED ${tag}: the signed-in person's rail has no administration entry (that page is the owner's), so this case is unmeasured"; return $false }
   # l446 (Main, 10:00 PM): the owner's own credit switch, set from the administration page, with the app's own line after the press.
   # CashierCreditBox is the control MainWindow.cs reads to decide whether a cashier's till carries the tick at all.
   if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') $tag 'CashierCreditBox')){
@@ -953,14 +966,14 @@ function CreditCashierSwitch($tag){
     if(-not (Logout)){ return }
     $c1=CreditTickAs $user $pw "$tag-cashier-off"
     if($null -ne $c1){ Check ($c1 -eq 'absent') "${tag}: with the owner's credit switch off, a cashier's till carries no credit tick (read from the tree: $c1)" }
-    if(-not (CreditSignIn 'owner' $pwOwner "$tag-owner-back1")){ return }
-    Start-Sleep 2
+    if(-not (Logout)){ return }
+    if(-not (CreditOwnerBack "$tag-owner-back1")){ return }
     if(-not (CreditSwitchSet "$tag-switch-on" $true)){ return }
     if(-not (Logout)){ return }
     $c2=CreditTickAs $user $pw "$tag-cashier-on"
     if($null -ne $c2){ Check ($c2 -eq 'present') "${tag}: with the owner's credit switch on, the same cashier's till carries the credit tick (read from the tree: $c2)" }
-    if(-not (CreditSignIn 'owner' $pwOwner "$tag-owner-back2")){ return }
-    Start-Sleep 2
+    if(-not (Logout)){ return }
+    if(-not (CreditOwnerBack "$tag-owner-back2")){ return }
     if(-not (CreditSwitchSet "$tag-switch-restore" $false)){ return }
     Say "INFO ${tag}: the owner's credit switch is back off, which is the app's default, and the owner is signed in"
   }catch{ Say "FAIL ${tag}: the cashier cases could not be driven: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
