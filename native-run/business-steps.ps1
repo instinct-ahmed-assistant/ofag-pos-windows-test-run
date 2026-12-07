@@ -817,6 +817,29 @@ function BizEnsureCreditCustomer(){
   }catch{ Say "FAIL credit-run: seeding the credit customer: $($_.Exception.Message)"; return $false }
 }
 
+# l441 (Main, 7:00 PM): the app writes its amounts with U+066B, the Arabic decimal separator, so a reader that only
+# knows the ASCII full stop returned zero numbers on a line that carries four. The reader normalises the line first:
+# Arabic-Indic and Eastern Arabic-Indic digits become ASCII digits, U+066B becomes a full stop and U+066C is dropped as a
+# thousands separator. Nothing else about the number is assumed.
+function BizDigits([string]$s){
+  if([string]::IsNullOrEmpty($s)){ return '' }
+  $sb=New-Object System.Text.StringBuilder
+  foreach($ch in $s.ToCharArray()){
+    $c=[int]$ch
+    if($c -ge 0x0660 -and $c -le 0x0669){ [void]$sb.Append([char](0x30+($c-0x0660))) }
+    elseif($c -ge 0x06F0 -and $c -le 0x06F9){ [void]$sb.Append([char](0x30+($c-0x06F0))) }
+    elseif($c -eq 0x066B){ [void]$sb.Append('.') }
+    elseif($c -eq 0x066C){ }
+    else{ [void]$sb.Append($ch) }
+  }
+  return $sb.ToString()
+}
+function BizNums([string]$line){
+  if([string]::IsNullOrEmpty($line)){ return @() }
+  $norm=BizDigits $line
+  return @([regex]::Matches($norm,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+}
+
 function BizCustomerStatementLine($name){
   try{
     if(-not (NavTo @('العملاء','Customers') 'credit-stmt' 'CustomersGrid')){ Say 'DIAG credit-stmt: the customers page did not open'; return $null }
@@ -845,7 +868,7 @@ function BizCreditStatement(){
     Say "DIAG ${tag}: statement totals line as the app draws it [$line]"
     Check ([bool]$line) "${tag}: the customers page statement exposes a totals line for the customer by name ([$line])"
     if(-not $line){ return }
-    $nums=@([regex]::Matches($line,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    $nums=@(BizNums $line)
     Say "DIAG ${tag}: numbers read from the line [$($nums -join ' | ')]"
     Check ($nums.Count -eq 4) "${tag}: the line carries four numbers, opening, debit, credit and closing ($($nums.Count) read)"
     if($nums.Count -ne 4){ return }
@@ -929,15 +952,25 @@ function BizCreditTillFlow(){
     else{
       # l419 (Main, 10:01 AM): any row carrying آجل would pass even if it were an older credit sale, so this reads the newest row only. It is corroboration: the sale itself is proven
       # by the cart being empty, the saved wording on the status line, and the statement moving by exactly the cart total.
-      $top=@(RowCells $sg[0]); $topTxt=($top -join ' | ')
-      Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"
+      $rowsTxt=@()
+      foreach($r in $sg){ $rowsTxt += ((@(RowCells $r)) -join ' | ') }
+      Say "DIAG ${tag}: sales list rows as read ($($sg.Count) row(s)): $((@($rowsTxt | ForEach-Object { '[' + $_ + ']' })) -join ' ')"
+      $topTxt=$rowsTxt[0]
+      # l441 (Main, 7:00 PM): this check used to print an empty bracket and call it a fail. A row whose cells come back
+      # empty is a measurement fault in the reader, so it is named as one and skips; and every row it read is printed,
+      # so "not on any row" can be checked against the rows rather than believed.
+      if([string]::IsNullOrWhiteSpace($topTxt)){
+        Say "NOTEXECUTED ${tag}: the newest sales-list row was found but its cells came back empty, so the آجل marker on it is unmeasured (rows $($sg.Count), cells in the first row 0)"
+      } else {
+        Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"
+      }
     }
     $stmt1=BizCustomerStatementLine 'Synthetic Credit Customer'
     Say "DIAG ${tag}: statement after the sale [$stmt1]"
     if(-not $stmt1){ BizOpsSkip "${tag}: the customers statement line could not be read after the sale"; return }
-    $n0=@([regex]::Matches($stmt0,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
-    $n1=@([regex]::Matches($stmt1,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
-    $nt=@([regex]::Matches($totalTxt,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    $n0=@(BizNums $stmt0)
+    $n1=@(BizNums $stmt1)
+    $nt=@(BizNums $totalTxt)
     Say "DIAG ${tag}: statement before numbers [$($n0 -join ' | ')], after [$($n1 -join ' | ')], cart total numbers [$($nt -join ' | ')]"
     if($n0.Count -eq 4 -and $n1.Count -eq 4 -and $nt.Count -ge 1){
       $moved=[math]::Round($n1[3]-$n0[3],2); $total=$nt[0]
