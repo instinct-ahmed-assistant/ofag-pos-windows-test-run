@@ -75,6 +75,8 @@ function AskClose($w){
 # l211: grid hidden when there are no rows (did-you-mean, needs-period): the grid element must not be listed with rows or be visible
 function AskGridHidden($w,$tag){ $g=ById $w 'AskGrid' 2; $off=$true; if($g){ try{ $off=[bool]$g.Current.IsOffscreen }catch{} }; Say "DIAG ask: [$tag] AskGrid present=$([bool]$g) offscreen=$off"; Check ((-not $g) -or $off) "ask: [$tag] shows no empty table frame" }
 function AskSteps(){
+  # l428 (Main, 12:23): the block asserts a clean screen before it starts, and fails by name saying which dialog is open.
+  if(-not (BlockClean 'ask')){ Say 'NOTEXECUTED ask: the block did not start, because the screen was not clean (see the FAIL above)'; return }
   Say 'INFO ask: optional step list starts (l211)'
   $script:askRole='owner'
   $w=AskOpen; if(-not $w){ return }

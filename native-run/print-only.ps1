@@ -27,7 +27,7 @@ function PO_Step($n){ Say ("STEPT {0}ms {1}" -f [int]((Get-Date)-$script:t0).Tot
 
 # l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
 function PO_Xps($path){
-  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; qr_mm=0; err='' }
+  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; qr_mm=0; qr_how=''; err='' }
   try{
     $o.bytes=(Get-Item $path).Length
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
@@ -44,8 +44,14 @@ function PO_Xps($path){
           $o.h_mm=[math]::Round([double]$h.Groups[1].Value*25.4/96,1)
         } else { $o.err='the first page has no Width/Height' }
         # l378e: the QR the app names رمز الفاتورة is one vector path; its Data extents are the drawn size in 1/96 in.
+        # l428 (Main, 12:23): the receipt draws its QR with the automation name "رمز الفاتورة <id>" and the invoice draws the same QR with the automation id
+        # "InvoiceQr" and no name at all (ReceiptDoc.cs:225 against InvoiceDoc.cs:286). The reader looked only for the receipt's marker, so on the 210 mm page it reported no QR
+        # on a page that draws one. Either marker is accepted now, the record says which one matched, and the measured size is printed with it, so the next run settles it.
         $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.Name="رمز الفاتورة[^"]*"[^>]*Data="M0,0L([0-9.]+),0')
-        if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) } else { $o.qr_mm=-1 }
+        $o.qr_how='receipt automation name'
+        if(-not $qr.Success){ $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.AutomationId="InvoiceQr"[^>]*Data="M0,0L([0-9.]+),0'); $o.qr_how='invoice automation id' }
+        if(-not $qr.Success){ $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.Name="InvoiceQr"[^>]*Data="M0,0L([0-9.]+),0'); $o.qr_how='invoice automation name' }
+        if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) } else { $o.qr_mm=-1; $o.qr_how='no marker matched (looked for the receipt name, InvoiceQr id and InvoiceQr name)' }
       } else { $o.err='no page parts in the package' }
     } finally { $z.Dispose() }
   }catch{ $o.err=$_.Exception.Message }
@@ -77,12 +83,13 @@ function PO_ParseXps($tag){
     $x=PO_Xps $f; $o[$mm]=$x
     PO_HeaderCheck $f $tag
     Say ("XPSFACT {8} mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err,$tag)
+    Say ("XPSQRHOW {0} mm={1} qr_mm={2} matched=[{3}]" -f $tag,$mm,$x.qr_mm,$x.qr_how)
     Check (($x.bytes -gt 2000) -and ($x.pages -ge 1)) "print-only: the app wrote a $mm mm document ($($x.bytes) bytes, $($x.pages) page(s), $($x.w_mm) x $($x.h_mm) mm)"
     Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
     if($mm -eq 210){ Say ("XPSHEIGHT $tag mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
     else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=the content height; the padding, growth and rate assertions below are the test" -f $mm,$x.h_mm); Check ($x.h_mm -gt 40) "print-only: the $mm mm page has a real height (measured $($x.h_mm) mm)" }
     if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR $tag mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
-    else { Say "INFO print-only: no invoice QR path on the $mm mm page, so no QR was drawn"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page)" }
+    else { Say "INFO print-only: no invoice QR path on the $mm mm page, and the reader looked for all three markers [$($x.qr_how)]"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page; markers tried: receipt automation name, InvoiceQr automation id, InvoiceQr name)" }
     if($mm -eq 80){ Say ("XPSFITS80 {3} one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm, $tag) } }
   return $o }
 # l378j: one parser for the app's own receiptpage answer, so every sale is read the same way.

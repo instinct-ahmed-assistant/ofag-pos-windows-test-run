@@ -340,6 +340,8 @@ function JnManagerRefund(){
         Check (-not (FindModal)) 'journeys manager: no dialog is left open after the refund' } } }
 }
 function JourneySteps(){
+  # l428 (Main, 12:23): the block asserts a clean screen before it starts, and fails by name saying which dialog is open.
+  if(-not (BlockClean 'journeys')){ Say 'NOTEXECUTED journeys: the block did not start, because the screen was not clean (see the FAIL above)'; return }
   Say 'INFO journeys: start (owner, manager, inventory, cashier). Visits only; no sale, refund or stock edit is driven.'
   $script:halt=$false
   $mOk=JnCreateUser 'manager1' $pwCash 'Manager'; $iOk=JnCreateUser 'inventory1' $pwCash 'Inventory'; $hOk=JnCreateUser 'hr1' $pwCash 'HR'
@@ -353,7 +355,16 @@ function JourneySteps(){
   if(Get-Command AskSalesView -ErrorAction SilentlyContinue){ try{ AskSalesView 'owner' }catch{ Say "INFO journeys: ask sales view owner: $($_.Exception.Message)" }; if(Get-Command AskSmallWindow -ErrorAction SilentlyContinue){ try{ AskSmallWindow }catch{ Say "INFO journeys: small window pass: $($_.Exception.Message)" } } }
   foreach($r in @(@('manager1','manager',$mOk),@('inventory1','inventory',$iOk),@('hr1','hr',$hOk),@('cashier1','cashier',$cOk))){
     if(-not $r[2]){ Say "NOTEXECUTED journeys: $($r[1]) journey (user was not created)"; continue }
-    if(-not (Logout)){ return }
+    # l428 (Main, 12:25): this was the silence that hid the whole shift. Logout failed because «تأكيد البيع» was still up, the loop returned, and not one line
+    # said so: the cashier iteration simply ended. Every branch that can fail now prints what it tried and what came back.
+    if(-not (Logout)){
+      $lm=FindModal; $lt=''; $lb=''
+      if($lm){ try{ $lt=[string]$lm.Current.Name }catch{ $lt='(title unreadable)' }; try{ $lb=(@(WinBoxStatics $lm) -join ' / ') }catch{ $lb='(text unreadable)' } }
+      Say "FAIL journeys: signing out before the $($r[1]) journey did not happen, so the $($r[1]) journey was never reached (dialog still open: $(if($lm){"title=[$lt] text=[$lb]"} else {'none was found'}))"
+      Say "NOTEXECUTED journeys: the $($r[1]) journey and every role after it in this loop (the run could not sign out of the previous role, so it never signed in to this one)"
+      if($lm){ [void](ModalDismiss $lm "jn-logout-$($r[1])") }
+      return
+    }
     if(Login $r[0] $pwCash "jn-$($r[1])"){ if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-signin') }; JnVisit $r[1] $true; if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-navigation') }; if(($r[1] -eq 'manager') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
     Start-Sleep 1
   }

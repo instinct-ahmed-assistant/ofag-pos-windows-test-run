@@ -1000,6 +1000,8 @@ function BizCardSale(){
   }catch{ Say "FAIL card sale: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
 function BusinessSteps(){
+  # l428 (Main, 12:23): the block asserts a clean screen before it starts, and fails by name saying which dialog is open.
+  if(-not (BlockClean 'business')){ Say 'NOTEXECUTED business: the block did not start, because the screen was not clean (see the FAIL above)'; return }
   Say 'INFO business: optional step list starts (l161)'
   if(-not (BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'biz-inv' 'InvSearchBox')){ Say 'NOTEXECUTED business: could not open the Products page'; return }
   LayoutAudit 'inventory-default' $null; Shot 'layout-inventory-default'

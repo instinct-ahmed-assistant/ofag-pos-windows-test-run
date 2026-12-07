@@ -3,6 +3,8 @@ function LoyVal($w,$id,$text){ $e=ById $w $id 4; if(-not $e){ return $false }; t
 function LoyClick($w,$id){ $e=ById $w $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 900; return $true }catch{ Say "INFO loyalty: invoke $id failed: $($_.Exception.Message)"; return $false } }
 function LoyText($w,$id){ $e=ById $w $id 3; if($e){ return [string]$e.Current.Name } else { return '(missing)' } }
 function LoyaltySteps(){
+  # l428 (Main, 12:23): the block asserts a clean screen before it starts, and fails by name saying which dialog is open.
+  if(-not (BlockClean 'loyalty')){ Say 'NOTEXECUTED loyalty: the block did not start, because the screen was not clean (see the FAIL above)'; return }
   Say 'INFO loyalty: optional step list starts (l150)'
   if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') 'loyalty-inv' 'InvSearchBox')){ Say 'NOTEXECUTED loyalty: could not open the Products page'; return }
   $btn=Pick 'LoyaltyButton' 5; if(-not $btn){ Say 'NOTEXECUTED loyalty: LoyaltyButton not found'; return }

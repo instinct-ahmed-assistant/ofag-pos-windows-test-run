@@ -81,6 +81,111 @@ function DismissRefusal($m,$tag){
   Say "INFO $tag refusal dismissed, continuing"
   return $true
 }
+# l428 (Main, 12:23 and 12:25): three additions, all of them about a silence in the log rather than a defect in the app.
+# (1) BlockClean is the modal precondition: a block that starts on top of a leftover dialog fails by name and says which dialog is open, instead of
+#     running its checks against the wrong screen. The stuck «تأكيد البيع» cost three areas in the optional-steps run.
+# (2) AuditStrip and AuditCallSites are the census. Six dead blocks were invisible today because the harness reports what it did and says nothing about
+#     what it never reached: silence reads as clean. The audit names every function nothing references, and every function referenced only inside a string,
+#     against two explicit allowlists that print their reason on every run and can only shrink.
+function BlockClean($tag){
+  $m=FindModal
+  if($m){
+    $t=''; try{ $t=[string]$m.Current.Name }catch{ $t='(title unreadable)' }
+    $b=''; if(Get-Command WinBoxStatics -ErrorAction SilentlyContinue){ try{ $b=(@(WinBoxStatics $m) -join ' / ') }catch{ $b='(text unreadable)' } }
+    Say "FAIL ${tag} block: the screen was not clean at the start of the block; a dialog was already open: title=[$t] text=[$b]"
+    $script:fails++
+    Shot "block-dirty-$tag"
+    [void](ModalDismiss $m "block-$tag")
+    Start-Sleep 1
+    if(FindModal){ Say "FAIL ${tag} block: the dialog could not be closed, so the block cannot start on a clean screen"; $script:fails++; return $false }
+    Say "INFO ${tag} block: the leftover dialog was closed, and the block started on a clean screen"
+    return $true
+  }
+  Say "INFO ${tag} block: clean state confirmed before the block starts (no dialog open)"
+  return $true
+}
+function AuditStrip([string]$t){
+  # Blank comments and the literal text of quoted strings, but keep code that lives inside a double-quoted string's $( ) subexpression, because that code runs.
+  # Without that, every helper called inside an interpolated log line looks dead: RectText, RailOffset, RootDesc and RO_NamesDump are all called that way, and an
+  # earlier version of this function would have put four live helpers on a dead list. Character codes are used instead of quote characters so this function's own
+  # text cannot confuse the pass, and an earlier draft's here-string pattern ate this file entirely.
+  $sb=New-Object System.Text.StringBuilder
+  $fm=New-Object System.Collections.ArrayList
+  $fd=New-Object System.Collections.ArrayList
+  [void]$fm.Add('code'); [void]$fd.Add(0)
+  $i=0; $n=$t.Length
+  while($i -lt $n){
+    $c=$t[$i]; $top=$fm.Count-1; $m=$fm[$top]
+    if($m -eq 'single'){
+      if($c -eq [char]39){
+        if(($i+1) -lt $n -and $t[$i+1] -eq [char]39){ [void]$sb.Append('  '); $i+=2; continue }
+        $fm.RemoveAt($top); $fd.RemoveAt($top)
+      }
+      if($c -eq [char]10){ [void]$sb.Append([char]10) } else { [void]$sb.Append(' ') }
+      $i++; continue
+    }
+    if($m -eq 'double'){
+      if($c -eq [char]96){ [void]$sb.Append('  '); $i+=2; continue }
+      if($c -eq [char]34){ $fm.RemoveAt($top); $fd.RemoveAt($top); [void]$sb.Append(' '); $i++; continue }
+      if($c -eq [char]36 -and ($i+1) -lt $n -and $t[$i+1] -eq [char]40){ [void]$fm.Add('code'); [void]$fd.Add(1); [void]$sb.Append('('); $i+=2; continue }
+      if($c -eq [char]10){ [void]$sb.Append([char]10) } else { [void]$sb.Append(' ') }
+      $i++; continue
+    }
+    if($c -eq [char]35){ while($i -lt $n -and $t[$i] -ne [char]10){ $i++ }; continue }
+    if($c -eq [char]39){ [void]$fm.Add('single'); [void]$fd.Add(0); [void]$sb.Append(' '); $i++; continue }
+    if($c -eq [char]34){ [void]$fm.Add('double'); [void]$fd.Add(0); [void]$sb.Append(' '); $i++; continue }
+    if($fd[$top] -gt 0){
+      if($c -eq [char]40){ $fd[$top]=$fd[$top]+1 }
+      elseif($c -eq [char]41){
+        $fd[$top]=$fd[$top]-1
+        if($fd[$top] -eq 0){ $fm.RemoveAt($top); $fd.RemoveAt($top); [void]$sb.Append(')'); $i++; continue }
+      }
+    }
+    [void]$sb.Append($c); $i++
+  }
+  return $sb.ToString()
+}
+function AuditCallSites(){
+  Say 'AUDIT purpose: the point of this audit is not that there is no dead code. It is that the dead code is known, counted and printed with its reason, and that new dead code cannot appear quietly. Anything named in the allowlist is printed on every run with its reason and does not fail the run; anything NOT in it fails by name. The allowlist can only shrink.'
+  # Found on 2026-12-07 by the first run of this audit: no code reference anywhere in native-run, with comments and the literal text of quoted strings excluded.
+  $allow=@{}
+  foreach($n in @('BizHeaderIndex','CloseStrayDialogs','GridCount','GridRows','L116Residue','L116Rules','L116StkRules','L116StkSnapVerdict','L116Verdict','LayoutProof','MapComboCheck','Maximize','MsgText','NumEq','PressIn2','ProbeText','RefFixtureStep','RevealEl','RowByCell','RowIs','SaveViaWin32','ScrollPanel','Sel','SelectExact','SelectOne','SetBox','ShotAt','Skip','SliceSalesOpening','SnapGate','StatusEl','StkGone','StockShot','ValueOf','XLinkCheck','XRowRealized','XRowsWithCell')){ $allow[$n]='defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it' }
+  $allow['SliceSalesOpening']='defined at trial-l118-fresh.ps1:577 and announced at :638 as never called; Main deferred wiring it into the journey until after the optional-steps run; its 38 checks have never been evaluated'
+  $allow['Maximize']='named only inside a regular-expression character set in business-steps.ps1; the function itself is never called'
+  $allow['MsgText']='named only as a label in a log line; the function itself is never called'
+  $files=@(Get-ChildItem -Path $PSScriptRoot -Filter *.ps1 -File)
+  if($files.Count -lt 5){ Say "FAIL audit: only $($files.Count) script files found next to the harness, so this census would prove nothing"; $script:fails++; return }
+  $code=@{}
+  foreach($f in $files){ $code[$f.Name]=AuditStrip ([string](Get-Content -Path $f.FullName -Raw)) }
+  $defs=@{}
+  foreach($f in $files){ foreach($m in [regex]::Matches($code[$f.Name],'(?m)^\s*function\s+([A-Za-z0-9_\-]+)')){ $n=$m.Groups[1].Value; if(-not $defs.ContainsKey($n)){ $defs[$n]=$f.Name } } }
+  if($defs.Count -lt 50){ Say "FAIL audit: only $($defs.Count) function definitions were found, which is too few to be this harness, so the census read the wrong files"; $script:fails++; return }
+  $refs=0; $dead=@()
+  foreach($n in @($defs.Keys | Sort-Object)){
+    $rx='(?<![\w\-])'+[regex]::Escape($n)+'(?![\w\-])'
+    $defrx='^\s*function\s+'+[regex]::Escape($n)+'(\s|\(|\{|$)'
+    $c=0
+    foreach($f in $files){
+      $txt=$code[$f.Name]
+      foreach($m in [regex]::Matches($txt,$rx)){
+        $ls=$txt.LastIndexOf("`n",[math]::Max(0,$m.Index-1))
+        $ln=$txt.Substring($ls+1,[math]::Min(300,$txt.Length-$ls-1)).Split("`n")[0]
+        if($ln -match $defrx){ continue }
+        $c++
+      }
+    }
+    $refs+=$c
+    if($c -eq 0){ $dead+=$n }
+  }
+  Say "AUDIT census: scripts $($files.Count), functions defined $($defs.Count), references in code $refs, functions with no reference in code at all $($dead.Count)"
+  $bad=@()
+  foreach($n in $dead){
+    if($allow.ContainsKey($n)){ Say "AUDIT dead (known): $n defined in $($defs[$n]); reason: $($allow[$n])" }
+    else { $bad+=("the function [$n] in $($defs[$n]) is defined and nothing in the tree references it in code, so every check inside it is dead code that no run will ever print; add a call site, or name it in this audit's allowlist with a reason and the date") }
+  }
+  foreach($b in $bad){ Say "FAIL audit: $b"; $script:fails++ }
+  if($bad.Count -eq 0){ Say "PASS audit: every function defined in the harness is referenced in code or named in the allowlist above with its reason ($(@($allow.Keys).Count) known dead, all printed)" }
+}
 function Guard($tag){ if($script:halt){ Say "SKIPPED $tag (halted)"; return $false }; $m=FindModal; if($m){ if(DismissRefusal $m $tag){ return $true }; Halt "$tag blocked: an unexpected modal is open"; Shot "dlg-unexpected-before-$tag"; return $false }; return $true }
 $script:ssTries=@{}
 # l144: lock diagnostics and re-login. The app writes every lock reason to %TEMP%\OneForAllGood-lock.log; print it, and if the login form is showing (account was locked) sign in again as owner, at most 3 times per run, and log it. A re-login does not restore the page that was open, so the caller still reports its own result.
@@ -524,11 +629,13 @@ $zh=(Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLower(); if($zh -ne $ExpectZipS
 $dir=Join-Path $env:RUNNER_TEMP 'trial'; Expand-Archive -Path $Zip -DestinationPath $dir -Force
 $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
 $eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeSha){ Say "FAIL exe hash $eh"; exit 1 }; Say 'PASS exe sha256 matches expected'
+  # l428 (Main, 12:23): the census runs before the app is launched, so the log says what the run cannot reach before it starts reaching for it.
+  AuditCallSites
 # l426 (Main, 11:48): announced, not wired and not deleted. SliceSalesOpening at :464 is a whole block of drawer-expectation checks that
 # nothing calls, so it reads like coverage and is not. Wiring it needs the seeded state it expects, and that state is settled after the optional-steps run.
 # l426 (Main, 11:51): a standing fact about the tree, not a step this run was asked for, so it prints and does not move the verdict. Main's
 # distinction: notexecuted means a step the run was asked for did not execute; dead code that exists in the tree is a warning, not a skipped step.
-Say 'NOTEXECUTED the V7 sales and opening-stock drawer slice (SliceSalesOpening, defined at trial-l118-fresh.ps1:464): it is defined and never called, so the 1630.00 and 1680.00 drawer expectations inside it did not run and must not be counted as coverage' $true
+Say 'NOTEXECUTED the V7 sales and opening-stock drawer slice (SliceSalesOpening, defined at trial-l118-fresh.ps1:577): it is defined and never called, so the 1630.00 and 1680.00 drawer expectations inside it did not run and must not be counted as coverage' $true
 $FixDir=(Resolve-Path -LiteralPath $FixDir).ProviderPath; if(-not [System.IO.Path]::IsPathRooted($FixDir)){ Say "FAIL fixture dir not absolute: $FixDir"; exit 1 }; Say "INFO fixture dir resolved to the absolute path $FixDir (v2 kit change: the Open dialog resolves a relative typed path against Documents)"
 $fxSums=Join-Path $FixDir 'FIXTURE-SHA256SUMS.txt'; $fxBad=0; foreach($l in @(Get-Content $fxSums)){ if($l -match '^([0-9a-f]{64})\s+\*?(\S+)$'){ $h=(Get-FileHash -Algorithm SHA256 (Join-Path $FixDir $Matches[2])).Hash.ToLower(); if($h -ne $Matches[1]){ Say "FAIL fixture hash mismatch $($Matches[2])"; $fxBad++ } else { Say "PASS fixture sha256 $($Matches[2]) $h" } } }; if($fxBad -gt 0){ exit 1 }
 $chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -1002,7 +1109,15 @@ function LayoutSweep($lt){
     $np=@(@($js.pages) | Where-Object { $_.index -ge 140 -and $_.index -le 143 }); Check ($np.Count -eq 4) "layout ${lt}: the four l335 report tables (profit per shift, unusual sales, payment reminders, chronic file, pages 140 to 143) are in the sweep (found $($np.Count) of 4)"; foreach($n1 in $np){ Say "DIAG layout ${lt}: page $($n1.index) $($n1.title) clipped=$((@($n1.clipped)).Count) error=[$($n1.error)]" }
     foreach($pg in @($js.pages)){
       $c=@($pg.clipped)
-      if($pg.PSObject.Properties['scrolling']){ $mainT=@('StockGrid','CustomersGrid','ShiftsGrid','DraftGrid','SalesGrid','CartGrid','ProductGrid','ExpiryGrid','SupUnassignedGrid','SuppliersGrid','ReportGrid'); $sc=@(@($pg.scrolling)); Check ($sc.Count -eq 0) "layout ${lt}: page [$($pg.title)] no table scrolls sideways (l282: every table now, not only the main work tables; hidden low-priority columns show under the row)$(if($sc.Count){': ' + ($sc -join ', ')})" }
+      $cols=@(); if($pg.PSObject.Properties['scrolling']){ $cols=@(@($pg.scrolling) | Where-Object { $null -ne $_ -and '' -ne [string]$_ }) }
+      $sc=@($cols)
+      $colTxt=$(if($sc.Count -eq 0){ 'empty' } else { ($sc -join ' | ') })
+      Say ("SWEEP {0}: page [{1}] columns_read={2} list=[{3}]" -f $lt,$pg.title,$sc.Count,$colTxt)
+      # l428 (Main, 12:28): a page whose column list came back empty is a page where this check could not be evaluated. Not clean, not dirty, not measured. It is
+      # NOTEXECUTED, so the count in the log is honest: these pages were not measured, and the reader is the reason. A zero relabelled as a pass is the same defect
+      # as a gate that closes without a line.
+      if($sc.Count -eq 0){ Say "NOTEXECUTED layout ${lt}: page [$($pg.title)] the sideways check could not be evaluated, because the column list came back empty (columns read: empty); the reader is the reason, so this page is not measured, not clean" }
+      else { Check ($sc.Count -eq 0) "layout ${lt}: page [$($pg.title)] no table scrolls sideways (columns read: $colTxt)" }
       if($pg.PSObject.Properties['steps']){ foreach($stp in @($pg.steps)){ Say "DIAG layout ${lt}: draft button step [$($stp.step)] rows=$($stp.rows) message=[$($stp.message)]" }; $stp2=@($pg.steps); Check (@($stp2 | Where-Object { $_.step -eq 'import csv' -and [int]$_.rows -ge 2 }).Count -eq 1 -and @($stp2 | Where-Object { $_.step -eq 'open draft from file' -and [int]$_.rows -ge 2 }).Count -eq 1) "layout ${lt}: draft buttons: csv import gave rows and the draft file round trip gave the rows back (in-app, pictures page-draft-1/2)"; Check (@($stp2 | Where-Object { $_.step -eq 'import xlsx' -and [int]$_.rows -ge 2 }).Count -eq 1) "layout ${lt}: draft button: Excel (.xlsx) import gave rows (in-app, generated workbook through the hook file; the Windows file dialog is not driven)"; Check (@($stp2 | Where-Object { $_.step -eq 'saved drafts list' -and [int]$_.rows -ge 1 }).Count -eq 1) "layout ${lt}: saved drafts list holds the draft saved a step earlier (count only; the list window itself is not opened)"; if($pg.PSObject.Properties['top_note']){ $tn=$pg.top_note; if($tn.found){ Check ([bool]$tn.ok) "layout ${lt}: draft window red top note is not clipped (height ok=$($tn.ok_height) position ok=$($tn.ok_pos) [right $($tn.right) of client $($tn.client_w), bottom $($tn.bottom) of $($tn.client_h)]; top $($tn.top), height $($tn.height) of $($tn.needed) needed, left $($tn.left), width $($tn.width) in a $($tn.window) wide window; in-app measure, the page-draft picture decides)" } else { Say "NOTEXECUTED layout ${lt}: draft top note not found" } }; Check (@($stp2 | Where-Object { $_.step -like 'photo ocr same page twice SAME*' }).Count -eq 1) "layout ${lt}: the same photo page read twice gives the same rows (in-app determinism check, English table text)"; $ph=@($stp2 | Where-Object { $_.step -like 'add photo page*' }); if($ph.Count -gt 0){ $mb=[regex]::Match([string]$ph[0].step,'rows before (\d+)'); if($mb.Success){ Say "DIAG layout ${lt}: second photo page rows $($mb.Groups[1].Value) -> $($ph[0].rows) (OCR variance is recorded, not failed; a failure is a crash, a cut or a different result on the same page twice)"; if([int]$ph[0].rows -le [int]$mb.Groups[1].Value){ Say "INFO layout ${lt}: OCR added no rows to the draft on this run (Windows OCR variance)" } }; Say "INFO layout ${lt}: second photo page step [$($ph[0].step)] rows after=$($ph[0].rows) (Windows OCR on a generated image; rows after greater than before means words were read, otherwise the message line says why)" } else { Say "NOTEXECUTED layout ${lt}: second photo page step missing" }; if($pg.PSObject.Properties['clipped_after_buttons']){ Check (@($pg.clipped_after_buttons).Count -eq 0) "layout ${lt}: draft window after the buttons: no cut text$(if(@($pg.clipped_after_buttons).Count){': ' + ((@($pg.clipped_after_buttons) | Select-Object -First 5) -join ' ;; ')})" } }
       if($pg.PSObject.Properties['scrolling'] -and @($pg.scrolling).Count -gt 0){ Say "INFO layout ${lt}: page [$($pg.title)] tables that scroll sideways at this width (not cut, but not fully in view): $((@($pg.scrolling)) -join ', ')" }
       if($pg.PSObject.Properties['inv_more'] -and $pg.inv_more){ $im=$pg.inv_more; Say "DIAG layout ${lt}: inventory card open: table height $($im.grid_height) px, card top at $($im.card_top_in_grid) px inside the table, overlap $($im.overlap_px) px, rows fully above the card $($im.rows_fully_above_card), card height $($im.card_height) px (in-app; pictures page-inventory-more-open-a-table and -b-bottom decide)"; $ce=''; if($im.PSObject.Properties['capture_exception']){ $ce=[string]$im.capture_exception }; $bb=-9; if($im.PSObject.Properties['b_bytes']){ $bb=[int64]$im.b_bytes }; $ab=-9; if($im.PSObject.Properties['a_bytes']){ $ab=[int64]$im.a_bytes }; Say "DIAG layout ${lt}: card-open captures: a bytes=$ab err=[$($im.a_err)], b bytes=$bb err=[$($im.b_err)], page scroll after=$($im.scroll_offset_after) of $($im.scroll_max), exception=[$ce]"; Check ($ab -gt 1000) "layout ${lt}: picture page-inventory-more-open-a-table.png was written ($ab bytes; reason if not: [$($im.a_err)] [$ce])"; Check ($bb -gt 1000) "layout ${lt}: picture page-inventory-more-open-b-bottom.png was written ($bb bytes; reason if not: [$($im.b_err)] [$ce])"; Check ([int]$im.rows_fully_above_card -ge 4) "layout ${lt}: with the actions card open at least 4 product rows stay fully visible above it (in-app, rows=$($im.rows_fully_above_card))" }
