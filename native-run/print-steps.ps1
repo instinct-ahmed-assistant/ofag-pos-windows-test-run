@@ -20,17 +20,24 @@ function PrintSteps(){
     if (-not (Test-Path $jf)) { Fail "$tag : the app wrote no record at $jf (state-cmd answer [$r])"; return }
     Copy-Item $jf (Join-Path $OutDir 'print.json') -Force -ErrorAction SilentlyContinue
     $j = Get-Content $jf -Raw -Encoding UTF8 | ConvertFrom-Json
-    Say "DIAG $tag : sale $($j.sale) discount $($j.sale_discount) papers $(@($j.papers).Count)"
+    Say "DIAG $tag : sale $($j.sale) discount $($j.sale_discount) papers $(@($j.papers).Count) cases [$((@($j.papers | ForEach-Object { [string]$_.case })) -join ',')]"
+    # l410: the capture now holds two cases, one sale with a discount and one without, each at 80 mm and at A4. The pictures carry their case in their names, so a
+    # discounted page and a plain page can never be read for one another.
+    $cases = @($j.papers | ForEach-Object { [string]$_.case })
+    StepCheck (@($j.papers).Count -eq 4) "$tag : the capture holds four papers, two with a discount and two without ($(@($j.papers).Count) found)"
+    foreach ($need in @('discount','plain')) { StepCheck ($cases -contains $need) "$tag : the capture carries the [$need] case" }
     foreach ($p in @($j.papers)) {
       $mm = [int]$p.paper_mm
+      $case = ''; try { $case = [string]$p.case } catch {}
+      $pre = ''; if ($case -eq 'plain') { $pre = 'plain-' }
       if ($p.error) { Fail "$tag : $mm mm paper failed: $($p.error)"; continue }
       $idx = 0
       foreach ($pg in @($p.page)) {
         $idx++
         if ($pg.png -and (Test-Path $pg.png)) {
-          $dest = Join-Path $OutDir ("paper-{0}mm-page{1}.png" -f $mm, $idx)
+          $dest = Join-Path $OutDir ("paper-{0}{1}mm-page{2}.png" -f $pre, $mm, $idx)
           Copy-Item $pg.png $dest -Force -ErrorAction SilentlyContinue
-          Say "SCREENSHOT paper-${mm}mm-page$idx.png"
+          Say "SCREENSHOT paper-$pre${mm}mm-page$idx.png"
         } else { Fail "$tag : $mm mm page $idx wrote no picture" }
         $m = $pg.metrics
         $pp = $pg.page
@@ -63,7 +70,34 @@ function PrintSteps(){
         StepCheck ([bool]$pg.date.found) "$tag : $mm mm the date and time [$($pg.date.text)] is on the paper at $($pg.date.y_mm) mm"
         StepCheck ([bool]$pg.return_line.found) "$tag : $mm mm the return line starts on the paper with [$($pg.return_line.first_word)] at $($pg.return_line.y_mm) mm"
         StepCheck ([bool]$pg.return_line.day_found) "$tag : $mm mm the return line's 14 days are on the paper"
-        StepCheck ([bool]$pg.direction.ok) "$tag : $mm mm the total line runs right to left on the paper ($($pg.direction.how))"
+        StepCheck ([bool]$pg.direction.ok) "$tag : $mm mm page $idx the total line runs right to left on the paper ($($pg.direction.how))"
+        # l410 (Ahmed, 5 Dec 13:08): the invoice number, the time, the cashier and the payment method run from the right, so each label sits at the right of its own value.
+        # The record reads every one of them off the page's own runs, and the line below prints the two positions and both bidi levels for every field on every page.
+        $flds = @($pg.fields | Where-Object { $null -ne $_ })
+        StepCheck ($flds.Count -eq 4) "$tag : $mm mm page $idx the record carries the four header fields ($($flds.Count) found)"
+        if ($flds.Count -gt 0) {
+          foreach ($fd in $flds) {
+            $fname = [string]$fd.field
+            Say "DIAG $tag : $mm mm page $idx ($case) field [$fname] label [$($fd.label)] at $($fd.label_mm) mm bidi $($fd.label_bidi), value [$($fd.value)] at $($fd.value_mm) mm bidi $($fd.value_bidi), found=$($fd.found), read by [$($fd.by)]"
+            StepCheck ([bool]$fd.found) "$tag : $mm mm page $idx the $fname line is on the paper"
+            StepCheck ([bool]$fd.rtl_ok) "$tag : $mm mm page $idx the $fname label starts at the right of its value (label $($fd.label_mm) mm, value $($fd.value_mm) mm, label bidi $($fd.label_bidi), value bidi $($fd.value_bidi)): $($fd.how)"
+          }
+        }
+        StepCheck ([bool]$pg.fields_ok) "$tag : $mm mm page $idx all four header fields read right to left off the page"
+        # l410: the discount lines exist only when the sale has a discount, and the totals block stays right either way. Both cases are asserted, not just the one that
+        # happens to be on the page.
+        $tb = $pg.totals_block
+        Say "DIAG $tag : $mm mm page $idx ($case) totals block case [$($tb.case)] has_discount=$($tb.has_discount) subtotal_found=$($tb.subtotal_found) discount_found=$($tb.discount_found) subtotal_rtl=$($tb.subtotal_rtl) discount_rtl=$($tb.discount_rtl) ok=$($tb.ok)"
+        if ([bool]$tb.has_discount) {
+          StepCheck ([bool]$tb.subtotal_found) "$tag : $mm mm page $idx the sale has a discount and the total-before-discount line is on the paper"
+          StepCheck ([bool]$tb.discount_found) "$tag : $mm mm page $idx the sale has a discount and the discount line is on the paper"
+          StepCheck ([bool]$tb.subtotal_rtl) "$tag : $mm mm page $idx the total-before-discount line runs right to left"
+          StepCheck ([bool]$tb.discount_rtl) "$tag : $mm mm page $idx the discount line runs right to left"
+        } else {
+          StepCheck (-not [bool]$tb.subtotal_found) "$tag : $mm mm page $idx the sale has no discount and the paper carries no total-before-discount line"
+          StepCheck (-not [bool]$tb.discount_found) "$tag : $mm mm page $idx the sale has no discount and the paper carries no discount line"
+        }
+        StepCheck ([bool]$tb.ok) "$tag : $mm mm page $idx the totals block is right for a sale $(if([bool]$tb.has_discount){'with'}else{'without'}) a discount"
         foreach ($n in @($pg.numbers)) {
           StepCheck ([bool]$n.found) "$tag : $mm mm $($n.what) [$($n.text)] is on the paper ($($n.how)) at $($n.y_mm) mm"
           StepCheck ([string]$n.match -eq 'yes') "$tag : $mm mm $($n.what) on the paper agrees with the sale ($($n.text) vs $($n.sale))"
