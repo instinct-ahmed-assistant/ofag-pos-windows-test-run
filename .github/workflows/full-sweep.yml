@@ -58,6 +58,10 @@ jobs:
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
           $zip='./POS-l441-TRIAL-candidate-win-x64-323042ac.zip'
+          # A run reported a download success and never compared a hash, because this line named a file the fetch step
+          # had not written and PowerShell's own path error stood in for the pin. A missing file is now a named refusal:
+          # the two steps disagreeing about a name is a fault in the harness, not a fact about the candidate.
+          if(-not (Test-Path $zip)){ throw "PIN NOT COMPARED: the pin check was told to hash '$zip' and no such file exists in the workspace, so the fetch step and this step disagree about the file name and no hash was compared" }
           $pinZip='323042ac185488b139991c91c789018623f76a5e4ddc3fb9f864f3fc578a246a'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
