@@ -789,7 +789,13 @@ function WinList($tag){ $n=0; foreach($w in @(AllWinsDeep)){ $n++; try{ $r=$w.Cu
   $c=0; foreach($w in @($AE::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ $c++; if($c -le 30){ try{ Say "DIAG $tag desktop pid=$($w.Current.ProcessId) class=[$($w.Current.ClassName)] name=[$($w.Current.Name)]" }catch{} } } }
 # mandatory on every failure that involves a window: full-screen shot, window list, UIA dump of every window of the process, any message-box statics
 function FailDiag($tag){ try{ Shot "FAILDIAG-$tag" }catch{}; try{ WinList $tag }catch{}; try{ $i=0; foreach($w in @(AllWinsDeep)){ $i++; Dump $w "FAILDIAG-$tag-win$i" } }catch{}; try{ foreach($w in @(AllWinsDeep)){ if($w.Current.ClassName -eq '#32770'){ Say "DIAG $tag message box [$($w.Current.Name)] texts: $((@(WinBoxStatics $w)) -join ' | ')" } } }catch{} }
-function WinBoxStatics($w){ $o=@(); try{ foreach($t in @($w.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $n=[string]$t.Current.Name; if($n.Length -gt 0){ $o+=$n } } }catch{}; return $o }
+function WinBoxStatics($w){ $o=@(); try{
+    # l431 (Main, 1:25 PM and 1:45 PM): a system MessageBox body is not a Text control - the controls line of every run read Pane:65535 with the body in its name - so a
+    # Text-only read was blind to every MessageBox body in every run of every build. Both control types are read now, Text first, and every value is carried as a string.
+    foreach($ct in @([System.Windows.Automation.ControlType]::Text,[System.Windows.Automation.ControlType]::Pane)){
+      $cond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,$ct)
+      foreach($t in @($w.FindAll($TS::Descendants,$cond))){ $n=[string]$t.Current.Name; if($n.Length -gt 0){ $o+=[string]$n } } } }catch{}
+  return $o }
 function GridCount($root,$id){ $g=ById $root $id 5; if(-not $g){ return -1 }; $rc=-1; try{ $rc=[int]$g.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{}; $real=@(RowsIn $root $id).Count; if($rc -ge 0){ return $rc } else { return $real } }
 function WinGone($title,$sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (WinByTitle $title 0)){ return $true }; Start-Sleep -Milliseconds 300 }while((Get-Date) -lt $end); return $false }
 function NormTxt($t){ $x=[regex]::Replace([string]$t,'[\u200E\u200F\u202A-\u202E\u2066-\u2069]',''); $x=(Latin $x).Replace([string][char]0x2212,'-').Trim(); return $x }
