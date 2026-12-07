@@ -21,6 +21,13 @@ function LD_Collect($tag){
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }
   $cells=@(); $rank=@(); $clippages=@()
+
+  # l403: the cell list is now one row per unreachable column with its row count and its first realised cell, so its row count is a count of columns and must not be used as a cell count. The gate counts tables, from the two fields the record now carries.
+  $twOut=-1; $twUn=-1; $twOutNames=@(); $twUnNames=@()
+  try{ if($js.PSObject.Properties['tables_with_cells_outside']){ $v=$js.tables_with_cells_outside; if($v -is [string]){ $twOutNames=@($v -split ',' | Where-Object { $_.Trim() -ne '' }); $twOut=$twOutNames.Count } elseif($v -is [System.Array]){ $twOutNames=@($v); $twOut=$twOutNames.Count } else { $twOut=[int]$v } } }catch{}
+  try{ if($js.PSObject.Properties['tables_with_cells_unreachable']){ $v=$js.tables_with_cells_unreachable; if($v -is [string]){ $twUnNames=@($v -split ',' | Where-Object { $_.Trim() -ne '' }); $twUn=$twUnNames.Count } elseif($v -is [System.Array]){ $twUnNames=@($v); $twUn=$twUnNames.Count } else { $twUn=[int]$v } } }catch{}
+  if($twOut -ge 0){ Say "CELLTABLES ${tag}: tables_with_cells_outside=$twOut tables_with_cells_unreachable=$twUn - counted from the record's own fields, not from the rows of clipped-cells.csv" }
+  else { Say "NOTEXECUTED cells: the record carries no tables_with_cells_outside field, so the gate cannot count tables" }
   foreach($pg in @($js.pages)){
     $c=@($pg.clipped); $pic=''; try{ $pic=[string]$pg.picture }catch{}; $leaf=''; if($pic){ $leaf=Split-Path $pic -Leaf }
     $cw=-1; $cc=-1; try{ if($pg.PSObject.Properties['clip_windows']){ $cw=[int]$pg.clip_windows.visible; $cc=[int]$pg.clip_windows.counted } }catch{}
@@ -91,13 +98,13 @@ function LD_Collect($tag){
   if($cutedge.Count -gt 0){ Say "CUTEDGELIST ${tag}: $($cutedge -join ' ')" }
   if($cutscroll.Count -gt 0){ Say "CUTNOTELIST ${tag}: $($cutscroll -join ' ') (partial columns on scrolling tables, not failures)" }
   if($pagescroll.Count -gt 0){ Say "PAGESCROLLLIST ${tag}: $($pagescroll -join ' ')" }
-  if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells - $($clippages -join ' ') (FAIL: clipped entries must be zero on every page)" }
+  if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with a column outside the viewport - $($clippages -join ' ') (detail only: the gate counts tables_with_cells_unreachable, which reads $twUn)" }
   foreach($c1 in $cells){ Say "CLIPPAGELIST ${tag} page $($c1.page_index) [$($c1.page)] grid=$($c1.grid) column=[$($c1.column)] kind=[$($c1.kind)] picture=$($c1.picture)" }
-  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0 -and $clippages.Count -eq 0 -and $cells.Count -eq 0)
+  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0 -and $twUn -eq 0)
   Say "SELFCHECK ${tag}: broken_measurements=$($selfbad.Count)"
   if($selfbad.Count -gt 0){ Say "SELFBADLIST ${tag}: $($selfbad -join ' ')" }
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count) pages_with_clipped_cells=$($clippages.Count)"
-  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) tables_with_cells_outside=$twOut tables_with_cells_unreachable=$twUn columns_outside_listed=$($cells.Count) pages_with_cells_outside=$($clippages.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) tables_with_cells_unreachable=$twUn"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8

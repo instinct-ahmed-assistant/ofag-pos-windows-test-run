@@ -1,0 +1,76 @@
+name: "POS l403 CANDIDATE layout sweep, paper text from the visual tree, and cell tables at 125 percent (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [125]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: the l403 build from the lead: the page text is read from the visual tree instead of searched for in the raster, so the paper checks no longer depend on the text instrument; the raster is kept for the ink box, the printable box, runs_outside_ink and elements_outside_printable; the receipt and the invoice are separate documents (ReceiptDoc, InvoiceDoc); and the record carries tables_with_cells_outside and tables_with_cells_unreachable, with clipped-cells.csv holding one row per unreachable column."
+          "This run tests the l403 CANDIDATE bytes (not a release), downloaded from the pre-release asset at run time rather than committed: zip a8da6a13c063704ea721b4545f481920cd4e76a0bb50e14f3d785cc744c6057b, 5,181,083 bytes, TRIAL exe c1b41f9b65f0b2fa7c9a6fbf9f21294c3d0c50e24b8576e57ecfc6d1f17450aa, 15,681,218 bytes."
+          "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
+          "The l403 patches' app-side files (src/Pharmacy.Core/CellReach.cs, PaperMeasure.cs, PaperText.cs, PharmacyDb.cs, TableGeometry.cs; src/Pharmacy.Desktop/GridProbe.cs, InvoiceDoc.cs, MainWindow.Narrow.cs, PrintCapture.cs, ReceiptDoc.cs, ReceiptPaper.cs, StationWindow.cs, TableFit.cs, and the regression/ files) have no home here: this public repo carries the harness only. From the patches this tree takes native-run/print-steps.ps1 at its l403 version. The harness gate now counts tables_with_cells_outside and tables_with_cells_unreachable from the record instead of rows in clipped-cells.csv."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l403-candidate/POS-TRIAL-win-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight (fails fast before any app launch)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zip='./POS-TRIAL-win-x64.zip'
+          $pinZip='a8da6a13c063704ea721b4545f481920cd4e76a0bb50e14f3d785cc744c6057b'
+          $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+          "PASS zip sha256 matches the pin ($got)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          "PASS zip holds exactly the TRIAL exe"
+          Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
+          "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'App layout sweep with per-page clipped lists, TableFit log and worst-page pictures'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_LAYOUT_DETAIL: '1'
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha a8da6a13c063704ea721b4545f481920cd4e76a0bb50e14f3d785cc744c6057b -ExpectExeSha c1b41f9b65f0b2fa7c9a6fbf9f21294c3d0c50e24b8576e57ecfc6d1f17450aa -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Artifact path check (l377 rule, never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l403-layout-sweep-detail
+          path: ${{ runner.temp }}/evidence-dpi
+          retention-days: 5
+          if-no-files-found: warn
+
