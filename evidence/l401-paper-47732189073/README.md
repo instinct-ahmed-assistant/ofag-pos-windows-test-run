@@ -11,9 +11,9 @@ Files, hashes computed from the bytes:
 
 | file | sha256 | size |
 | --- | --- | --- |
-| paper-80mm-page1.png | f63ecc85f9cf02a906041bd43e39f7af5a493b5f5eb1276b30521346b41282e0 | 88841 |
+| paper-80mm-page1.png | f63ecc85f9cf02a906041bd43e39f7af5a493b5f5eb1276b30521346b41282e0 | 88905 |
 | paper-210mm-page1.png | f2110d8c287fa8260ff2e8d00c65892eab84fea797f076b49150e8dd06415e5c | 88841 |
-| print.json | see the file | 5604 |
+| print.json | 5604 bytes | 5604 |
 
 - paper-80mm-page1.png: 640x1268 px at 203 dpi, 80.08 mm x 158.66 mm. The 80 mm receipt from a synthetic sale.
 - paper-210mm-page1.png: 1241x1754 px at 150 dpi, 210.14 mm x 297.01 mm. The same receipt content laid out on A4.
