@@ -382,6 +382,38 @@ function PrintSteps(){
                     Say "DIAG $tag : $mm mm page $idx ($case) item row $($ri+1) the name's ink ends at $([math]::Round($ink,2)) mm and the table's right edge is at $([math]::Round($tableEdge,2)) mm, so the name ends $g mm inside it; the record's own rightmost run box for that row ends at $([math]::Round($recBox,2)) mm"
                     StepCheck ($g -ge -0.3 -and $g -le 3.0) "$tag : $mm mm page $idx item row $($ri+1) the item name ends at the table's right edge: it ends $g mm inside it, and the ceiling is 3.0 mm"
                   }
+                  # l444 (Main, 8:04 PM): the sub-line sits on its own line under the name, so it gets its own band, its own ink
+                  # edge and its own gap against the same border, and its text is printed as the page draws it, laid out from
+                  # the cell's own runs. It is the second thing the lead's fix moves, so it is measured and gated too.
+                  $subTop=-1.0; $subIdx=-1
+                  if($next -gt 0){
+                    for($li2=0;$li2 -lt @($pg.text.line_list).Count;$li2++){
+                      if([math]::Abs([double]$pg.text.line_list[$li2].top_mm - $next) -lt 0.05){
+                        $lt=[string]$pg.text.line_list[$li2].text
+                        if($lt -match '[0-9]{2}[-/.][0-9]{2}[-/.][0-9]{2,4}' -or $lt -match 'PC'){ $subTop=$next; $subIdx=$li2 }
+                      }
+                    }
+                  }
+                  if($subTop -gt 0){
+                    $nnext=-1.0
+                    foreach($t3 in $allTops){ if($t3 -gt $subTop){ if($nnext -lt 0 -or $t3 -lt $nnext){ $nnext=$t3 } } }
+                    $sy1=$subTop+3.2
+                    if($nnext -gt 0){ $sy1=$nnext-0.6 }
+                    $sband=& PictureColumns $img $spm ($subTop-0.8) $sy1 128
+                    $sink=& PictureRightOf $sband 1
+                    $stxt=''
+                    try {
+                      if($rl -and $rl.Count -gt $subIdx){ $stxt=& $VisualOf @($rl[$subIdx]) }
+                      if([string]::IsNullOrWhiteSpace($stxt)){ $stxt=[string]$pg.text.line_list[$subIdx].text }
+                    } catch {}
+                    if($sink -le 0){
+                      Fail "$tag : $mm mm page $idx item row $($ri+1) the sub-line carries no ink in its own band, so its right edge is unmeasured"
+                    } else {
+                      $sg=[math]::Round($tableEdge-$sink,2)
+                      Say "DIAG $tag : $mm mm page $idx ($case) item row $($ri+1) the sub-line reads [$stxt] and its ink ends at $([math]::Round($sink,2)) mm, $sg mm inside the table's right edge"
+                      StepCheck ($sg -ge -0.3 -and $sg -le 3.0) "$tag : $mm mm page $idx item row $($ri+1) the sub-line ends at the table's right edge: it ends $sg mm inside it, and the ceiling is 3.0 mm"
+                    }
+                  }
                 }
                 if($gaps.Count -gt 0){
                   Say "DIAG $tag : $mm mm page $idx ($case) the item name's gap to the table's right edge, row by row: $((@($gaps)) -join ', ') mm"
