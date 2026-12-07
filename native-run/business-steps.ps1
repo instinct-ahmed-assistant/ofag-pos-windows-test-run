@@ -870,6 +870,14 @@ function BizCreditStatement(){
     if(-not $line){ return }
     $nums=@(BizNums $line)
     Say "DIAG ${tag}: numbers read from the line [$($nums -join ' | ')]"
+    if($nums.Count -eq 0){
+      # l441 (Main, 7:02 PM): when the reader finds nothing, print the characters it actually read, so the log names the
+      # separator instead of leaving a count for the next reader to explain. This is the diagnostic that would have made
+      # the last failure a one-line read instead of an investigation.
+      $seen=@()
+      foreach($ch in ([string]$line).ToCharArray()){ $cc=[int]$ch; if($cc -gt 127){ $seen += ('U+{0:X4}' -f $cc) } }
+      Say "DIAG ${tag}: the reader found no number in that line; the non-ASCII characters it actually read are: $((@($seen | Select-Object -Unique)) -join ' ') (decimal separators are U+002E and U+066B, thousands separators U+002C and U+066C, Arabic-Indic digits run U+0660 to U+0669 and U+06F0 to U+06F9)"
+    }
     Check ($nums.Count -eq 4) "${tag}: the line carries four numbers, opening, debit, credit and closing ($($nums.Count) read)"
     if($nums.Count -ne 4){ return }
     $calc=[math]::Round($nums[0]+$nums[1]-$nums[2],2)
