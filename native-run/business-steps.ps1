@@ -674,7 +674,7 @@ function BizPharmacyIdentity(){
     $nm2=ById $w 'OpsReceiptName' 6; $ph2=ById $w 'OpsReceiptPhone' 6
     $n1=$(if($nm2){BizFieldValue $nm2}else{'(missing)'}); $p1=$(if($ph2){BizFieldValue $ph2}else{'(missing)'})
     Say "DIAG identity: after reset name=[$n1] phone=[$p1]"; Shot 'biz-identity-placeholder'
-    $hint=(($n1 -eq '' -or $n1 -like '*اسم الصيدلية*') -and ($p1 -eq '' -or $p1 -like '*01xxxxxxxxx*'))
+    $hint=(($n1 -eq '' -or $n1 -like '*صيدلية تجريبية*') -and ($p1 -eq '' -or $p1 -like '*01000000000*'))
     Check ($hint -and (($n1 -ne $n0) -or ($p1 -ne $p0))) "identity: a profile with no stored identity holds no real name or phone, and the value differs from the approved state (name=[$n1] phone=[$p1])"
     $rs=[string](StateCmd 'identity' 'approved'); Say "DIAG identity: restore [$rs]"
     Check ($rs -like '*identity=approved*') 'identity: the approved values are stored again after the picture'
