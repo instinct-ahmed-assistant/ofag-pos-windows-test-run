@@ -1,0 +1,17 @@
+name: "YAML gate: every workflow file must parse before it can be dispatched (one unquoted colon in a step name stops the whole queue)"
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every workflow file and print file, line and column for any that does not
+        run: |
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          python3 tools/yaml-gate.py .

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Block a push that would leave GitHub unable to load a workflow file.
+# A file that does not parse is refused whole: the run record gets zero jobs and
+# 0.0s, and nothing dispatches until someone notices (commit 8abeb13).
+# Enable once per clone: git config core.hooksPath .githooks
+set -e
+root=$(git rev-parse --show-toplevel)
+exec python3 "$root/tools/yaml-gate.py" "$root"
