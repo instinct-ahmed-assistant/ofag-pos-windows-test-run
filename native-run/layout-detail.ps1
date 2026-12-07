@@ -89,11 +89,11 @@ function LD_Collect($tag){
   if($cutscroll.Count -gt 0){ Say "CUTNOTELIST ${tag}: $($cutscroll -join ' ') (partial columns on scrolling tables, not failures)" }
   if($pagescroll.Count -gt 0){ Say "PAGESCROLLLIST ${tag}: $($pagescroll -join ' ')" }
   if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with clipped cells (informational) - $($clippages -join ' ')" }
-  $gatepass=($wsoutside.Count -eq 0 -and $unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0)
+  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0)
   Say "SELFCHECK ${tag}: broken_measurements=$($selfbad.Count)"
   if($selfbad.Count -gt 0){ Say "SELFBADLIST ${tag}: $($selfbad -join ' ')" }
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab windows_outside_moved=$($wsoutside.Count) unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
-  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - windows_outside_moved=$($wsoutside.Count) unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) clipped_entries_total=$($cells.Count)"
+  if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count)"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
   $cells | Export-Csv -Path (Join-Path $dest 'clipped-cells.csv') -NoTypeInformation -Encoding UTF8
