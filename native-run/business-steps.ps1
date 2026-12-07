@@ -913,19 +913,30 @@ function CreditOwnerBack($tag){
   if($st -ne 'tabs'){ Say "FAIL ${tag}: the owner could not sign back in (state $st), so the cashier cases stop here"; $script:fails++; return $false }
   Start-Sleep 2
   return $true }
-function CreditPhysClick($el,$tag){
-  # l446c: one real left click at the control's centre, the way a person presses it, so the app's own Click handler runs
+function CreditPressSwitch($el,$tag){
+  # l446d (Main, 11:45 PM): run 47920824861 refused the click with "the control is not inside the app window". The box sits far
+  # down the administration page, so the press is made in two steps and the geometry is printed either way: focus first, which
+  # makes the page scroll the control into view and finish laying it out, then a real left click if it is on screen, and a Space
+  # press on the focused box if it is not. Both are real presses that raise the app's Click handler, unlike TogglePattern.
   try{
-    $r=$el.Current.BoundingRectangle
-    if(-not ($r.Width -gt 2 -and $r.Height -gt 2)){ Say "FAIL ${tag}: the control's box is empty ($($r.Width)x$($r.Height)), so no click was attempted"; $script:fails++; return $false }
-    if(-not (InWin $el)){ Say "FAIL ${tag}: the control is not inside the app window, so no click was attempted"; $script:fails++; return $false }
-    $x=(SafeI ($r.X+$r.Width/2)); $y=(SafeI ($r.Y+$r.Height/2))
-    [void](BringFg); Start-Sleep -Milliseconds 200; [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250
-    [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 400
-    Say "STEP ${tag}: physical left click on the owner's credit switch at ($x,$y)"
+    $r0=$el.Current.BoundingRectangle
+    Say "DIAG ${tag}: the owner's credit switch before the press is at $((SafeI $r0.X)),$((SafeI $r0.Y)) $((SafeI $r0.Width))x$((SafeI $r0.Height)), inside the window=$([bool](InWin $el)), offscreen=$([bool]$el.Current.IsOffscreen)"
+    [void](BringFg); $el.SetFocus(); Start-Sleep -Milliseconds 600
+    $r1=$el.Current.BoundingRectangle
+    $inWin=[bool](InWin $el)
+    Say "DIAG ${tag}: after focus the box is at $((SafeI $r1.X)),$((SafeI $r1.Y)) $((SafeI $r1.Width))x$((SafeI $r1.Height)), inside the window=$inWin, offscreen=$([bool]$el.Current.IsOffscreen)"
+    if($inWin){
+      $x=(SafeI ($r1.X+$r1.Width/2)); $y=(SafeI ($r1.Y+$r1.Height/2))
+      [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250
+      [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+      Say "STEP ${tag}: physical left click on the owner's credit switch at ($x,$y)"
+    } else {
+      [System.Windows.Forms.SendKeys]::SendWait(' ')
+      Say "STEP ${tag}: the box is not on screen even after focus, so it was pressed with Space while focused (a real press on a focused checkbox, which raises the same Click handler)"
+    }
+    Start-Sleep -Milliseconds 600
     return $true
-  }catch{ Say "FAIL ${tag}: the click could not be made: $($_.Exception.Message)"; $script:fails++; return $false } }
+  }catch{ Say "FAIL ${tag}: the press could not be made: $($_.Exception.Message)"; $script:fails++; return $false } }
 function CreditSwitchSaved($tag,$wantState){
   # l446c: leave the page and open it again. A control that reads the wanted state here was saved by the app; one that snaps back
   # was only drawn, which is what run 47913670973 measured without this check and reported as a cashier case failure.
@@ -958,7 +969,7 @@ function CreditSwitchSet($tag,$want){
     # and UI Automation's TogglePattern flips IsChecked without raising Click. Run 47913670973 proved the difference: the box read
     # [On] after the toggle, the app's own credit line never appeared, and the next fresh page load read [Off] again, so nothing was
     # saved and the cashier's till was right to carry no tick.
-    if(-not (CreditPhysClick $box $tag)){ return $false }
+    if(-not (CreditPressSwitch $box $tag)){ return $false }
     $pressed=$true
     Start-Sleep 2 }
   $after='unreadable'
