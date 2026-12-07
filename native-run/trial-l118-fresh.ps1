@@ -7,7 +7,7 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''; $script:pixelClaims=0; $script:pixelRefused=0
 # l429 (Main, 1:06 PM): every file this run saves carries this token, so a second run in the same evidence directory writes its own files instead of failing on the first run's names.
 # The CI run id when there is one, the local clock when there is not.
 $script:runTok=if($env:GITHUB_RUN_ID){ 'r'+$env:GITHUB_RUN_ID } else { (Get-Date).ToString('yyyyMMddTHHmm') }
@@ -18,7 +18,7 @@ function Say($m,$nocount=$false){ $l=(Get-Date -Format o)+' '+$m; Add-Content -P
   # l377 (main's rule after two runs were killed at the step timeout with no summary): a running verdict every
   # 120 s, written by the logging function itself, so a timeout always leaves the state of the run in the log and
   # the verdict is read from the lines that exist rather than from a single print at the end.
-  try{ if(((Get-Date)-$script:lastVerdict).TotalSeconds -ge 120){ $script:lastVerdict=Get-Date; $vl=(Get-Date -Format o)+(' RESULT-RUNNING fails={0} halt={1} everHalted={2} notexecuted={3} abort={4} elapsed={5}s' -f $script:fails,$script:halt,$script:everHalted,$script:notexec,$script:abort,[int]((Get-Date)-$script:t0).TotalSeconds); Add-Content -Path $log -Value $vl; Write-Host $vl } }catch{} }
+  try{ if(((Get-Date)-$script:lastVerdict).TotalSeconds -ge 120){ $script:lastVerdict=Get-Date; $vl=(Get-Date -Format o)+(' RESULT-RUNNING fails={0} halt={1} everHalted={2} notexecuted={3} abort={4} elapsed={5}s pixel_claims={6} pixel_refused={7}' -f $script:fails,$script:halt,$script:everHalted,$script:notexec,$script:abort,[int]((Get-Date)-$script:t0).TotalSeconds,$script:pixelClaims,$script:pixelRefused); Add-Content -Path $log -Value $vl; Write-Host $vl } }catch{} }
 # l426 (Main, 11:48): one place that reports a closed gate, so the run's last line can name every one of them without a second list
 # to keep in sync with the gates themselves. The wording is the shape print-steps.ps1:340 uses: the flag and the value it read.
 function GateOff($flag,$what){
@@ -93,7 +93,7 @@ function WriteVerdict($tag){
     if($script:haltWhy){ $tag="$tag; halt: $($script:haltWhy)" }
     $gl=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
     $st=BlockResult $script:fails $script:notexec
-    $line="VERDICT $st fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$gl] ($tag)"
+    $line="VERDICT $st fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$gl] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused) ($tag)"
     Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Value $line -Encoding UTF8
     $script:verdictWritten=$true
     Say $line
@@ -477,7 +477,18 @@ function Logout(){
     if($lb){ Say 'PASS logout: locked with the keyboard shortcut (login box is back); the UIA lookup of the button failed, see DIAG FindLogout lines'; return $true }
     Say 'FAIL LogoutButton not found and the shortcut did not show the login box'; $script:fails++; Halt 'logout'; return $false }
   try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3; Say 'STEP logout invoked' }catch{ Say "FAIL logout invoke failed: $($_.Exception.Message)"; $script:fails++; Halt 'logout'; return $false }
-  $m=FindModal; if($m){ Say "INFO modal after logout: title=[$($m.Current.Name)] text=[$((@(WinBoxStatics $m)) -join ' / ')]"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }; return $true }
+  $m=FindModal; if($m){ Say "INFO modal after logout: title=[$($m.Current.Name)] text=[$((@(WinBoxStatics $m)) -join ' / ')]"; Shot 'dlg-logout'; Halt 'unexpected modal after logout (not answered blindly)'; return $false }
+  # Main, 3:36 PM: the l434 sweep lost two minutes to five "login ids not found" lines that could not say what was on screen. Every sign-out
+  # now proves the login screen came back, and when it does not, the probe names the windows, reads any dialog and prints what the login fields
+  # actually contain, so the next run can say whether the harness was typing into a screen that had moved or the app failed to draw it.
+  $n=WaitLoginScreen 15
+  if($n -ge 3){ $null=LoginProbe 'after-logout' $false; return $true }
+  Say "INFO logout: the login screen was not complete 15 s after the sign-out ($n of 3 ids present); probing in full"
+  $n2=WaitLoginScreen 6
+  if($n2 -ge 3){ Say 'INFO logout: the login screen came back late, between 15 and 21 s after the sign-out; the logout is treated as done'; $null=LoginProbe 'after-logout-late' $false; return $true }
+  $null=LoginProbe 'after-logout-missing' $true
+  Say "FAIL logout: the login screen did not come back after the sign-out ($n2 of 3 login ids present after 21 s); reported by name here instead of leaving the next sign-in to report missing ids"
+  $script:fails++; return $false }
 # Scroll the page so the whole unassigned panel (title, note, total, header and ALL rows) is inside the window, proven by bounds, then capture.
 function PanelFit($win){ $g=Pick 'SupUnassignedGrid' 3; if(-not $g){ return @{ ok=$false; why='grid not found' } }; $rows=@(Rows 'SupUnassignedGrid'); if($rows.Count -lt 1){ return @{ ok=$false; why='no rows' } }
   $wb=$win.Current.BoundingRectangle; $bottom=$wb.Y+$wb.Height-4; $last=$rows[$rows.Count-1].Current.BoundingRectangle; $ok=($last.Y+$last.Height -le $bottom) -and (-not $rows[$rows.Count-1].Current.IsOffscreen) -and ($last.Height -gt 0)
@@ -746,7 +757,7 @@ function TypeSecret($text,$fgCheck,$send){ if([string]::IsNullOrEmpty([string]$t
 function LoginPlan($typedOk,$tabsVisible,$modalUp,$attempt){ if($tabsVisible){ return 'pass' }; if(-not $typedOk){ if($attempt -lt 2){ return 'retry' } else { return 'fail-typing' } }; if($modalUp){ return 'credential-rejected' }; return 'fail-no-tabs' }
 function Login($user,$pw,$tag){
   $u=ById $main 'LoginUsername' 20; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
-  if(-not ($u -and $pb -and $lb)){ Say "FAIL $tag login ids not found"; $script:fails++; Halt "$tag login"; return $false }
+  if(-not ($u -and $pb -and $lb)){ $null=LoginProbe "$tag-login-miss" $true; Say "FAIL $tag login ids not found"; $script:fails++; Halt "$tag login"; return $false }
   for($attempt=1;$attempt -le 2;$attempt++){
     $fg0=BringFg; $caps=(([M.W]::GetKeyState(0x14) -band 1) -eq 1); if($caps){ [System.Windows.Forms.SendKeys]::SendWait('{CAPSLOCK}'); Start-Sleep -Milliseconds 200 }
     $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user)
@@ -800,6 +811,36 @@ function WinList($tag){ $n=0; foreach($w in @(AllWinsDeep)){ $n++; try{ $r=$w.Cu
   $c=0; foreach($w in @($AE::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ $c++; if($c -le 30){ try{ Say "DIAG $tag desktop pid=$($w.Current.ProcessId) class=[$($w.Current.ClassName)] name=[$($w.Current.Name)]" }catch{} } } }
 # mandatory on every failure that involves a window: full-screen shot, window list, UIA dump of every window of the process, any message-box statics
 function FailDiag($tag){ try{ Shot "FAILDIAG-$tag" }catch{}; try{ WinList $tag }catch{}; try{ $i=0; foreach($w in @(AllWinsDeep)){ $i++; Dump $w "FAILDIAG-$tag-win$i" } }catch{}; try{ foreach($w in @(AllWinsDeep)){ if($w.Current.ClassName -eq '#32770'){ Say "DIAG $tag message box [$($w.Current.Name)] texts: $((@(WinBoxStatics $w)) -join ' | ')" } } }catch{} }
+# Main, 3:36 PM: a sign-in that cannot find the login ids has to say what is actually on screen. The l434 sweep spent two minutes on
+# five "login ids not found" lines with no picture and no window dump, so nobody could tell whether the harness was typing into a screen
+# that had moved or the app had failed. This probe names the app's top-level windows, reads any dialog with its title and body, prints what
+# the login screen's own fields contain (the password as a length only, never a value), and says by name when the cached main window element
+# has gone stale, because every id lookup in this driver goes through it.
+function LoginProbe($tag,$full){
+  try{ $ws=@(TopWins $p.Id); $names=@(); foreach($w in $ws){ try{ $names+="[$($w.Current.Name)|$($w.Current.ClassName)]" }catch{ $names+='[unreadable]' } }
+    Say "DIAG $tag windows: $(@($ws).Count) top-level window(s) of the app: $($names -join ' ')" }catch{ Say "DIAG $tag windows: enumeration failed: $($_.Exception.Message)" }
+  $md=FindModal
+  if($md){ try{ Say "DIAG $tag dialog open: title=[$($md.Current.Name)] text=[$((@(WinBoxStatics $md)) -join ' / ')]" }catch{ Say "DIAG $tag dialog open and unreadable: $($_.Exception.Message)" } }
+  else { Say "DIAG $tag no #32770 dialog is open" }
+  $seen=0
+  foreach($id in 'LoginUsername','LoginPassword','LoginButton'){
+    $e=ById $main $id 2
+    if(-not $e){ Say "DIAG $tag field $id is NOT in the main window tree"; continue }
+    $seen++
+    $r=$e.Current.BoundingRectangle; $v=''
+    try{ $v=[string]$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}
+    if($id -eq 'LoginPassword'){ $shown="value_length=$($v.Length)" } else { $shown="value=[$v]" }
+    Say ("DIAG {0} field {1}: x={2} y={3} w={4} h={5} offscreen={6} enabled={7} {8}" -f $tag,$id,(SafeI $r.X),(SafeI $r.Y),(SafeI $r.Width),(SafeI $r.Height),$e.Current.IsOffscreen,$e.Current.IsEnabled,$shown) }
+  Say "DIAG $tag login screen: $seen of 3 ids present (LoginUsername, LoginPassword, LoginButton)"
+  try{ $mr=$main.Current.BoundingRectangle; Say "DIAG $tag cached main window readable: name=[$($main.Current.Name)] rect=$((SafeI $mr.X)),$((SafeI $mr.Y)) $((SafeI $mr.Width))x$((SafeI $mr.Height))" }
+  catch{ Say "DIAG $tag cached main window element is STALE (reading it threw), so every id lookup through it is blind: $($_.Exception.Message)" }
+  if($full){ try{ FailDiag "$tag-login" }catch{ Say "INFO $tag FailDiag failed: $($_.Exception.Message)" } }
+  return $seen }
+# how many of the three login ids are in the main window right now, waiting up to $sec for all three
+function WaitLoginScreen($sec){ $end=(Get-Date).AddSeconds($sec); $n=0
+  do{ $n=0; foreach($id in 'LoginUsername','LoginPassword','LoginButton'){ if(ById $main $id 0){ $n++ } }
+      if($n -ge 3){ return $n }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
+  return $n }
 function WinBoxStatics($w){ $o=@(); try{
     # l431 (Main, 1:25 PM and 1:45 PM): a system MessageBox body is not a Text control - the controls line of every run read Pane:65535 with the body in its name - so a
     # Text-only read was blind to every MessageBox body in every run of every build. Both control types are read now, Text first, and every value is carried as a string.
@@ -1253,7 +1294,7 @@ if(Login 'owner' $pwOwner 'owner'){
   # has never executed. This early block runs the journey on a fresh launch, before print, staff and credit, so one dispatch gives us the shift evidence and proves the guard itself.
   # It is additive: nothing else in the script changes, no block is reordered, and the journey itself is untouched. It needs only what the two blocks above it need: the owner login
   # this point already holds, the seeded database from startup, and $pwCash. It creates its own users and, when the roles section did not run, creates cashier1 itself.
-  if($env:POS_JOURNEYS_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'journeys-steps.ps1'); [void](JourneySteps); try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; Say "RESULT $(BlockResult $script:fails $script:notexec) journeys-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; WriteVerdict 'journeys-only'; exit (Verdict) } else { GateOff 'POS_JOURNEYS_ONLY' 'the journeys-only single-step run' }
+  if($env:POS_JOURNEYS_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'journeys-steps.ps1'); [void](JourneySteps); try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; Say "RESULT $(BlockResult $script:fails $script:notexec) journeys-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused)"; WriteVerdict 'journeys-only'; exit (Verdict) } else { GateOff 'POS_JOURNEYS_ONLY' 'the journeys-only single-step run' }
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
   if($env:OFAG_PRINT -ne '0'){ $pf0=$script:fails; $pn0=$script:notexec; try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; $pdf=$script:fails-$pf0; $pdn=$script:notexec-$pn0; Say "RESULT $(BlockResult $pdf $pdn) print fails=$pdf notexecuted=$pdn gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
@@ -2135,7 +2176,7 @@ try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
 Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
 $closedGateList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
-if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) gates_closed=[$closedGateList]"; WriteVerdict 'run'; exit 1 }
-elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList]: every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; WriteVerdict 'run'; exit 2 }
-else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList]: all assertions passed"; WriteVerdict 'run'; exit 0 }
+if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused)"; WriteVerdict 'run'; exit 1 }
+elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused): every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; WriteVerdict 'run'; exit 2 }
+else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused): all assertions passed"; WriteVerdict 'run'; exit 0 }
 
