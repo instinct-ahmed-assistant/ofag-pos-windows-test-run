@@ -1347,6 +1347,16 @@ if(Login 'owner' $pwOwner 'owner'){
     $cb=Join-Path $PSScriptRoot 'business-steps.ps1'
     if(-not (Test-Path $cb)){ Say 'NOTEXECUTED credit-run: business-steps.ps1 not found' } else {
       . $cb
+      # l438 (Main, 5:10 PM): the staff block now ends with the owner signed in, so this Login found no login screen and
+      # halted the credit block on run 47844514586. The precondition this block needs is a signed-out app, so it is
+      # established here rather than assumed: sign out only when the app is not already on the login screen, then sign in.
+      try{
+        if(ById $main 'LoginUsername' 3){ Say 'INFO credit-run: the app is already on the login screen, so there is nothing to sign out' }
+        else {
+          $cui=[string](StateCmd 'uistate' 'x'); if($cui){ Say "INFO credit-run: the app is signed in at the end of the staff block [$cui]; signing out so the owner signs in from the login screen" }
+          [void](Logout)
+        }
+      }catch{ Say "INFO credit-run: the sign-out before the owner failed: $($_.Exception.Message); the sign-in below reports what it finds" }
       if(Login 'owner' $pwOwner 'credit-owner'){ Start-Sleep 2
         $csh=[string](ValTxt 'ShiftStatusLabel'); Say "INFO credit-run: shift line at sign-in [$csh]"
         if($csh -like '*لا توجد وردية*'){
