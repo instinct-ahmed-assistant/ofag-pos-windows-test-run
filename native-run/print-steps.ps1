@@ -410,6 +410,53 @@ function PrintSteps(){
               StepCheck ($spread -le 4.0) "$tag : $mm mm page $idx the $blk block is one group at the right margin: its $($g.Count) lines end at $((@($rs | ForEach-Object { [math]::Round($_,2) })) -join ', ') mm, a spread of $([math]::Round($spread,2)) mm"
             }
           }
+          # l441 (Main, 6:05 PM, the lead's spec): the returns paragraph now rides the store band's right alignment and
+          # nothing measured it. The block is delimited from the record and never from its wording: it runs from the last
+          # totals line above the barcode caption to the barcode caption itself, and every non-empty line between them is a
+          # returns line. Each line's text is printed so a wrong pick shows in the log, and its right edge is compared with
+          # the printable margin in the unit this page established above: the record's boxes are millimetres, and the DIP
+          # factor is used only on a page that proves it is DIP. A block that cannot be delimited, or a line with no run box,
+          # is a named measurement fault that skips these checks.
+          if($null -ne $unitK){
+            $lineList=@($pg.text.line_list)
+            $rid=''
+            try{ $rid=[string](@($flds | Where-Object { [string]$_.field -eq 'invoice number' })[0].value) }catch{}
+            $bcTop=$null
+            if($rid -ne ''){ foreach($ln in $lineList){ if(([string]$ln.text).Trim() -eq $rid){ $bcTop=[double]$ln.top_mm } } }
+            $totTop=$null
+            if($null -ne $bcTop){ foreach($ln in $lineList){ if(([double]$ln.top_mm -lt $bcTop) -and (([string]$ln.text) -match '\d+\.\d\d')){ $totTop=[double]$ln.top_mm } } }
+            if(($null -eq $bcTop) -or ($null -eq $totTop)){
+              Fail "$tag : $mm mm page $idx the returns block could not be delimited (barcode caption top $(if($null -eq $bcTop){'not found'}else{"$([math]::Round($bcTop,2)) mm"}), last totals line top $(if($null -eq $totTop){'not found'}else{"$([math]::Round($totTop,2)) mm"})), so the returns placement was not measured"
+            } else {
+              $ridx=@()
+              for($i=0; $i -lt $lineList.Count; $i++){
+                $ln=$lineList[$i]; $tp=[double]$ln.top_mm
+                if(($tp -gt $totTop) -and ($tp -lt $bcTop) -and (([string]$ln.text).Trim().Length -gt 0)){ $ridx+=$i } }
+              if($ridx.Count -eq 0){
+                Fail "$tag : $mm mm page $idx carries no line between the last totals line at $([math]::Round($totTop,2)) mm and the barcode caption at $([math]::Round($bcTop,2)) mm, so the returns placement was not measured"
+              } else {
+                Say "DIAG $tag : $mm mm page $idx ($case) returns block between the last totals line at $([math]::Round($totTop,2)) mm and the barcode caption at $([math]::Round($bcTop,2)) mm carries $($ridx.Count) line(s): $((@($ridx | ForEach-Object { '[' + ([string]$lineList[$_].text) + ']' })) -join ' ')"
+                $rrows=@()
+                foreach($i in $ridx){
+                  $ln=$lineList[$i]
+                  $runs=@(); if($i -lt $runList.Count){ $runs=@($runList[$i]) }
+                  $xs=@($runs | ForEach-Object { [double]$_.x1 })
+                  if($xs.Count -eq 0){
+                    Fail "$tag : $mm mm page $idx the returns line [$([string]$ln.text)] at $([math]::Round([double]$ln.top_mm,2)) mm carries no run box in the record, so its place against the right margin is unmeasured"
+                    continue }
+                  $rrows+=[pscustomobject]@{ text=[string]$ln.text; top=[double]$ln.top_mm; right=(($xs | Measure-Object -Maximum).Maximum)*$unitK } }
+                foreach($r in $rrows){
+                  $short=$pRight-$r.right
+                  Say "DIAG $tag : $mm mm page $idx ($case) returns line [$($r.text)] at $([math]::Round($r.top,2)) mm ends at $([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from the right margin at $([math]::Round($pRight,2)) mm"
+                  StepCheck ($short -le 3.0) "$tag : $mm mm page $idx the returns line [$($r.text)] ends within 3 mm of the right margin ($([math]::Round($r.right,2)) mm, $([math]::Round($short,2)) mm from it)"
+                  StepCheck ($short -ge -0.5) "$tag : $mm mm page $idx the returns line [$($r.text)] does not run past the right margin (it ends $([math]::Round($short,2)) mm inside it)" }
+                if($rrows.Count -gt 1){
+                  $rs=@($rrows | ForEach-Object { [double]$_.right })
+                  $spread=($rs | Measure-Object -Maximum).Maximum - ($rs | Measure-Object -Minimum).Minimum
+                  StepCheck ($spread -le 4.0) "$tag : $mm mm page $idx the returns block is one group at the right margin: its $($rrows.Count) lines end at $((@($rs | ForEach-Object { [math]::Round($_,2) })) -join ', ') mm, a spread of $([math]::Round($spread,2)) mm" }
+              }
+            }
+          }
         } catch { Fail "$tag : $mm mm page $idx the store block and footer placement could not be read from the record: $($_.Exception.Message)" }
         foreach ($n in @($pg.numbers)) {
           StepCheck ([bool]$n.found) "$tag : $mm mm $($n.what) [$($n.text)] is on the paper ($($n.how)) at $($n.y_mm) mm"
