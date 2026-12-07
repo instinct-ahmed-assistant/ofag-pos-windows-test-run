@@ -913,6 +913,30 @@ function CreditOwnerBack($tag){
   if($st -ne 'tabs'){ Say "FAIL ${tag}: the owner could not sign back in (state $st), so the cashier cases stop here"; $script:fails++; return $false }
   Start-Sleep 2
   return $true }
+function CreditPhysClick($el,$tag){
+  # l446c: one real left click at the control's centre, the way a person presses it, so the app's own Click handler runs
+  try{
+    $r=$el.Current.BoundingRectangle
+    if(-not ($r.Width -gt 2 -and $r.Height -gt 2)){ Say "FAIL ${tag}: the control's box is empty ($($r.Width)x$($r.Height)), so no click was attempted"; $script:fails++; return $false }
+    if(-not (InWin $el)){ Say "FAIL ${tag}: the control is not inside the app window, so no click was attempted"; $script:fails++; return $false }
+    $x=(SafeI ($r.X+$r.Width/2)); $y=(SafeI ($r.Y+$r.Height/2))
+    [void](BringFg); Start-Sleep -Milliseconds 200; [void][M.U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 250
+    [M.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 120; [M.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 400
+    Say "STEP ${tag}: physical left click on the owner's credit switch at ($x,$y)"
+    return $true
+  }catch{ Say "FAIL ${tag}: the click could not be made: $($_.Exception.Message)"; $script:fails++; return $false } }
+function CreditSwitchSaved($tag,$wantState){
+  # l446c: leave the page and open it again. A control that reads the wanted state here was saved by the app; one that snaps back
+  # was only drawn, which is what run 47913670973 measured without this check and reported as a cashier case failure.
+  if(-not (NavTo @('البيع','Sales') "$tag-away" 'StockGrid')){ Say "NOTEXECUTED ${tag}: the till did not open for the reload, so the saved state is unmeasured"; return $false }
+  if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') "$tag-reload" 'CashierCreditBox')){ Say "NOTEXECUTED ${tag}: the administration page did not open again, so the saved state is unmeasured"; return $false }
+  $b2=ById $main 'CashierCreditBox' 4
+  if(-not $b2){ Say "NOTEXECUTED ${tag}: CashierCreditBox is not in the tree after the reload, so the saved state is unmeasured"; return $false }
+  $s2='unreadable'
+  try{ $s2=[string]$b2.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{}
+  Say "DIAG ${tag}: the owner's credit switch reads [$s2] after the page was left and opened again (wanted [$wantState])"
+  return ($s2 -eq $wantState) }
 function CreditSwitchSet($tag,$want){
   # l446b: the owner's page is only in an owner's rail, and NavTo halts the block when the item is not there, so the session is
   # checked before the navigation rather than discovered by it. A diagnostic case must not be able to stop the block it lives in.
@@ -925,17 +949,30 @@ function CreditSwitchSet($tag,$want){
   $box=ById $main 'CashierCreditBox' 4
   if(-not $box){ Say "NOTEXECUTED ${tag}: CashierCreditBox is not in the tree on the administration page, so this case is unmeasured"; return $false }
   $wantState=$(if($want){ 'On' } else { 'Off' })
+  $wantMsg=$(if($want){ 'تم السماح للكاشير بالبيع الآجل.' } else { 'تم منع الكاشير من البيع الآجل.' })
   $now='unreadable'
   try{ $now=[string]$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{ Say "FAIL ${tag}: the credit switch's state could not be read: $($_.Exception.Message)"; $script:fails++; return $false }
+  $pressed=$false
   if($now -ne $wantState){
-    try{ $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }catch{ Say "FAIL ${tag}: toggling the owner's credit switch: $($_.Exception.Message)"; $script:fails++; return $false }
+    # l446c (Main, 11:10 PM): a real left click, because the app's handler is on Click (MainWindow.xaml:1113, Click="CashierCredit_Click")
+    # and UI Automation's TogglePattern flips IsChecked without raising Click. Run 47913670973 proved the difference: the box read
+    # [On] after the toggle, the app's own credit line never appeared, and the next fresh page load read [Off] again, so nothing was
+    # saved and the cashier's till was right to carry no tick.
+    if(-not (CreditPhysClick $box $tag)){ return $false }
+    $pressed=$true
     Start-Sleep 2 }
   $after='unreadable'
   try{ $after=[string]$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{}
   $msg=ValTxt 'StatusLabel'
   Say "DIAG ${tag}: the owner's credit switch read [$now], was set to [$wantState], and now reads [$after]; the app's own line after the press is [$msg]"
   Check ($after -eq $wantState) "${tag}: the owner's credit switch reads $wantState after it was set (it read $now before)"
-  return ($after -eq $wantState) }
+  # the app's own message is what proves its handler ran, and a fresh page load is what proves the setting was saved rather than
+  # only drawn. Both are required: a control that reads On while the database says off is the exact trap this case fell into.
+  if($pressed){ Check ($msg -like "*$wantMsg*") "${tag}: the app's own line after the press is its credit message, so its handler ran ([$msg])" }
+  else { Say "INFO ${tag}: the switch already read $wantState, so no press was needed and no app message is expected; the app's line reads [$msg]" }
+  $saved=CreditSwitchSaved $tag $wantState
+  Check $saved "${tag}: the switch still reads $wantState after the page is left and opened again, so the setting was saved"
+  return ($after -eq $wantState -and $saved) }
 function CreditTickAs($user,$pw,$tag){
   # l446 (Main, 10:00 PM): one reading of the till's credit tick for one account. The app draws PayOnCredit Collapsed when the
   # person may not sell on credit (MainWindow.cs sets its Visibility from CanSellOnCredit), and a collapsed control is not in the
