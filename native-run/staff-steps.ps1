@@ -400,7 +400,13 @@ function StaffSteps(){
   if(-not (Logout)){ return }
   $s4=StLoginTry 'natcash1' $rstC 'cashier-reset'; Check ($s4 -eq 'forced') "staff: after the owner's reset the cashier is forced to choose a new password again (state $s4)"
   if($s4 -eq 'forced'){ $chg3=StChangeForced $ownC2 'cashier2'; Check $chg3 'staff: the cashier signs in after choosing the new password'
-    if($chg3){ $pc2=StProbe 'cashier-after-reset'; Check ($pc2 -match 'purchasing=allowed') 'staff: the cashier keeps the personal permission after the reset'; [void](Logout) } else { StRecover; return } }
+    if($chg3){ $pc2=StProbe 'cashier-after-reset'; Check ($pc2 -match 'purchasing=allowed') 'staff: the cashier keeps the personal permission after the reset'
+      # l446 (Main, 10:00 PM): natcash1's current password is set here and nowhere else in the run, so it is handed to the credit
+      # block, which signs in as this cashier to read the credit tick with the owner's switch off and then on. Handed over rather
+      # than guessed: the credit block prints this account's name and says when no credential was handed to it.
+      $script:creditCashierUser='natcash1'; $script:creditCashierPw=$ownC2
+      Say "INFO staff: natcash1 signs in with the password this block set; that account is handed to the credit block, which reads the credit tick as a cashier"
+      [void](Logout) } else { StRecover; return } }
   elseif($s4 -eq 'tabs'){ StRecover; return }
   $s5=StLoginTry 'natmgr1' $ownM 'manager-disabled'; Check ($s5 -eq 'rejected') "staff: the disabled manager cannot sign in (state $s5)"
   if($s5 -eq 'tabs' -or $s5 -eq 'forced'){ StRecover; return }

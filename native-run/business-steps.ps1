@@ -886,6 +886,85 @@ function BizCreditStatement(){
   }catch{ Say "FAIL ${tag}: $($_.Exception.Message)"; $script:fails++ }
 }
 
+function CreditSignIn($user,$pw,$tag){
+  # l446 (Main, 10:00 PM): a sign-in that classifies instead of halting, so a cashier account that cannot sign in is a named
+  # state rather than the end of the block. 'tabs' means signed in; every other state is printed with what the app showed.
+  $u=ById $main 'LoginUsername' 15; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
+  if(-not ($u -and $pb -and $lb)){ Say "INFO ${tag}: the login ids are not in the tree, so [$user] was not signed in"; return 'noids' }
+  [void](BringFg); try{ $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user) }catch{}
+  $pb.SetFocus(); Start-Sleep -Milliseconds 400
+  [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
+  $tr=TypeSecret $pw { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }
+  Say "DIAG ${tag}: typed $($tr.typed)/$($tr.expected) characters into the password box for [$user]"
+  if(-not $tr.ok){ return 'typing' }
+  try{ $lb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO ${tag}: the sign-in press failed: $($_.Exception.Message)"; return 'noinvoke' }
+  Start-Sleep 4
+  $md=FindModal
+  if($md){ $txt=@(WinBoxStatics $md); Say "INFO ${tag}: the app refused the sign-in for [$user] [$($txt -join ' / ')]"; try{ $md.SetFocus() }catch{}; Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 800; return 'refused' }
+  $t=ById $main 'Tabs' 10; if($t -and -not $t.Current.IsOffscreen){ Say "PASS ${tag}: [$user] is signed in"; return 'tabs' }
+  Say "INFO ${tag}: after the press for [$user] there are neither tabs nor a dialog, so the state is unknown"
+  return 'unknown' }
+function CreditSwitchSet($tag,$want){
+  # l446 (Main, 10:00 PM): the owner's own credit switch, set from the administration page, with the app's own line after the press.
+  # CashierCreditBox is the control MainWindow.cs reads to decide whether a cashier's till carries the tick at all.
+  if(-not (NavTo @('الإدارة والنسخ الاحتياطي','Administration and backup') $tag 'CashierCreditBox')){
+    Say "NOTEXECUTED ${tag}: the administration page did not show the owner's credit switch, so this case is unmeasured"; return $false }
+  $box=ById $main 'CashierCreditBox' 4
+  if(-not $box){ Say "NOTEXECUTED ${tag}: CashierCreditBox is not in the tree on the administration page, so this case is unmeasured"; return $false }
+  $wantState=$(if($want){ 'On' } else { 'Off' })
+  $now='unreadable'
+  try{ $now=[string]$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{ Say "FAIL ${tag}: the credit switch's state could not be read: $($_.Exception.Message)"; $script:fails++; return $false }
+  if($now -ne $wantState){
+    try{ $box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }catch{ Say "FAIL ${tag}: toggling the owner's credit switch: $($_.Exception.Message)"; $script:fails++; return $false }
+    Start-Sleep 2 }
+  $after='unreadable'
+  try{ $after=[string]$box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }catch{}
+  $msg=ValTxt 'StatusLabel'
+  Say "DIAG ${tag}: the owner's credit switch read [$now], was set to [$wantState], and now reads [$after]; the app's own line after the press is [$msg]"
+  Check ($after -eq $wantState) "${tag}: the owner's credit switch reads $wantState after it was set (it read $now before)"
+  return ($after -eq $wantState) }
+function CreditTickAs($user,$pw,$tag){
+  # l446 (Main, 10:00 PM): one reading of the till's credit tick for one account. The app draws PayOnCredit Collapsed when the
+  # person may not sell on credit (MainWindow.cs sets its Visibility from CanSellOnCredit), and a collapsed control is not in the
+  # automation tree, so 'absent' here is the app hiding it rather than the reader failing to find it.
+  $st=CreditSignIn $user $pw $tag
+  if($st -ne 'tabs'){ Say "NOTEXECUTED ${tag}: [$user] could not sign in (state $st), so the credit tick is unmeasured for that account"; return $null }
+  Start-Sleep 2
+  if(-not (NavTo @('البيع','Sales') "$tag-till" 'StockGrid')){ Say "NOTEXECUTED ${tag}: the till did not open for [$user], so the credit tick is unmeasured"; return $null }
+  Start-Sleep 1
+  $tick=ById $main 'PayOnCredit' 4
+  $vis=$(if($tick){ 'present' } else { 'absent' })
+  $off=''
+  if($tick){ try{ $off=" (offscreen=$($tick.Current.IsOffscreen))" }catch{} }
+  Shot "$tag-till"
+  Say "DIAG ${tag}: the credit tick PayOnCredit on [$user]'s till is $vis$off (read from the tree, not from the build)"
+  return $vis }
+function CreditCashierSwitch($tag){
+  # l446 (Main, 10:00 PM): the two cashier absence cases, driven end to end instead of asserted in the build. The rule the app
+  # holds is MainWindow.cs CanSellOnCredit: the owner always sees the credit tick, and a cashier sees it only while the owner's
+  # switch (CashierCreditBox, "السماح للكاشير بالبيع الآجل", off by default) is on. So the case is: switch off, open the till as a
+  # cashier and find no tick; switch on, open the till as the same cashier and find it. Both readings come from the tree, with
+  # the app's own message after each press printed beside them. The cashier account is the one the staff block set in this
+  # dispatch; when that block did not run there is no cashier credential, and this says so instead of passing on the build's word.
+  $user=$script:creditCashierUser; $pw=$script:creditCashierPw
+  if(-not $user -or -not $pw){ Say "NOTEXECUTED ${tag}: the cashier absence cases need a cashier session, and no cashier credential exists in this dispatch (the staff block that creates one did not run)"; return }
+  try{
+    if(-not (CreditSwitchSet "$tag-switch-off" $false)){ return }
+    if(-not (Logout)){ return }
+    $c1=CreditTickAs $user $pw "$tag-cashier-off"
+    if($null -ne $c1){ Check ($c1 -eq 'absent') "${tag}: with the owner's credit switch off, a cashier's till carries no credit tick (read from the tree: $c1)" }
+    if(-not (CreditSignIn 'owner' $pwOwner "$tag-owner-back1")){ return }
+    Start-Sleep 2
+    if(-not (CreditSwitchSet "$tag-switch-on" $true)){ return }
+    if(-not (Logout)){ return }
+    $c2=CreditTickAs $user $pw "$tag-cashier-on"
+    if($null -ne $c2){ Check ($c2 -eq 'present') "${tag}: with the owner's credit switch on, the same cashier's till carries the credit tick (read from the tree: $c2)" }
+    if(-not (CreditSignIn 'owner' $pwOwner "$tag-owner-back2")){ return }
+    Start-Sleep 2
+    if(-not (CreditSwitchSet "$tag-switch-restore" $false)){ return }
+    Say "INFO ${tag}: the owner's credit switch is back off, which is the app's default, and the owner is signed in"
+  }catch{ Say "FAIL ${tag}: the cashier cases could not be driven: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+}
 function BizCreditTillFlow(){
   # l417 (Main, 9:50 AM): the credit tick on the sale page, driven end to end. The sale-line route is copied from the proven card-sale step (StockGrid, SaleQuantity, SaleLineDiscount,
   # AddCartButton, CartGrid, Pay), and the customer comes from the customer-for-sale window (SaleCustomerButton, CsCustomer, CsUseNext). Every fact this step judges is read from the app:
@@ -955,26 +1034,37 @@ function BizCreditTillFlow(){
     Check (@(Rows 'CartGrid').Count -eq 0) "${tag}: the cart is empty after the credit sale (rows $(@(Rows 'CartGrid').Count))"
     $drawer2=ValTxt 'ShiftStatusLabel'
     Check ($drawer0 -eq $drawer2) "${tag}: the drawer line reads exactly the same after the credit sale ([$drawer0] then [$drawer2])"
-    $sg=@(); try{ $sg=@(RowsIn $main 'SalesGrid') }catch{}
-    if($sg.Count -lt 1){ Say "NOTEXECUTED ${tag}: the sale appears as آجل in the sales list (the sales list grid is not showing on this page; the tab that carries it is not selected by this step)" }
-    else{
-      # l419 (Main, 10:01 AM): any row carrying آجل would pass even if it were an older credit sale, so this reads the newest row only. It is corroboration: the sale itself is proven
-      # by the cart being empty, the saved wording on the status line, and the statement moving by exactly the cart total.
-      $rowsTxt=@()
-      foreach($r in $sg){ $rowsTxt += ((@(RowCells $r)) -join ' | ') }
-      Say "DIAG ${tag}: sales list rows as read ($($sg.Count) row(s)): $((@($rowsTxt | ForEach-Object { '[' + $_ + ']' })) -join ' ')"
-      $topTxt=$rowsTxt[0]
-      # l441 (Main, 7:00 PM): this check used to print an empty bracket and call it a fail. A row whose cells come back
-      # empty is a measurement fault in the reader, so it is named as one and skips; and every row it read is printed,
-      # so "not on any row" can be checked against the rows rather than believed.
-      if([string]::IsNullOrWhiteSpace($topTxt)){
-        # l443 (Main, 7:52 PM): print the row's raw cell collection before filtering it, so an empty list is read
-        # against the tree that produced it instead of standing as a bare zero.
-        Say "DIAG ${tag}: the newest sales-list row read as empty, so here is what the row actually holds: $(RowRawDump $sg[0])"
-        Say "DIAG ${tag}: every sales-list row as read, unfiltered: $((@($sg | ForEach-Object { '[' + (RowRawDump $_) + ']' })) -join ' ')"
-        Say "NOTEXECUTED ${tag}: the newest sales-list row was found but its cells came back empty, so the آجل marker on it is unmeasured (rows $($sg.Count), cells in the first row 0)"
+    # l446 (Main, 10:00 PM): the sales list is not drawn on the sale page, and this read asked for it there. RowsIn found no
+    # grid, returned $null, and @($null) is a one-element array, so the check below printed "the row was found but its cells
+    # came back empty": wrong about the row and wrong about the grid, and the آجل marker was never looked at in any run. It
+    # opens the page that carries the list now, and names which of the three states it is in rather than guessing between them:
+    # the page did not open, the page drew no row, or the row drew no cell.
+    if(-not (NavTo @('المبيعات والورديات','Sales and shifts') "$tag-list" 'SalesGrid')){
+      Say "NOTEXECUTED ${tag}: the sales history page did not open, so the آجل marker on the newest sales-list row is unmeasured"
+    } else {
+      $sg=@(RowsIn $main 'SalesGrid')
+      if($sg.Count -lt 1){
+        Say "NOTEXECUTED ${tag}: the sales history page opened but drew no row, so the آجل marker on the newest sales-list row is unmeasured"
       } else {
-        Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"
+        # l419 (Main, 10:01 AM): any row carrying آجل would pass even if it were an older credit sale, so this reads the newest row only. It is corroboration: the sale itself is proven
+        # by the cart being empty, the saved wording on the status line, and the statement moving by exactly the cart total.
+        $rowsTxt=@()
+        foreach($r in $sg){ $rowsTxt += ((@(RowCells $r)) -join ' | ') }
+        Say "DIAG ${tag}: sales list rows as read ($($sg.Count) row(s)): $((@($rowsTxt | ForEach-Object { '[' + $_ + ']' })) -join ' ')"
+        Shot "$tag-sales-list"
+        $topTxt=$rowsTxt[0]
+        # l441 (Main, 7:00 PM): this check used to print an empty bracket and call it a fail. A row whose cells come back
+        # empty is a measurement fault in the reader, so it is named as one and skips; and every row it read is printed,
+        # so "not on any row" can be checked against the rows rather than believed.
+        if([string]::IsNullOrWhiteSpace($topTxt)){
+          # l443 (Main, 7:52 PM): print the row's raw cell collection before filtering it, so an empty list is read
+          # against the tree that produced it instead of standing as a bare zero.
+          Say "DIAG ${tag}: the newest sales-list row read as empty, so here is what the row actually holds: $(RowRawDump $sg[0])"
+          Say "DIAG ${tag}: every sales-list row as read, unfiltered: $((@($sg | ForEach-Object { '[' + (RowRawDump $_) + ']' })) -join ' ')"
+          Say "NOTEXECUTED ${tag}: the newest sales-list row was found but its cells came back empty, so the آجل marker on it is unmeasured (rows $($sg.Count), cells in the first row 0)"
+        } else {
+          Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"
+        }
       }
     }
     $stmt1=BizCustomerStatementLine 'Synthetic Credit Customer'
@@ -989,7 +1079,9 @@ function BizCreditTillFlow(){
       Check ([math]::Abs($moved-$total) -lt 0.005) "${tag}: the customer's closing balance moved by exactly the cart total (before $($n0[3]), after $($n1[3]), moved $moved, cart total $total)"
       Check ([math]::Abs(($n1[0]+$n1[1]-$n1[2])-$n1[3]) -lt 0.005) "${tag}: the app's own statement numbers still agree after the sale (opening $($n1[0]) + debit $($n1[1]) - credit $($n1[2]) = closing $($n1[3]))"
     } else { BizOpsSkip "${tag}: the statement or total line could not be parsed into numbers (before [$stmt0], after [$stmt1], total [$totalTxt])" }
-    Say "NOTEXECUTED ${tag}: the cashier absence cases (the tick gone while the owner's switch is off, and present when it is on) need a cashier session and an owner toggle in this step; the control is absent rather than disabled by construction, and that is asserted in the build, not yet in a run."
+    # l446 (Main, 10:00 PM): the two cashier absence cases are driven here now, as a cashier session reading the till with the
+    # owner's switch off and then on, instead of standing as a skip that says the build asserts them.
+    CreditCashierSwitch $tag
   }catch{ Say "FAIL ${tag}: $($_.Exception.Message)"; $script:fails++ }
 }
 

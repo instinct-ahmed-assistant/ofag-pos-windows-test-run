@@ -406,7 +406,10 @@ function Sel($id,$tag){ if(-not (Guard $tag)){ Halt "$tag failed"; return $false
 # them on steps that never ran. Anything that did not execute must not be counted as a failure, and anything that could not be evaluated must not be counted as a pass.
 function Check($ok,$msg){ if($script:halt){ Say "NOTEXECUTED $msg : the run halted before this check could run, so it is not a failure"; return }; if($ok){ Say "PASS $msg" } else { Say "FAIL $msg"; $script:fails++ } }
 function TxtOf($id){ $e=Pick $id 3; if($e){ return $e.Current.Name } else { return '(missing)' } }
-function Rows($gridId){ $g=Pick $gridId 8; if(-not $g){ return $null }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
+# l446 (Main, 10:00 PM): a grid that is not in the tree returned $null, and @($null) is a one-element array whose only
+# element is null, so a caller's "1 row" could mean "no grid at all". That is exactly how the credit step read the sales list
+# on the sale page, where that grid is not drawn. An absent grid is an empty row list now, so a count of zero means zero.
+function Rows($gridId){ $g=Pick $gridId 8; if(-not $g){ return @() }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
 function CellNames($row){ if($null -eq $row){ return @() }; return @($row.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Custom))) | ForEach-Object { $_.Current.Name }) }
 function GridRows($id){ $g=Pick $id 5; if(-not $g){ return $null }; $o=@(); foreach($r in (Rows $id)){ if($null -eq $r){ continue }; $o+=,@(CellNames $r) }; return ,$o }   # leading comma keeps a single row from unrolling into its cells
 # ---- end helpers ----
@@ -889,7 +892,9 @@ function WinBoxStatics($w){ $o=@(); try{
 function GridCount($root,$id){ $g=ById $root $id 5; if(-not $g){ return -1 }; $rc=-1; try{ $rc=[int]$g.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{}; $real=@(RowsIn $root $id).Count; if($rc -ge 0){ return $rc } else { return $real } }
 function WinGone($title,$sec){ $end=(Get-Date).AddSeconds($sec); do{ if(-not (WinByTitle $title 0)){ return $true }; Start-Sleep -Milliseconds 300 }while((Get-Date) -lt $end); return $false }
 function NormTxt($t){ $x=[regex]::Replace([string]$t,'[\u200E\u200F\u202A-\u202E\u2066-\u2069]',''); $x=(Latin $x).Replace([string][char]0x2212,'-').Trim(); return $x }
-function RowsIn($root,$gridId){ $g=ById $root $gridId 8; if(-not $g){ return $null }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
+# l446 (Main, 10:00 PM): same trap as Rows above, and this is the one the credit step walked into: no grid in the tree,
+# $null back, @($null) counted as one row, and the check reported a row whose cells were empty instead of a grid that was absent.
+function RowsIn($root,$gridId){ $g=ById $root $gridId 8; if(-not $g){ return @() }; return @($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) }
 function RowCells($row){ return @(CellNames $row | ForEach-Object { NormTxt $_ }) }
 # l443 (Main, 7:52 PM): a row that exists with zero cells read is a fault in this reader, not a fact about the app, so
 # the reader has to show what it actually saw before anything is concluded from the empty list. This prints the row's
