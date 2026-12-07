@@ -165,12 +165,13 @@ function BizReceiptSizes(){
     $tabOk=BizSelectTab $w 'قالب الفاتورة'
     Say "DIAG receipt sizes: the قالب الفاتورة tab selected=$tabOk"
     if(-not $tabOk){ Say 'NOTEXECUTED receipt sizes: the invoice template tab did not open'; try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return }
+    $script:receiptFiles=@()
     foreach($mm in @(210,80,58)){
       $picked=BizPickCombo $w 'OpsReceiptPaper' "$mm"
       Say "DIAG receipt sizes: عرض الورق picked [$picked] for $mm mm"
       [void](BizSetText $w 'OpsReceiptSale' $saleId); Start-Sleep -Milliseconds 500
-      $target=Join-Path $OutDir ("receipt-$mm.xps")
-      if(Test-Path $target){ Remove-Item $target -Force -ErrorAction SilentlyContinue }
+      $target=PassName (Join-Path $OutDir ("receipt-$mm.xps"))
+      if(-not (PassFree $target 'receipt sizes')){ continue }
       if(-not (BizInvoke $w 'OpsReceiptXps')){ Say "FAIL receipt sizes: the XPS button did not invoke at $mm mm"; $script:fails++; continue }
       # l378d: find the dialog by window class on the process's top-level windows only. AllWinsDeep walked the whole
       # tree while the app's UI thread was inside the modal loop and the next FindAll timed out (run 47563085214:
@@ -187,17 +188,19 @@ function BizReceiptSizes(){
       $end=(Get-Date).AddSeconds(25); do{ Start-Sleep -Milliseconds 700 }while(-not (Test-Path $target) -and (Get-Date) -lt $end)
       if(FindModal){ [void](ModalDismiss "receipt-$mm-done") }
       Start-Sleep 2
-      if(Test-Path $target){ $sz=(Get-Item $target).Length; Say "DIAG receipt sizes: the app saved the $mm mm document, $sz bytes, at $target"; Check ($sz -gt 2000) "receipt sizes: the app saved a $mm mm document ($sz bytes)" }
+      if(Test-Path $target){ $sz=(Get-Item $target).Length; Say "DIAG receipt sizes: the app saved the $mm mm document, $sz bytes, at $target"; Check ($sz -gt 2000) "receipt sizes: the app saved a $mm mm document ($sz bytes)"; $script:receiptFiles+=,@($mm,$target) }
       else { Say "FAIL receipt sizes: no file at $target after typing the path into the Save As dialog at $mm mm"; $script:fails++ }
     }
     try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
-    foreach($mm in @(210,80,58)){
-      $xps=Join-Path $OutDir ("receipt-$mm.xps"); if(-not (Test-Path $xps)){ continue }
-      $png=Join-Path $OutDir ("receipt-$mm.png"); $o=''
+    if(@($script:receiptFiles).Count -eq 0){ Say 'FAIL receipt sizes: no XPS from this pass reached the render step, so the receipt pictures were NOT produced'; $script:fails++ }
+    foreach($rf in @($script:receiptFiles)){
+      $mm=$rf[0]; $xps=$rf[1]
+      if(-not (Test-Path $xps)){ Say "FAIL receipt sizes: the $mm mm XPS this pass saved is missing at $xps, so there is nothing to render"; $script:fails++; continue }
+      $png=PassName (Join-Path $OutDir ("receipt-$mm.png")); $o=''
       try{ $o=[string]((& pwsh -STA -NoProfile -File (Join-Path $PSScriptRoot 'xps2png.ps1') -In $xps -Out $png 2>&1 | Out-String)).Trim() }catch{ $o="throw: $($_.Exception.Message)" }
       Say "DIAG receipt sizes: render $mm mm => [$($o -replace "`r?`n",' / ')]"
       if(Test-Path $png){ Check ((Get-Item $png).Length -gt 15000) "receipt sizes: the app's $mm mm receipt renders to an image ($((Get-Item $png).Length) bytes)" }
-      else { Say "INFO receipt sizes: the $mm mm XPS is in the artifact but no PNG came out; the file is still the app's own output" }
+      else { Say "INFO receipt sizes: no PNG at $png from the XPS at $xps; the XPS is still the app's own output" }
     }
   }catch{ Say "FAIL receipt sizes: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
@@ -315,12 +318,16 @@ function BizDelivery(){
       # l364: the two delivery Excel exports through the real Save As dialog (same proven save route as the other exports). File-level evidence: Arabic headers and number cells read from the xlsx XML.
       if(-not (Get-Command NativeSaveFlow -ErrorAction SilentlyContinue)){ Say 'NOTEXECUTED delivery export: NativeSaveFlow helper missing' }
       else{
-        $fPay=(Join-Path $OutDir 'native-delivery-pay.xlsx'); $fStm=(Join-Path $OutDir 'native-delivery-statement.xlsx'); foreach($ff in @($fPay,$fStm)){ if(Test-Path $ff){ Remove-Item $ff -Force } }
+        $fPay=PassName (Join-Path $OutDir 'native-delivery-pay.xlsx'); $fStm=PassName (Join-Path $OutDir 'native-delivery-statement.xlsx')
+        $dlvFree=$true; if(-not (PassFree $fPay 'delivery export')){ $dlvFree=$false }; if(-not (PassFree $fStm 'delivery export')){ $dlvFree=$false }
+        if(-not $dlvFree){ Say 'NOTEXECUTED delivery export: a pass name was already taken, so neither workbook was written (nothing is deleted to make room)' }
         $pg2=@(RowsIn $w 'BtDlvPayGrid'); $pr2=@($pg2 | Where-Object { ((RowCells $_) -join ' | ') -like '*Synthetic Rep*' } | Select-Object -First 1)
         if($pr2.Count -gt 0){ try{ $pr2[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO delivery export: pay row select failed: $($_.Exception.Message)" } }
         Start-Sleep 1
-        if(BizInvoke $w 'BtDlvPayExport'){ NativeSaveFlow $fPay @('المندوب','عدد التوصيلات','منها مرتجعة') 2 'native-export-delivery-pay' } else { Say 'NOTEXECUTED delivery export: BtDlvPayExport not found or not invokable' }
-        if(BizInvoke $w 'BtDlvStmtExport'){ NativeSaveFlow $fStm @('اليوم','رقم الفاتورة','إجمالي الفاتورة ج.م') 2 'native-export-delivery-statement' } else { Say 'NOTEXECUTED delivery export: BtDlvStmtExport not found or not invokable' }
+        if($dlvFree){
+          if(BizInvoke $w 'BtDlvPayExport'){ NativeSaveFlow $fPay @('المندوب','عدد التوصيلات','منها مرتجعة') 2 'native-export-delivery-pay' } else { Say 'NOTEXECUTED delivery export: BtDlvPayExport not found or not invokable' }
+          if(BizInvoke $w 'BtDlvStmtExport'){ NativeSaveFlow $fStm @('اليوم','رقم الفاتورة','إجمالي الفاتورة ج.م') 2 'native-export-delivery-statement' } else { Say 'NOTEXECUTED delivery export: BtDlvStmtExport not found or not invokable' }
+        }
       }
     }
     BizCloseWin $w 'أدوات الأعمال'

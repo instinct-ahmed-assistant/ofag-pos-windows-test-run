@@ -60,6 +60,6 @@ function CartProbeRun(){
   if($sel){ Check ($b3 -ge 1) "cart-probe: with a batch row selected, one scan puts a line in the cart within 3 s (rows at once=$b0, 1 s=$b1, 3 s=$b3)" }
   else { Say 'NOTEXECUTED cart-probe: the batch row could not be selected, so the second scan could not test the commit path' }
   Say ("CARTPROBE TIME total_ms={0}" -f [int]((Get-Date)-$t0).TotalMilliseconds)
-  if((Verdict) -ne 0){ Say "RESULT FAILED cart-probe fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
+  Say "RESULT $(BlockResult $script:fails $script:notexec) cart-probe fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
   Say 'RESULT PASSED cart-probe'
   return 0 }

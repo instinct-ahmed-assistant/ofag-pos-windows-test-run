@@ -212,6 +212,16 @@ function PrintSteps(){
         # l427 (Main, 11:58 AM): the record names the item it could not find and says what the count was, so this line can no longer report a sorting fault for a name
         # the reader could not see. A page whose order is wrong and a page whose item name is missing now print different sentences.
         StepCheck ([bool]$pg.order.ok) "$tag : $mm mm page $idx prints the item lines in the order of the sale (their lines at $((@($pg.order.tops)) -join ',') mm of $($pg.order.items) item(s)$(if ([string]$pg.order.why) { '; ' + [string]$pg.order.why }))"
+        # l429 (Main, 12:52 PM): a check that fails prints the evidence it decided on, not a summary of it. On failure this prints the runs the page drew, with the
+        # box each one occupied, and the window the reader computed for every cell it tried. On a good run none of this is printed.
+        if (-not [bool]$pg.order.ok) {
+          $rl = @($pg.text.run_list)
+          for ($li = 0; $li -lt $rl.Count; $li++) {
+            $runs = @($rl[$li])
+            foreach ($rr in $runs) { Say "EVIDENCE $tag : $mm mm page $idx run line $li text=[$($rr.t)] x=$($rr.x0)..$($rr.x1) y=$($rr.y0)..$($rr.y1) bidi=$($rr.b) letters=$($rr.l)" }
+          }
+          foreach ($oe in @($pg.order_evidence)) { if ($null -ne $oe) { Say "EVIDENCE $tag : $mm mm page $idx cell join: $([string]$oe)" } }
+        }
         $s = $pg.store_name
         StepCheck ([bool]$s.found) "$tag : $mm mm the store name [$($s.text)] is on the paper ($($s.how)) at $($s.x_mm) mm, $($s.y_mm) mm"
         # l404 (Main, 5:04 AM): the verdict is the glyph indices against the font's isolated forms, and the line carries both counts. A count of glyphs against a count of

@@ -7,7 +7,10 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@()
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''
+# l429 (Main, 1:06 PM): every file this run saves carries this token, so a second run in the same evidence directory writes its own files instead of failing on the first run's names.
+# The CI run id when there is one, the local clock when there is not.
+$script:runTok=if($env:GITHUB_RUN_ID){ 'r'+$env:GITHUB_RUN_ID } else { (Get-Date).ToString('yyyyMMddTHHmm') }
 # ---- helpers (copied verbatim from the restart-export driver by the kit build) ----
 # l220: UIA reports infinite rectangles for some off-screen elements; a plain [int] cast of them throws and used to crash the run (dpi125 run). SafeI returns -1 instead.
 function SafeI($v){ try{ $d=[double]$v; if([double]::IsInfinity($d) -or [double]::IsNaN($d)){ return -1 }; return [int][math]::Round($d) }catch{ return -1 } }
@@ -19,8 +22,10 @@ function Say($m,$nocount=$false){ $l=(Get-Date -Format o)+' '+$m; Add-Content -P
 # l426 (Main, 11:48): one place that reports a closed gate, so the run's last line can name every one of them without a second list
 # to keep in sync with the gates themselves. The wording is the shape print-steps.ps1:340 uses: the flag and the value it read.
 function GateOff($flag,$what){
+  # l429 (Main, 12:52 PM): a gate this flow closes by design is not a step the block skipped, so it gets its own class and does not touch notexecuted. A block
+  # with zero failures must never read FAILED because the flow never asked for a gate.
   $v=[string][Environment]::GetEnvironmentVariable($flag)
-  Say "NOTEXECUTED ${what}: it was not asked for, because $flag=[$v], and this run continues without it"
+  Say "GATECLOSED ${what}: not asked for, because $flag=[$v]; a gate this flow closes by design, not a step the block skipped"
   $script:closedGates+="$flag=[$v]" }
 function Neutral(){ try{ [System.Windows.Forms.Cursor]::Position=New-Object System.Drawing.Point(500,8) }catch{} }
 function Shot($name){ try{ if($name -match 'inventory-default|items-sideopen|rail|layout-|default-after-login'){ try{ $rs=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'NavRailScroll'))); if($rs){ $rb2=$rs.Current.BoundingRectangle; Say "DIAG rail snap [$name]: $($rs.Current.HelpText) viewport=$((SafeI $rb2.Y))..$((SafeI ($rb2.Y+$rb2.Height)))" } }catch{} }; if($script:moreExpanded){ $script:moreExpanded=$false; try{ $mx=$main.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvMoreExpander'))); if($mx){ $mx.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse(); Start-Sleep -Milliseconds 500 } }catch{} }; Neutral; Start-Sleep -Milliseconds 400; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png ($($b.Width)x$($b.Height))" }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" } }
@@ -56,13 +61,53 @@ function AssertNoRefusalDialog($tag){
   return $true
 }
 
-function Halt($why){ $script:everHalted=$true; if(-not $script:halt){ $script:halt=$true;
+function Halt($why){ $script:everHalted=$true; if(-not $script:haltWhy){ $script:haltWhy=$why }; if(-not $script:halt){ $script:halt=$true;
   # l423b: a halt whose reason is only in a picture costs somebody a round trip. When a dialog is open its title AND
   # its body go into the log line; the caller still takes the picture exactly as before.
   $mb=""; try{ $hm=FindModal; if($hm){ $mb=" title=[$($hm.Current.Name)] text=[$((@(WinBoxStatics $hm)) -join ' / ')]" } }catch{}
   Say "HALT $why$mb; all dependent actions are skipped"; try{ DumpLockLog "halt" }catch{} } }
 # one exit verdict for the whole run: any failure, any halt that ever happened (sticky, never cleared), any NOTEXECUTED step or an abort makes the exit non-zero
-function Verdict(){ if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or ([int]$script:notexec -gt 0) -or $script:abort){ return 1 }; return 0 }
+function Verdict(){ if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ return 1 }; if([int]$script:notexec -gt 0){ return 2 }; return 0 }
+# l429 (Main, 12:52 PM): one word for every block result, and it has three states. FAILED only when something failed; PARTIAL when nothing failed and a step that
+# should have run did not; PASSED when both are zero. A block with zero failures is never FAILED. The exit code follows the same three states: 0 passed, 2 partial,
+# 1 failed, so a caller cannot collapse a partial into a failure without doing it on purpose.
+# l429 (Main, 12:53 PM): NO FIXED-NAME WRITES. A file a previous pass wrote must never be read back as this pass's output, and nothing is deleted to make room for a write.
+# Every artifact this run saves gets a pass number that only grows, and if the name is already taken the pass says so and stops instead of clearing the way.
+$script:passNo=0
+$script:verdictWritten=$false
+function PassName([string]$path){
+  $script:passNo++
+  $leaf=Split-Path $path -Leaf; $dir=Split-Path $path -Parent
+  $ext=[System.IO.Path]::GetExtension($leaf); $base=$leaf.Substring(0,$leaf.Length-$ext.Length)
+  return (Join-Path $dir ("$base-$($script:runTok)-p$($script:passNo)$ext")) }
+function PassFree([string]$path,[string]$what){
+  if(Test-Path $path){ Say "FAIL $what the name $path is already taken before this pass writes it; a pass writes its own file and nothing is deleted to make room"; $script:fails++; return $false }
+  return $true }
+function BlockResult($f,$n){ if([int]$f -gt 0){ return 'FAILED' }; if([int]$n -gt 0){ return 'PARTIAL' }; return 'PASSED' }
+# l429 (Main, 1:03 PM): a verdict that only exists in the exit code is a verdict the reader has to reconstruct, so the state is written down as a file in the evidence
+# directory before the run exits: the word, the three numbers and the closed gates, the same numbers the block lines printed. The job conclusion is unchanged: a
+# PARTIAL still fails the step, because a run that did not measure something must not look clean.
+function WriteVerdict($tag){
+  if($script:verdictWritten){ return }
+  try{
+    if($script:haltWhy){ $tag="$tag; halt: $($script:haltWhy)" }
+    $gl=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
+    $st=BlockResult $script:fails $script:notexec
+    $line="VERDICT $st fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$gl] ($tag)"
+    Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Value $line -Encoding UTF8
+    $script:verdictWritten=$true
+    Say $line
+  }catch{ Say "FAIL verdict file: $($_.Exception.Message)"; $script:fails++ }
+}
+# l429 (Main, 1:06 PM): the verdict file has to exist for the run that went wrong, not only for the run that went well. An uncaught terminating error used to leave the exit
+# code as the only verdict; now it prints the error and the line, writes VERDICT.txt with the exception in the tag, and exits 1 exactly as the uncaught error did before.
+trap {
+  $m=''; try{ $m=($_.Exception.Message -replace '\s+',' ') }catch{}
+  if($m.Length -gt 120){ $m=$m.Substring(0,120) }
+  $ln=0; try{ $ln=$_.InvocationInfo.ScriptLineNumber }catch{}
+  try{ Say "FAIL unhandled: $m (line $ln)" }catch{}
+  try{ $script:fails++; WriteVerdict "exception: $m" }catch{}
+  exit 1 }
 # l368: a permission refusal is the app working, not an obstacle. A role without the right gets a modal titled
 # لم يتم الإجراء with the body هذا الحساب لا يملك صلاحية هذا الإجراء. That is an expected state: it is
 # asserted, dismissed with موافق and the run continues, so a correct refusal no longer halts every dependent action behind it.
@@ -586,7 +631,7 @@ function SliceSalesOpening(){
   $a=Snap 'V7-2-before'; $s=ImportStep 'V7-2' 'رصيد افتتاحي فقط' 'h2-opening-ok.xlsx'
   if($s){ $v=DoValidate 'V7-2'; Check ($v.refused -eq $false) 'V7-2 opening stock preview accepted'; $c=DoCommit 'V7-2' $true; Check (($c.refused -eq $false) -and $c.confirmed) 'V7-2 opening stock committed'; $d=Snap 'V7-2-after'
     Check ((Rc $d 'batches') -eq ((Rc $a 'batches')+2)) 'V7-2 batches +2'; foreach($t in 'products','sales','sale_lines','purchases'){ Check ((Rc $d $t) -eq (Rc $a $t)) "V7-2 table $t unchanged" }
-    $xf=Join-Path $dir2 'v7-opening-export-1.xlsx'; if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-2-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok "V7-2 Stock sheet readable ($($x.why))"
+    $xf=PassName (Join-Path $dir2 'v7-opening-export-1.xlsx'); if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-2-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok "V7-2 Stock sheet readable ($($x.why))"
       if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check (XHeaderIs $hd @('name','barcode','lot','expiry','quantity','CostEGP','PriceEGP')) 'V7-2 OpeningStock export header is the 7 expected columns'
         Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=50;CostEGP=7;PriceEGP=10}) -eq 1) 'V7-2 export: ZZ-OS1 lot O1 quantity 50 cost 7.00 price 10.00, exactly one row'
         Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=20;CostEGP=7.5;PriceEGP=10}) -eq 1) 'V7-2 export: ZZ-OS1 lot O2 quantity 20 cost 7.50 price 10.00, exactly one row'
@@ -602,9 +647,9 @@ function SliceSalesOpening(){
   if($s){ $v=DoValidate 'V7-6'; Check ($v.refused -eq $false) 'V7-6 sales preview accepted'; Say "INFO V7-6 sales preview text: [$($v.text -replace '\s+',' ')]"; $b=Snap 'V7-6-after-validate'; CompareSnap $a $b 'V7-6 validate'
     $c=DoCommit 'V7-6' $true; Check (($c.refused -eq $false) -and $c.confirmed) 'V7-6 sales committed'; $d=Snap 'V7-6-after'
     Check ((Rc $d 'sales') -eq ((Rc $a 'sales')+2)) "V7-6 sales +2 ($((Rc $a 'sales')) -> $((Rc $d 'sales')))"; Check ((Rc $d 'sale_lines') -eq ((Rc $a 'sale_lines')+2)) 'V7-6 sale_lines +2'; Check ((Rc $d 'batches') -eq (Rc $a 'batches')) 'V7-6 batches row count unchanged (quantities change inside rows)'; Check ((Rc $d 'products') -eq (Rc $a 'products')) 'V7-6 products unchanged'
-    $xf=Join-Path $dir2 'v7-opening-export-2.xlsx'; if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-6-stock-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok 'V7-6 Stock sheet readable'
+    $xf=PassName (Join-Path $dir2 'v7-opening-export-2.xlsx'); if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-6-stock-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok 'V7-6 Stock sheet readable'
       if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=47;CostEGP=7}) -eq 1) 'V7-6 stock export: lot O1 is now exactly 47 (50 - 3), cost unchanged 7.00'; Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=18;CostEGP=7.5}) -eq 1) 'V7-6 stock export: lot O2 is now exactly 18 (20 - 2), cost unchanged 7.50' } }
-    $xf=Join-Path $dir2 'v7-sales-export-1.xlsx'; if(ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-6-sales-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; Check $x.ok 'V7-6 Sales sheet readable'
+    $xf=PassName (Join-Path $dir2 'v7-sales-export-1.xlsx'); if(ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-6-sales-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; Check $x.ok 'V7-6 Sales sheet readable'
       if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check (XHeaderIs $hd @('sale_id','createdUTC','cashier','barcode','name','lot','quantity','PriceEGP','LineTotalEGP','refunded')) 'V7-6 Sales export header is the 10 expected columns'
         Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=3;PriceEGP=10;LineTotalEGP=30;refunded=0}) -eq 1) 'V7-6 sales export: one line ZZ-OS1 lot O1 quantity 3 at 10.00, line total 30.00, not refunded'
         Check ((XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=2;PriceEGP=10;LineTotalEGP=20;refunded=0}) -eq 1) 'V7-6 sales export: one line ZZ-OS1 lot O2 quantity 2 at 10.00, line total 20.00, not refunded'
@@ -621,14 +666,15 @@ function SliceSalesOpening(){
   if($s){ $v=DoValidate 'V7-8'; Check ($v.refused -eq $false) 'V7-8 valid new invoice preview accepted'; $b=Snap 'V7-8-after'; CompareSnap $a $b 'V7-8 preview only (not committed)' }
   # 9 final
   $t3=ReadShiftLabel 'V7-9-shift'; Check (XShiftEq $t3 1680) "V7-9 after all refusals and the preview the drawer cash is still exactly 1680.00 (label [$t3])"
-  $xf=Join-Path $dir2 'v7-sales-export-2.xlsx'; if((GoExcelTab) -and (ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-9-sales-export')){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check ((XRowCount $rows $hd @{barcode='ZZ-OS1'} @{}) -eq 2) 'V7-9 final sales export still has exactly two ZZ-OS1 lines'; Check ((XRowCount $rows $hd @{} @{refunded=1}) -eq 0) 'V7-9 no refunded line exists' } else { Say 'FAIL V7-9 final Sales sheet unreadable'; $script:fails++ } }
+  $xf=PassName (Join-Path $dir2 'v7-sales-export-2.xlsx'); if((GoExcelTab) -and (ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-9-sales-export')){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check ((XRowCount $rows $hd @{barcode='ZZ-OS1'} @{}) -eq 2) 'V7-9 final sales export still has exactly two ZZ-OS1 lines'; Check ((XRowCount $rows $hd @{} @{refunded=1}) -eq 0) 'V7-9 no refunded line exists' } else { Say 'FAIL V7-9 final Sales sheet unreadable'; $script:fails++ } }
   Excl 'Sales import without an open shift natively' 'EXCLUDED-SCOPE: the seeded database always has an open shift; the no-shift refusal (Open your shift before selling) was observed offline only, in the Core log'
 }
 # ---- startup: hashes, seed (pinned SeedSr: 7 synthetic products incl. SR-FAST, used only as a stocked product for Purchases) ----
-$zh=(Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLower(); if($zh -ne $ExpectZipSha){ Say "FAIL zip hash $zh"; exit 1 }; Say 'PASS zip sha256 matches expected'
+Say "INFO artifacts: this run's token is [$($script:runTok)]; every file this run saves carries it before its pass number, so a second run in the same directory never reads the first run's output (receipt-210-$($script:runTok)-p1.xps)"
+$zh=(Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLower(); if($zh -ne $ExpectZipSha){ Say "FAIL zip hash $zh"; $script:fails++; WriteVerdict 'preflight-zip'; exit 1 }; Say 'PASS zip sha256 matches expected'
 $dir=Join-Path $env:RUNNER_TEMP 'trial'; Expand-Archive -Path $Zip -DestinationPath $dir -Force
 $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
-$eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeSha){ Say "FAIL exe hash $eh"; exit 1 }; Say 'PASS exe sha256 matches expected'
+$eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeSha){ Say "FAIL exe hash $eh"; $script:fails++; WriteVerdict 'preflight-exe'; exit 1 }; Say 'PASS exe sha256 matches expected'
   # l428 (Main, 12:23): the census runs before the app is launched, so the log says what the run cannot reach before it starts reaching for it.
   AuditCallSites
 # l426 (Main, 11:48): announced, not wired and not deleted. SliceSalesOpening at :464 is a whole block of drawer-expectation checks that
@@ -636,16 +682,16 @@ $eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeS
 # l426 (Main, 11:51): a standing fact about the tree, not a step this run was asked for, so it prints and does not move the verdict. Main's
 # distinction: notexecuted means a step the run was asked for did not execute; dead code that exists in the tree is a warning, not a skipped step.
 Say 'NOTEXECUTED the V7 sales and opening-stock drawer slice (SliceSalesOpening, defined at trial-l118-fresh.ps1:577): it is defined and never called, so the 1630.00 and 1680.00 drawer expectations inside it did not run and must not be counted as coverage' $true
-$FixDir=(Resolve-Path -LiteralPath $FixDir).ProviderPath; if(-not [System.IO.Path]::IsPathRooted($FixDir)){ Say "FAIL fixture dir not absolute: $FixDir"; exit 1 }; Say "INFO fixture dir resolved to the absolute path $FixDir (v2 kit change: the Open dialog resolves a relative typed path against Documents)"
-$fxSums=Join-Path $FixDir 'FIXTURE-SHA256SUMS.txt'; $fxBad=0; foreach($l in @(Get-Content $fxSums)){ if($l -match '^([0-9a-f]{64})\s+\*?(\S+)$'){ $h=(Get-FileHash -Algorithm SHA256 (Join-Path $FixDir $Matches[2])).Hash.ToLower(); if($h -ne $Matches[1]){ Say "FAIL fixture hash mismatch $($Matches[2])"; $fxBad++ } else { Say "PASS fixture sha256 $($Matches[2]) $h" } } }; if($fxBad -gt 0){ exit 1 }
+$FixDir=(Resolve-Path -LiteralPath $FixDir).ProviderPath; if(-not [System.IO.Path]::IsPathRooted($FixDir)){ Say "FAIL fixture dir not absolute: $FixDir"; $script:fails++; WriteVerdict 'preflight-fixture'; exit 1 }; Say "INFO fixture dir resolved to the absolute path $FixDir (v2 kit change: the Open dialog resolves a relative typed path against Documents)"
+$fxSums=Join-Path $FixDir 'FIXTURE-SHA256SUMS.txt'; $fxBad=0; foreach($l in @(Get-Content $fxSums)){ if($l -match '^([0-9a-f]{64})\s+\*?(\S+)$'){ $h=(Get-FileHash -Algorithm SHA256 (Join-Path $FixDir $Matches[2])).Hash.ToLower(); if($h -ne $Matches[1]){ Say "FAIL fixture hash mismatch $($Matches[2])"; $fxBad++ } else { Say "PASS fixture sha256 $($Matches[2]) $h" } } }; if($fxBad -gt 0){ $script:fails+=$fxBad; WriteVerdict 'preflight-fixture-hash'; exit 1 }
 $chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 $pwOwner=-join (1..16 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
 $pwCash=-join (1..16 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })   # l148: defined once up front (v48: it was set only inside the roles block, so the network block typed a null password when roles did not run)
 $env:POS_SEED_OWNER_PW=$pwOwner
-foreach($t in @(@($SeedExe,$ExpectSeedSha,'seeder'),@($SnapExe,$ExpectSnapSha,'snapshot tool'))){ if(-not (Test-Path $t[0])){ Say "FAIL $($t[2]) missing: $($t[0])"; exit 6 }; $h=(Get-FileHash -Algorithm SHA256 $t[0]).Hash.ToLower(); if($h -ne $t[1]){ Say "FAIL $($t[2]) hash $h"; exit 6 }; Say "PASS $($t[2]) sha256 matches the pinned prebuilt ($h)" }
+foreach($t in @(@($SeedExe,$ExpectSeedSha,'seeder'),@($SnapExe,$ExpectSnapSha,'snapshot tool'))){ if(-not (Test-Path $t[0])){ Say "FAIL $($t[2]) missing: $($t[0])"; $script:fails++; WriteVerdict 'preflight-tool'; exit 6 }; $h=(Get-FileHash -Algorithm SHA256 $t[0]).Hash.ToLower(); if($h -ne $t[1]){ Say "FAIL $($t[2]) hash $h"; $script:fails++; WriteVerdict 'preflight-tool'; exit 6 }; Say "PASS $($t[2]) sha256 matches the pinned prebuilt ($h)" }
 $seedOut=& $SeedExe 2>&1 | Out-String; Set-Content -Path (Join-Path $OutDir "seed-output-raw.txt") -Value $seedOut -Encoding UTF8; Say "INFO seeder exit code $LASTEXITCODE"
 Remove-Item Env:POS_SEED_OWNER_PW -ErrorAction SilentlyContinue
-if($seedOut -notmatch 'seeded synthetic stock-rate trial database'){ Say "FAIL seeding did not complete: $(($seedOut -split "`n" | Select-Object -Last 3) -join ' | ')"; exit 6 }
+if($seedOut -notmatch 'seeded synthetic stock-rate trial database'){ Say "FAIL seeding did not complete: $(($seedOut -split "`n" | Select-Object -Last 3) -join ' | ')"; $script:fails++; WriteVerdict 'seed'; exit 6 }
 Set-Content -Path (Join-Path $OutDir 'seed-output.txt') -Value $seedOut -Encoding UTF8
 Say 'PASS synthetic database seeded (SR-FAST present as the stocked product for Purchases)'
 $vs=[System.Windows.Forms.SystemInformation]::VirtualScreen; Say "INFO screen $($vs.Width)x$($vs.Height)"
@@ -671,10 +717,10 @@ function Launch($tag){
   $env:POS_UI_STATE=(Join-Path $env:TEMP 'pos-ui-state.json'); Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
   $env:POS_TEST_PICK_IMAGE=(Join-Path $OutDir 'synthetic-item.png')  # l244: the app skips the native file dialog for this synthetic file (test hook)
   $script:p=Start-Process -FilePath $exe -PassThru
-  $mb=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -eq '#32770'){ $mb=$w } }; if($script:p.HasExited){ Say "FAIL $tag exited early"; EarlyDiag $tag; exit 2 }; if(-not $mb){ Start-Sleep -Milliseconds 400 } }while(-not $mb -and (Get-Date) -lt $end)
-  if($mb){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 } else { Say "FAIL $tag no start warning"; EarlyDiag $tag; exit 3 }
+  $mb=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -eq '#32770'){ $mb=$w } }; if($script:p.HasExited){ Say "FAIL $tag exited early"; $script:fails++; EarlyDiag $tag; WriteVerdict 'app-exited'; exit 2 }; if(-not $mb){ Start-Sleep -Milliseconds 400 } }while(-not $mb -and (Get-Date) -lt $end)
+  if($mb){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 } else { Say "FAIL $tag no start warning"; $script:fails++; EarlyDiag $tag; WriteVerdict 'start-warning'; exit 3 }
   $script:main=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
-  if(-not $script:main){ Say "FAIL $tag no main window"; EarlyDiag $tag; exit 4 }
+  if(-not $script:main){ Say "FAIL $tag no main window"; $script:fails++; EarlyDiag $tag; WriteVerdict 'no-main-window'; exit 4 }
   Say "PASS $tag main window: $($script:main.Current.Name)"; Start-Sleep 2 }
 try{ $preSnapText=& $SnapExe 2>&1 | Out-String; Set-Content -Path (Join-Path $OutDir 'snap-prelaunch.txt') -Value $preSnapText -Encoding UTF8; Say "INFO prelaunch snapshot taken before the app starts (observation only; saved as snap-prelaunch.txt)" }catch{ $preSnapText=$null; Say "INFO prelaunch snapshot failed: $($_.Exception.Message)" }
 Launch 'launch1'; Bounds $main 'first-window'; Shot '10-first-window'
@@ -955,7 +1001,7 @@ function MapCombos($tag){ $g=ById $main 'MappingGrid' 6; $res=@(); if(-not $g){ 
   try{ $res | Set-Content -Path (Join-Path $OutDir "mapcombos-$tag.txt") -Encoding UTF8 }catch{}; return $res }
 function MapComboCheck($tag,$pats,$what){ $cb=@(MapCombos $tag); $ok=(XComboOk $cb $pats)
   Check $ok "$tag the mapping choosers show $what (read from the ComboBox elements; $($cb.Count) choosers read: [$($cb -join ' | ')])" }
-function ExportMode($label,$file,$tag){ if(-not (SetMode $label "$tag")){ return $false }; if(Test-Path $file){ Remove-Item $file -Force }
+function ExportMode($label,$file,$tag){ if(-not (SetMode $label "$tag")){ return $false }; if(-not (PassFree $file $tag)){ return $false }
   if(-not (PressByName 'تصدير الوضع المحدد' "$tag-export")){ return $false }
   $dl=@(WaitOpenDialog 15 $tag @('Save As')); if($dl.Count -ne 1){ Say "FAIL $tag Save As dialogs: $($dl.Count)"; $script:fails++; Halt "$tag save dialog"; return $false }
   $h=[int64]$dl[0].Current.NativeWindowHandle; $fg=FgOurs; if(-not $fg){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$h); Start-Sleep -Milliseconds 500 }catch{}; $fg=FgOurs }
@@ -1010,7 +1056,7 @@ function NativeSaveFlow($file,$headers,$minNumeric,$tag){
   if(-not $fg){ Check $false "$tag app not foreground for typing the file name"; return }
   [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 300; foreach($ch in $file.ToCharArray()){ if(-not (FgOurs)){ Check $false "$tag foreground lost while typing"; return }; [System.Windows.Forms.SendKeys]::SendWait((EscKey $ch)); Start-Sleep -Milliseconds 15 }
   Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $end=(Get-Date).AddSeconds(25); do{ Start-Sleep -Milliseconds 700 }while(-not (Test-Path $file) -and (Get-Date) -lt $end); Start-Sleep 2
-  $ex=Test-Path $file; Check $ex "$tag the file exists at the typed path after the real save dialog"
+  $ex=Test-Path $file; if(-not $ex){ Say "FAIL $tag no file at the typed path [$file] after the real save dialog; the pass has no output to read" }; Check $ex "$tag the file exists at the typed path after the real save dialog"
   if(FindModal){ [void](ModalDismiss "$tag-done") }
   if($ex){ $f=XlsxFacts $file $headers; Say "INFO $tag bytes=$((Get-Item $file).Length) headers=$($f.headers)/$($headers.Count) numeric_cells=$($f.numeric) read_error=[$($f.why)]"
     Check ($f.ok -and $f.headers -eq $headers.Count) "$tag the saved file opens as xlsx and has all $($headers.Count) Arabic headers (read from the file)"
@@ -1018,7 +1064,7 @@ function NativeSaveFlow($file,$headers,$minNumeric,$tag){
   Shot "$tag-after" }
 function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   if(-not (Guard $tag)){ return }
-  if(Test-Path $file){ Remove-Item $file -Force }
+  if(-not (PassFree $file $tag)){ return }
   $res=StateCmd 'exportwin' $key; if($res -notlike "exportwin=opened*"){ Say "INFO $tag the first exportwin answer was [$res]; closing any half-open window and retrying once with a 15 s wait (l361; the hook timed out at 6 s in the l359 flow run)"; [void](StateCmd 'exportwin' 'close'); Start-Sleep 2; $res=StateCmd 'exportwin' $key 50 }; if($res -notlike "exportwin=opened*"){ Check $false "$tag the in-app hook did not open the $key window (answer [$res])"; return }
   Say "INFO $tag hook answer [$res]"
   if($key -eq "stocktake"){ Check (($res -match "draft=\S+;selected=\S+") -and ($res -notmatch "selected=$")) "$tag a stocktake draft was begun and selected in the window before the button was pressed (hook answer [$res])"; if($res -notmatch "selected=\S+"){ [void](StateCmd "exportwin" "close"); return } }
@@ -1034,30 +1080,30 @@ function NativeExportClick($key,$btnId,$file,$headers,$minNumeric,$tag){
   NativeSaveFlow $file $headers $minNumeric $tag
   [void](StateCmd 'exportwin' 'close') }
 function NativeSalesExportClick(){
-  $tag='native-export-sales'; $file=(Join-Path $OutDir 'native-sales.xlsx'); if(Test-Path $file){ Remove-Item $file -Force }
+  $tag='native-export-sales'; $file=PassName (Join-Path $OutDir 'native-sales.xlsx'); if(-not (PassFree $file $tag)){ return }
   if(-not (NavTo @('المبيعات والورديات','Sales and shifts') $tag 'SalesGrid')){ return }
   $btn=ById $main 'SalesExportButton' 8; if(-not $btn){ Check $false "$tag the sales export button SalesExportButton was not found on the sales page"; FailDiag "$tag-nobutton"; return }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed SalesExportButton" }catch{ Check $false "$tag Invoke failed: $($_.Exception.Message)"; return }
   NativeSaveFlow $file @('رقم البيع','الإجمالي ج.م','رقم الوردية','المعدود ج.م') 0 $tag }
 function NativePartyExportClick($labels,$pageId,$gridId,$btnId,$file,$headers,$tag){
-  if(Test-Path $file){ Remove-Item $file -Force }
+  if(-not (PassFree $file $tag)){ return }
   if(-not (NavTo $labels $tag $gridId)){ return }
   $btn=ById $main $btnId 8; if(-not $btn){ Check $false "$tag the export button $btnId was not found on the page"; FailDiag "$tag-nobutton"; return }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "STEP $tag pressed $btnId" }catch{ Check $false "$tag Invoke failed: $($_.Exception.Message)"; return }
   NativeSaveFlow $file $headers 0 $tag }
 function NativeExportClicks(){
-  NativePartyExportClick @('الفريق والحضور','Team and attendance') 'team' 'EmployeeName' 'AttendanceExportButton' (Join-Path $OutDir 'native-attendance.xlsx') @('الموظف','الدخول (UTC)','الخروج (UTC)') 'native-export-attendance'
-  NativePartyExportClick @('مسودة الرواتب','Payroll draft') 'payroll' 'PayrollMonth' 'PayrollExportButton' (Join-Path $OutDir 'native-payroll.xlsx') @('الموظف','الشهر','الصافي ج.م') 'native-export-payroll'
-  NativePartyExportClick @('الجدولة والإجازات','Scheduling & Leave') 'hrplan' 'PlanStart' 'PlanningExportButton' (Join-Path $OutDir 'native-planning.xlsx') @('الموظف','الحالة') 'native-export-planning'
-  NativePartyExportClick @('العملاء','Customers') 'customers' 'CustomersGrid' 'CustExportButton' (Join-Path $OutDir 'native-customers.xlsx') @('العميل','حد الائتمان ج.م','الحالة') 'native-export-customers'
-  NativePartyExportClick @('الموردون','Suppliers') 'suppliers' 'SuppliersGrid' 'SupExportButton' (Join-Path $OutDir 'native-suppliers.xlsx') @('المورد','المشتريات ج.م','الرصيد المستحق ج.م') 'native-export-suppliers'
+  NativePartyExportClick @('الفريق والحضور','Team and attendance') 'team' 'EmployeeName' 'AttendanceExportButton' (PassName (Join-Path $OutDir 'native-attendance.xlsx')) @('الموظف','الدخول (UTC)','الخروج (UTC)') 'native-export-attendance'
+  NativePartyExportClick @('مسودة الرواتب','Payroll draft') 'payroll' 'PayrollMonth' 'PayrollExportButton' (PassName (Join-Path $OutDir 'native-payroll.xlsx')) @('الموظف','الشهر','الصافي ج.م') 'native-export-payroll'
+  NativePartyExportClick @('الجدولة والإجازات','Scheduling & Leave') 'hrplan' 'PlanStart' 'PlanningExportButton' (PassName (Join-Path $OutDir 'native-planning.xlsx')) @('الموظف','الحالة') 'native-export-planning'
+  NativePartyExportClick @('العملاء','Customers') 'customers' 'CustomersGrid' 'CustExportButton' (PassName (Join-Path $OutDir 'native-customers.xlsx')) @('العميل','حد الائتمان ج.م','الحالة') 'native-export-customers'
+  NativePartyExportClick @('الموردون','Suppliers') 'suppliers' 'SuppliersGrid' 'SupExportButton' (PassName (Join-Path $OutDir 'native-suppliers.xlsx')) @('المورد','المشتريات ج.م','الرصيد المستحق ج.م') 'native-export-suppliers'
   NativeSalesExportClick
-  NativeExportClick 'loyalty' 'LoyaltyExport' (Join-Path $OutDir 'native-loyalty.xlsx') @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
-  NativeExportClick 'tiers' 'PriceTiersExport' (Join-Path $OutDir 'native-tiers.xlsx') @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
-  NativeExportClick 'register' 'CtrlRegExport' (Join-Path $OutDir 'native-register.xlsx') @('الدواء','الكمية','الهوية') 1 'native-export-register'
-  NativeExportClick 'stocktake' 'StocktakeExport' (Join-Path $OutDir 'native-stocktake.xlsx') @('الصنف','المتوقع','المعدود') 4 'native-export-stocktake'
-  NativeExportClick 'heldpurchases' 'HpExport' (Join-Path $OutDir 'native-heldpurchases.xlsx') @('رقم الفاتورة','المورد','التكلفة ج.م') 4 'native-export-heldpurchases'
-  NativeExportClick 'dayreview' 'DrExport' (Join-Path $OutDir 'native-dayreview.xlsx') @('الدواء','المورد','الحالة') 3 'native-export-dayreview'
+  NativeExportClick 'loyalty' 'LoyaltyExport' (PassName (Join-Path $OutDir 'native-loyalty.xlsx')) @('العميل','النقاط','القيمة ج.م') 4 'native-export-loyalty'
+  NativeExportClick 'tiers' 'PriceTiersExport' (PassName (Join-Path $OutDir 'native-tiers.xlsx')) @('الصنف','الشريحة','السعر ج.م') 2 'native-export-tiers'
+  NativeExportClick 'register' 'CtrlRegExport' (PassName (Join-Path $OutDir 'native-register.xlsx')) @('الدواء','الكمية','الهوية') 1 'native-export-register'
+  NativeExportClick 'stocktake' 'StocktakeExport' (PassName (Join-Path $OutDir 'native-stocktake.xlsx')) @('الصنف','المتوقع','المعدود') 4 'native-export-stocktake'
+  NativeExportClick 'heldpurchases' 'HpExport' (PassName (Join-Path $OutDir 'native-heldpurchases.xlsx')) @('رقم الفاتورة','المورد','التكلفة ج.م') 4 'native-export-heldpurchases'
+  NativeExportClick 'dayreview' 'DrExport' (PassName (Join-Path $OutDir 'native-dayreview.xlsx')) @('الدواء','المورد','الحالة') 3 'native-export-dayreview'
   # l302: the customers, suppliers and sales exports navigate away from the sale page; the fast-sale step after this block reads ScanCode and StockGrid WITHOUT navigating (it relied on the app still being on the sale page, as after login). Go back to the sale page on purpose and say so; a failed return is a FAIL from NavTo itself.
   Say 'INFO native-export-return: returning to the sale page (BEFORE this was missing: l300 dpi125 failed with StockGrid not found)'
   if(NavTo @('البيع','Sales') 'native-export-return-to-sale' 'StockGrid'){ Check ($null -ne (Pick 'ScanCode' 6)) 'native exports: the sale page is showing again (ScanCode present) before the fast-sale step' } }
@@ -1179,10 +1225,10 @@ function DupCheck($lt){
 }
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
-  if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $po } else { GateOff 'POS_PRINT_ONLY' 'the print-only single-step run' }
-  if($env:POS_CART_PROBE -eq '1'){ . (Join-Path $PSScriptRoot 'cart-probe.ps1'); $cp=CartProbeRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $cp } else { GateOff 'POS_CART_PROBE' 'the cart probe run' }
+  if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'print-only'; exit $po } else { GateOff 'POS_PRINT_ONLY' 'the print-only single-step run' }
+  if($env:POS_CART_PROBE -eq '1'){ . (Join-Path $PSScriptRoot 'cart-probe.ps1'); $cp=CartProbeRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'cart-probe'; exit $cp } else { GateOff 'POS_CART_PROBE' 'the cart probe run' }
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
-  if($env:OFAG_PRINT -ne '0'){ try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; Say "RESULT $(if((Verdict) -ne 0){'FAILED'}else{'PASSED'}) print fails=$($script:fails) notexecuted=$($script:notexec)" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
+  if($env:OFAG_PRINT -ne '0'){ $pf0=$script:fails; $pn0=$script:notexec; try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; $pdf=$script:fails-$pf0; $pdn=$script:notexec-$pn0; Say "RESULT $(BlockResult $pdf $pdn) print fails=$pdf notexecuted=$pdn gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
   if($env:OFAG_CREDIT -eq '1'){ $cf0=$script:fails; $cn0=$script:notexec; try{
     # l417: the credit sale at the till, the customer statement and the drawer proof. This block sits here rather than in the optional business list because the layout-detail
@@ -1209,21 +1255,21 @@ if(Login 'owner' $pwOwner 'owner'){
       } else { Say 'NOTEXECUTED credit-run: the owner could not sign back in after the staff step' }
     }
   }catch{ Say "FAIL credit-run: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0){'FAILED'}elseif($cdn -gt 0){'SKIPPED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn (own line: a credit fail counts into the run verdict, a credit skip does not, because a skip is a fact about the surface and a fail is a fact about the product)" ; $script:notexec=$cn0 } else { GateOff 'OFAG_CREDIT' 'the credit sale, its statement and the drawer proof' }
+  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(BlockResult $cdf $cdn) credit fails=$cdf notexecuted=$cdn (own line: a credit fail counts into the run verdict, a credit skip does not, because a skip is a fact about the surface and a fail is a fact about the product)" ; $script:notexec=$cn0 } else { GateOff 'OFAG_CREDIT' 'the credit sale, its statement and the drawer proof' }
   # l425: this block ends with an exit, so every step below it is unreachable in a layout-detail dispatch. Each gated one says so here,
   # by its own flag and the value it read, instead of leaving an absence that later reads as a pass.
   if($env:OFAG_LOYALTY -ne '1'){ GateOff 'OFAG_LOYALTY' 'the loyalty step (its call sits past this block exit)' }
   if($env:OFAG_BUSINESS -ne '1'){ GateOff 'OFAG_BUSINESS' 'the business step list (its call sits past this block exit)' }
   if($env:OFAG_ASK -ne '1'){ GateOff 'OFAG_ASK' 'the ask step (its call sits past this block exit)' }
   Say "DIAG layout-detail: POS_LAYOUT_DETAIL=[$($env:POS_LAYOUT_DETAIL)] exits at the end of this block, so the rest of the script did not run in this dispatch: the sales sweep, the roles section, the second staff pass, the second print pass, the OCR block and the image pass. Nothing in this run claims they ran."
-  try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
-  if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }
-  if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro } else { GateOff 'POS_RAIL_ONLY' 'the rail-only run' }
+  try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'layout-detail'; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
+  if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'drawer-only'; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }
+  if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'rail-only'; exit $ro } else { GateOff 'POS_RAIL_ONLY' 'the rail-only run' }
   if($env:POS_PRINT_FIRST -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; Say "DIAG print-first: the print step finished with $po; the rest of the run follows"; $script:halt=$false } else { GateOff 'POS_PRINT_FIRST' 'the print-first ordering' }
   LayoutSweep 'after-login'
   DupCheck 'after-login'
   NativeExportClicks
-  if($env:POS_LAYOUT_ONLY -eq '1'){ $lgList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }; if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec) closed_gates=[$lgList]"; exit 1 } elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL layout-only fails=0 notexecuted=$($script:notexec) closed_gates=[$lgList]"; exit 2 } else { Say "RESULT PASSED layout-only closed_gates=[$lgList]"; exit 0 } } else { GateOff 'POS_LAYOUT_ONLY' 'the layout-only early verdict' }
+  if($env:POS_LAYOUT_ONLY -eq '1'){ $lgList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }; if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED layout-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$lgList]"; WriteVerdict 'layout-only'; exit 1 } elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL layout-only fails=0 notexecuted=$($script:notexec) gates_closed=[$lgList]"; WriteVerdict 'layout-only'; exit 2 } else { Say "RESULT PASSED layout-only gates_closed=[$lgList]"; WriteVerdict 'layout-only'; exit 0 } } else { GateOff 'POS_LAYOUT_ONLY' 'the layout-only early verdict' }
   Shot '01-default-after-login'
   $r=@(RailDiag 'default-layout')
   Check ($r.Count -ge 8) "default layout: the navigation rail is present right after the first owner login with no setting touched ($($r.Count) rail items)"
@@ -1774,7 +1820,7 @@ if(Login 'owner' $pwOwner 'owner'){
   # What this proves: the engine on this runner reads printed English digits and words from pixels and the reader turns them into rows. It does NOT prove Arabic, handwriting, photos taken with a phone, skew, or the draft screen's file dialog.
   try{
     Add-Type -AssemblyName System.Drawing
-    $img=Join-Path $OutDir 'ocr-invoice.png'; $ocrOut=Join-Path $OutDir 'ocr-result.json'; Remove-Item $ocrOut -Force -ErrorAction SilentlyContinue
+    $img=Join-Path $OutDir 'ocr-invoice.png'; $ocrOut=PassName (Join-Path $OutDir 'ocr-result.json')
     $bmp=New-Object System.Drawing.Bitmap 1400,520; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::White); $g.TextRenderingHint=[System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
     $f=New-Object System.Drawing.Font('Arial',26); $br=[System.Drawing.Brushes]::Black
     $g.DrawString('Synthetic Pharma Supplies',$f,$br,40,30); $g.DrawString('Invoice No 12345    Date 20/11/2026',$f,$br,40,85)
@@ -1856,7 +1902,7 @@ if(Login 'owner' $pwOwner 'owner'){
         $y=215; for($r=0;$r -lt 3;$r++){ $rw=$rowsT[$r]; $g2.DrawString($nm[$r],$f2,$b2,(New-Object System.Drawing.PointF(440,$y)),$sf); for($i=1;$i -lt 7;$i++){ $g2.DrawString($rw[$i],$f2,$b2,$hx2[$i-1],$y) }; $y+=60 }
         $g2.DrawString('Total 748.00',$f2,$b2,830,420); $g2.Dispose(); $bm.Save($imgA,[System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose()
         foreach($mode in @('ar-SA','both')){
-          $oa=Join-Path $OutDir ("ocr-result-ar-$mode.json"); Remove-Item $oa -Force -ErrorAction SilentlyContinue
+          $oa=PassName (Join-Path $OutDir ("ocr-result-ar-$mode.json"))
           $po=Start-Process -FilePath $exe -ArgumentList @('--ocr-selftest',('"'+$imgA+'"'),('"'+$oa+'"'),$mode) -PassThru; if(-not $po.WaitForExit(240000)){ try{ $po.Kill() }catch{}; Say "FAIL arabic ocr ($mode): timed out"; $script:fails++ }
           if(-not (Test-Path $oa)){ Say "FAIL arabic ocr ($mode): no result file"; $script:fails++; continue }
           $oa2=Get-Content $oa -Raw -Encoding utf8 | ConvertFrom-Json; if($oa2.error){ Say "FAIL arabic ocr ($mode): $($oa2.error)"; $script:fails++; continue }
@@ -2059,7 +2105,7 @@ try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
 Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
 $closedGateList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
-if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) closed_gates=[$closedGateList]"; exit 1 }
-elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) closed_gates=[$closedGateList]: every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; exit 2 }
-else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) closed_gates=[$closedGateList]: all assertions passed"; exit 0 }
+if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) gates_closed=[$closedGateList]"; WriteVerdict 'run'; exit 1 }
+elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList]: every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; WriteVerdict 'run'; exit 2 }
+else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList]: all assertions passed"; WriteVerdict 'run'; exit 0 }
 

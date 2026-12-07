@@ -130,7 +130,8 @@ function DW_Run(){
   else { Say 'FAIL drawer: review button not found'; $script:fails++ }
   BizCloseHard $sw $title 'StocktakeBatches'
   # Excel export, via the app's hook window (temporary synthetic db: drawer-less lines only)
-  $file=(Join-Path $OutDir 'drawer-stocktake.xlsx'); NativeExportClick 'stocktake' 'StocktakeExport' $file @('الصنف','الرف','المتوقع') 3 'drawer-export'
+  $file=PassName (Join-Path $OutDir 'drawer-stocktake.xlsx'); if(-not (PassFree $file 'drawer-export')){ return }
+  NativeExportClick 'stocktake' 'StocktakeExport' $file @('الصنف','الرف','المتوقع') 3 'drawer-export'
   if(Test-Path $file){ $has=$false; try{ Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[System.IO.Compression.ZipFile]::OpenRead($file); foreach($en in $z.Entries){ if($en.FullName -eq 'xl/sharedStrings.xml'){ $sr=New-Object System.IO.StreamReader($en.Open()); $t=$sr.ReadToEnd(); $sr.Dispose(); if($t.Contains('بلا رف')){ $has=$true } } }; $z.Dispose() }catch{ Say "INFO drawer: reading export failed: $($_.Exception.Message)" }
     Check $has 'drawer: the exported workbook writes بلا رف for lines with no drawer (read from the xlsx shared strings)' }
   else { Check $false 'drawer: the export file was not produced' }
@@ -138,5 +139,5 @@ function DW_Run(){
 function DrawerOnlyRun(){
   Say 'DIAG drawer-only: starting'
   try{ DW_Run }catch{ Say "FAIL drawer-only: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  if((Verdict) -ne 0){ Say "RESULT FAILED drawer-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 } else { Say 'RESULT PASSED drawer-only'; return 0 }
+  Say "RESULT $(BlockResult $script:fails $script:notexec) drawer-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
 }

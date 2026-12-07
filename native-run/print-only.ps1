@@ -395,6 +395,6 @@ function PrintOnlyRun(){
     if($s1 -and $s2 -and ($s1 -eq $s2)){ Say 'FAIL print-only: the five-line print is the one-line document byte for byte, so the comparison is void and the five-line number is not measured'; $script:fails++ }
     else { Check (($s1 -ne '') -and ($s1 -ne $s2)) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' } }
   PO_Step 'done'
-  if((Verdict) -ne 0){ Say "RESULT FAILED print-only fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 }
+  Say "RESULT $(BlockResult $script:fails $script:notexec) print-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
   Say 'RESULT PASSED print-only'
   return 0 }

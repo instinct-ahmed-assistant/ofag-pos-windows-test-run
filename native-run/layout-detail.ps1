@@ -231,5 +231,5 @@ function LD_Run(){
 }
 function LayoutDetailRun(){
   try{ LD_Run }catch{ Say "FAIL layout-detail: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  if((Verdict) -ne 0){ Say "RESULT FAILED layout-detail fails=$($script:fails) notexecuted=$($script:notexec)"; return 1 } else { Say 'RESULT PASSED layout-detail'; return 0 }
+  Say "RESULT $(BlockResult $script:fails $script:notexec) layout-detail fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
 }
