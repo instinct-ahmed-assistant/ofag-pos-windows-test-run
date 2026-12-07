@@ -1,0 +1,77 @@
+name: "POS l408 CANDIDATE the reach sentence and its verdict from one source, the clamp count equal to the clamp list, and the paper measured as l406 measured it, at 125 percent (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [125]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: this run does not build the app and cannot. This public repo carries the harness only: native-run scripts and workflows, no src/ tree and no regression/ tree. The run downloads the lead's l408 CANDIDATE binary from the pre-release asset at run time, verifies both sha256 values below, and launches that exe. The l408 source tree for these bytes (560 files, commit deb3f11e) is held in the account's private source-of-record repo on branch l408, so nothing in this run reads l408's source and no line of it is checked here. What is tested is the binary that ships."
+          "WHAT l408 CHANGES, as the lead describes it: the verdict and its sentence are written by one source, so reach_state and the opening word of reach_why cannot disagree, and the sentence prints the boundary it actually used with that boundary's own number instead of a panel viewport of 0 for a table whose parent is 505 or 777 px wide. clamps_count is written by the same call that writes the clamps list and equals its length, while the app's own fit clamp keeps its own name fit_clamp_count, so no bare clamp_count key remains. columns_outside_listed carries the same reading as columns_outside_total unless a list is capped, and list_capped says so when it is."
+          "THE HARNESS CHECKS THE SENTENCE THIS TIME, because a verdict that disagrees with its own sentence is what failed l407 while its fields were right. native-run/layout-detail.ps1 prints REACHSIDE for the six tables l407 could not answer (SalesGrid, ShiftsGrid, SyncGrid, DraftGrid, CtrlRegGrid, AltGrid) with reach_state and the full reach_why side by side and the parent width beside them, and it fails the run by name when a sentence opens with a word its own field does not carry, when a sentence quotes a panel viewport of 0 px for a table whose parent is wider than 0, when clamps_count does not equal the length of clamps, when columns_outside_listed differs from columns_outside_total without list_capped, when unmeasured_tables is not empty, or when cells_known reads false. RECORDCOLS, RECORDCELLS and RECORDCLAMP print the record's own numbers beside those checks. The gate line no longer prints my own clipped-row count under the record's field name: it prints record_columns_outside_total, record_columns_outside_listed, record_list_capped and clipped_rows_listed as separate fields, because on l407 that line printed columns_outside_listed=0 from my own list while the record's total read 6, and the lead's record was not at fault."
+          "The paper path is unchanged from l406 and l407: PrintCapture's measurement, ReceiptDoc, ReceiptPaper, InvoiceDoc and PaperMeasure's ink path are not touched, so every paper number here must match l406's field for field and a moved number is a regression, not noise."
+          "This run tests the l408 CANDIDATE bytes (not a release): zip 772cc3c3f561ac821ff2cbc2ca6c0a1ac6878d0004a4d76edcc1ff1965a307db, 5,190,676 bytes, TRIAL exe 3f6729f9ccd6126acc545e1dd054a832dba650a0554db84a20c60d872ac8fef3, 15,715,010 bytes. Both pins were computed from the bytes by main before dispatch; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
+          "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l408-candidate/POS-TRIAL-win-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight (fails fast before any app launch)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zip='./POS-TRIAL-win-x64.zip'
+          $pinZip='772cc3c3f561ac821ff2cbc2ca6c0a1ac6878d0004a4d76edcc1ff1965a307db'
+          $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+          "PASS zip sha256 matches the pin ($got)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          "PASS zip holds exactly the TRIAL exe"
+          Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
+          "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'App layout sweep with per-page clipped lists, TableFit log and worst-page pictures'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_LAYOUT_DETAIL: '1'
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 772cc3c3f561ac821ff2cbc2ca6c0a1ac6878d0004a4d76edcc1ff1965a307db -ExpectExeSha 3f6729f9ccd6126acc545e1dd054a832dba650a0554db84a20c60d872ac8fef3 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Artifact path check (l377 rule, never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File -Include *.xps).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l408-layout-sweep-detail
+          path: ${{ runner.temp }}/evidence-dpi
+          retention-days: 5
+          if-no-files-found: warn

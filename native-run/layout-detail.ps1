@@ -28,6 +28,23 @@ function LD_Collect($tag){
   try{ if($js.PSObject.Properties['tables_with_cells_unreachable']){ $v=$js.tables_with_cells_unreachable; if($v -is [string]){ $twUnNames=@($v -split ',' | Where-Object { $_.Trim() -ne '' }); $twUn=$twUnNames.Count } elseif($v -is [System.Array]){ $twUnNames=@($v); $twUn=$twUnNames.Count } else { $twUn=[int]$v } } }catch{}
   if($twOut -ge 0){ Say "CELLTABLES ${tag}: tables_with_cells_outside=$twOut tables_with_cells_unreachable=$twUn - counted from the record's own fields, not from the rows of clipped-cells.csv" }
   else { Say "NOTEXECUTED cells: the record carries no tables_with_cells_outside field, so the gate cannot count tables" }
+
+  # l408: the record's own numbers are read here and printed under names that say they are the record's, so a gate line can never print my own counter as if it were the record's field.
+  $cot=''; $col_l=''; $lc=''; $um=-1; $ck=''; $recbad=@()
+  try{ $cot=[string]$js.columns_outside_total }catch{}
+  try{ $col_l=[string]$js.columns_outside_listed }catch{}
+  try{ $lc=[string]$js.list_capped }catch{}
+  try{ if($js.PSObject.Properties['unmeasured_tables']){ $um=@($js.unmeasured_tables).Count } }catch{}
+  try{ $ck=[string]$js.cells_known }catch{}
+  Say "RECORDCOLS ${tag}: columns_outside_total=[$cot] columns_outside_listed=[$col_l] list_capped=[$lc] - read from the record's own fields"
+  if($cot -ne '' -and $col_l -ne '' -and $cot -ne $col_l -and $lc -ne 'True'){ Say "RECORDBAD ${tag}: columns_outside_listed=$col_l differs from columns_outside_total=$cot and list_capped is not true"; $recbad+="columns_outside_listed $col_l vs total $cot" }
+  Say "RECORDCELLS ${tag}: cells_known=[$ck] unmeasured_tables=$um tables_unmeasured=$([string]$js.tables_unmeasured) tables_read_for_cells=$([string]$js.tables_read_for_cells) pages_read_for_cells=$([string]$js.pages_read_for_cells) cells_outside_viewport=$([string]$js.cells_outside_viewport) cells_unreachable=$([string]$js.cells_unreachable) cells_listed_total=$([string]$js.cells_listed_total)"
+  if($um -gt 0){ Say "RECORDBAD ${tag}: unmeasured_tables holds $um entries"; $recbad+="unmeasured_tables holds $um entries" }
+  if($ck -eq 'False'){ Say "RECORDBAD ${tag}: cells_known reads false"; $recbad+="cells_known false" }
+  $rawtext=''; try{ $rawtext=Get-Content $lf -Raw }catch{}
+  if($rawtext -ne ''){ if($rawtext -match '"clamp_count"'){ Say "RECORDCLAMP ${tag}: the record still carries a bare clamp_count key (l408 renames the app's own count fit_clamp_count and adds clamps_count)"; $recbad+="bare clamp_count key in the record" } else { Say "RECORDCLAMP ${tag}: no bare clamp_count key in the record" } }
+  else { Say "RECORDCLAMP ${tag}: the raw sweep file could not be read, so the bare clamp_count key could not be checked" }
+  $sideNames=@('SalesGrid','ShiftsGrid','SyncGrid','DraftGrid','CtrlRegGrid','AltGrid')
   foreach($pg in @($js.pages)){
     $c=@($pg.clipped); $pic=''; try{ $pic=[string]$pg.picture }catch{}; $leaf=''; if($pic){ $leaf=Split-Path $pic -Leaf }
     $cw=-1; $cc=-1; try{ if($pg.PSObject.Properties['clip_windows']){ $cw=[int]$pg.clip_windows.visible; $cc=[int]$pg.clip_windows.counted } }catch{}
@@ -57,13 +74,22 @@ function LD_Collect($tag){
       try{ $pscr=[string]$g.page_scrolls }catch{}; try{ $soff=[string]$g.scroll_offset }catch{}; try{ $ext=[string]$g.extent }catch{}
       try{ $vp=[string]$g.viewport }catch{}; try{ $gw=[string]$g.grid_width }catch{}; try{ $pvp=[string]$g.panel_viewport }catch{}
       try{ $gname=[string]$g.grid }catch{}; try{ $gdet=[string]$g.row_details }catch{}
-      $wc=''; $cc=''; try{ $wc=[string]$g.widen_count }catch{}; try{ $cc=[string]$g.clamp_count }catch{}
+      $wc=''; $cc=''; $ccn=''; $cln=-1; try{ $wc=[string]$g.widen_count }catch{}; try{ $cc=[string]$g.clamp_count }catch{}; if($cc -eq ''){ try{ $cc=[string]$g.fit_clamp_count }catch{} }; try{ $ccn=[string]$g.clamps_count }catch{}; try{ if($g.PSObject.Properties['clamps']){ $cln=@($g.clamps).Count } }catch{}
+      $rstate=''; $rwhy=''; $pm=''; $pvw=''; $paw=''; $parw=''
+      try{ $rstate=[string]$g.reach_state }catch{}; try{ $rwhy=[string]$g.reach_why }catch{}; try{ $pm=[string]$g.panel_measured }catch{}
+      try{ $pvw=[string]$g.panel_viewport_width }catch{}; try{ $paw=[string]$g.panel_actual_width }catch{}; try{ $parw=[string]$g.parent_width }catch{}
       $rows=''; try{ if($g.PSObject.Properties['rows']){ $rows=[string]$g.rows } }catch{}
       if($rows -ne ''){ Say "ROWCOUNT ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] rows=$rows" }
       $gextra=@(); try{ foreach($gp in $g.PSObject.Properties){ if(([string]$gp.Name) -match '(?i)offset|moved|shift|push|outside'){ $gextra+="$($gp.Name)=$($gp.Value)" } } }catch{}
       if($gextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] $($gextra -join ' ')" }
       $cby=''; $pwd=''; $ovr=''; try{ $cby=[string]$g.clip_by }catch{}; try{ $pwd=[string]$g.parent_width }catch{}; try{ $ovr=[string]$g.overflow_right }catch{}
-      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] widen_count=$wc clamp_count=$cc columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet"
+      Say "PAGEGEOM ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] widen_count=$wc clamp_count=$cc columns=$cols visible_columns=$vis visible_inside=$ins cut_at_edge=$cut reachable=$reach scrolls=$scr page_scrolls=$pscr scroll_offset=$soff extent=$ext viewport=$vp grid_width=$gw panel_viewport=$pvp clip_by=$cby parent_width=$pwd overflow_right=$ovr row_details=$gdet clamps_count=$ccn clamps_entries=$cln reach_state=[$rstate]"
+      if($sideNames -contains $gname){ Say "REACHSIDE ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] reach_state=[$rstate] reach_why=[$rwhy] panel_measured=[$pm] panel_viewport_width=[$pvw] panel_actual_width=[$paw] parent_width=[$parw]" }
+      if($rstate -eq 'reachable' -and $rwhy -match '^\s*not reachable'){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] reach_state says reachable while its own sentence opens 'not reachable'"; $recbad+="$gname(p$($pg2.index)) state and sentence disagree" }
+      if($rstate -match '^(not reachable|unreachable|no)$' -and $rwhy -match '^\s*reachable'){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] reach_state says $rstate while its own sentence opens 'reachable'"; $recbad+="$gname(p$($pg2.index)) state and sentence disagree" }
+      if($rwhy -match 'panel viewport 0 px' -and $pm -ne 'True' -and $parw -match '^[0-9.]+$' -and [double]$parw -gt 0){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] the sentence quotes a panel viewport of 0 px while the record says the panel was not measured and the parent is $parw px wide"; $recbad+="$gname(p$($pg2.index)) zero panel in sentence beside parent $parw" }
+      if($cln -ge 0 -and $ccn -match '^[0-9]+$' -and [int]$ccn -ne $cln){ Say "RECORDBAD ${tag} page $($pg2.index) grid=[$gname] clamps_count=$ccn but the clamps list holds $cln entries"; $recbad+="$gname(p$($pg2.index)) clamps_count $ccn vs $cln entries" }
+      if($cln -gt 0){ Say "RECORDCLAMP ${tag} page $($pg2.index) grid=[$gname] clamps_count=[$ccn] clamps_entries=$cln - a clamp moved this table's numbers, so the count and the list must agree" }
       $coln=-1; try{ $coln=[int]$cols }catch{ $coln=-1 }
       if($coln -gt 0){ $gtab++ } elseif($cols -ne ''){ Say "ZEROCOL ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols - a table with no columns, not counted as a measured table" }
       if($reach -ne '' -and $reach -ne 'True'){ Say "UNREACH ${tag} page $($pg2.index) [$($pg2.title)] grid=[$gname] columns=$cols visible_inside=$ins scrolls=$scr - the table does not read as reachable"; $unreach+="$gname(p$($pg2.index))" }
@@ -100,10 +126,11 @@ function LD_Collect($tag){
   if($pagescroll.Count -gt 0){ Say "PAGESCROLLLIST ${tag}: $($pagescroll -join ' ')" }
   if($clippages.Count -gt 0){ Say "CLIPPAGE ${tag}: $($clippages.Count) page(s) with a column outside the viewport - $($clippages -join ' ') (detail only: the gate counts tables_with_cells_unreachable, which reads $twUn)" }
   foreach($c1 in $cells){ Say "CLIPPAGELIST ${tag} page $($c1.page_index) [$($c1.page)] grid=$($c1.grid) column=[$($c1.column)] kind=[$($c1.kind)] picture=$($c1.picture)" }
-  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0 -and $twUn -eq 0)
+  $gatepass=($unreach.Count -eq 0 -and $noscr.Count -eq 0 -and $cutedge.Count -eq 0 -and $priomiss.Count -eq 0 -and $selfbad.Count -eq 0 -and $pagescroll.Count -eq 0 -and $twUn -eq 0 -and $recbad.Count -eq 0)
   Say "SELFCHECK ${tag}: broken_measurements=$($selfbad.Count)"
   if($selfbad.Count -gt 0){ Say "SELFBADLIST ${tag}: $($selfbad -join ' ')" }
-  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) tables_with_cells_outside=$twOut tables_with_cells_unreachable=$twUn columns_outside_listed=$($cells.Count) pages_with_cells_outside=$($clippages.Count)"
+  Say "GEOMGATE ${tag}: pass=[$gatepass] tables_read=$gtab unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) columns_cut_at_edge=$($cutedge.Count) cut_at_edge_scrolling=$($cutscroll.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) hidden_column_records=$($exc.Count) tables_with_cells_outside=$twOut tables_with_cells_unreachable=$twUn record_columns_outside_total=[$cot] record_columns_outside_listed=[$col_l] record_list_capped=[$lc] clipped_rows_listed=$($cells.Count) pages_with_cells_outside=$($clippages.Count)"
+  if($recbad.Count -gt 0){ Say "FAIL layout-detail ${tag}: the record contradicts itself in $($recbad.Count) place(s) - $($recbad -join ' ; ')"; $script:fails++ }
   if(-not $gatepass){ Say "FAIL layout-detail ${tag}: layout gate failed - unreachable=$($unreach.Count) wide_no_scroll=$($noscr.Count) cut_at_edge=$($cutedge.Count) page_scrolls=$($pagescroll.Count) priority_missing=$($priomiss.Count) broken_measurements=$($selfbad.Count) tables_with_cells_unreachable=$twUn"; $script:fails++ }
   $rank=@($rank | Sort-Object -Property clipped_entries -Descending)
   $rank | Export-Csv -Path (Join-Path $dest 'page-ranking.csv') -NoTypeInformation -Encoding UTF8
