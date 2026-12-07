@@ -72,12 +72,12 @@ function BizDailyOps(){
     Say "DIAG daily ops: shift status [$(ValTxt 'ShiftStatusLabel')]"
     # l362: a second Open shift press while a shift is open must be refused with the clear message (Core guard, l361)
     $stAll=ValTxt 'ShiftStatusLabel'
-    if($stAll -like '*وردية مفتوحة*'){ [void](BizSetText $main 'OpeningCash' '5'); $osb=Pick 'OpenShiftButton' 3
+    if(($stAll -like '*وردية مفتوحة*') -and ($stAll -notlike '*لا توجد وردية*')){ [void](BizSetText $main 'OpeningCash' '5'); $osb=Pick 'OpenShiftButton' 3
       if($osb){ try{ $osb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO daily ops: second open shift invoke: $($_.Exception.Message)" }; Start-Sleep 2
         $mo=FindModal; $mot=if($mo){ (@(WinBoxStatics $mo)) -join ' / ' } else { '' }; $sto=ValTxt 'StatusLabel'; Say "DIAG daily ops: second open shift modal=[$mot] status=[$sto]"; Shot 'biz-ops-second-openshift'
         if($mo){ $script:curModal=$mo; [void](ModalDismiss 'daily-second-openshift') }
         Check (($mot -like '*مفتوحة بالفعل*') -or ($sto -like '*مفتوحة بالفعل*')) 'daily ops: pressing Open shift while a shift is open is refused with the "already open" message'
-        Check ((ValTxt 'ShiftStatusLabel') -like '*وردية مفتوحة*') 'daily ops: the first shift is still open after the refused second open' } }
+        $stAfter=ValTxt 'ShiftStatusLabel'; Check (($stAfter -like '*وردية مفتوحة*') -and ($stAfter -notlike '*لا توجد وردية*')) "daily ops: the first shift is still open after the refused second open [$stAfter]" } }
     else { BizOpsSkip "no open shift at this point, so the second-open refusal was not tried [$stAll]" }
     [void](BizInvoke $main 'ClearCart'); Start-Sleep 1
     $rows=@(RowsIn $main 'StockGrid'); $r0=$null; foreach($rr in $rows){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $r0=$rr; break } }
@@ -769,6 +769,30 @@ function BizStocktakeFlow(){
 # l417 (Main, 9:50 AM): the customer's statement, read from the surface that exists: the customers page statement tab carries one totals line reading opening balance, debit, credit
 # and closing balance. This reader selects the customer by name in the customers grid, opens the statement tab and returns that line as the app draws it, or $null with the reason
 # in the caller. Nothing is computed here; the caller compares what the app says.
+# l419 (Main, 9:56 AM): the credit proof seeds its own customer when the sales tools step has not, so the statement reader can never look for a customer that does not exist. Idempotent:
+# it looks first and only adds when the customer is missing.
+function BizEnsureCreditCustomer(){
+  try{
+    $sw=BizOpenStarts 'SalesToolsButton' 'بيع بالأقدم'
+    if(-not $sw){ Say 'NOTEXECUTED credit-run: the sales tools window did not open, so the credit customer could not be seeded'; return $false }
+    $ttl=[string]$sw.Current.Name
+    $have=$false
+    foreach($r in @(RowsIn $sw 'ToolsCustomers')){ if(((RowCells $r) -join ' | ') -like '*Synthetic Credit Customer*'){ $have=$true; break } }
+    if($have){ Say 'INFO credit-run: the synthetic credit customer is already in the customers table, not added twice'; BizCloseHard $sw $ttl 'ToolsCustomers'; return $true }
+    [void](BizSetText $sw 'ToolsCustName' 'Synthetic Credit Customer'); [void](BizSetText $sw 'ToolsCustPhone' '0100000364'); [void](BizSetText $sw 'ToolsCustLimit' '100000')
+    $ab=ProcBtn $sw '*إضافة عميل*'
+    if(-not $ab){ Say 'NOTEXECUTED credit-run: the add-customer button was not found, so the credit customer could not be seeded'; BizCloseHard $sw $ttl 'ToolsCustomers'; return $false }
+    try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL credit-run: add customer invoke: $($_.Exception.Message)"; $script:fails++ }
+    Start-Sleep 2
+    $dm=FindModal; if($dm){ Say "DIAG credit-run: dialog while seeding the customer [$((@(WinBoxStatics $dm)) -join ' / ')]"; [void](ModalDismiss 'credit-seed') }
+    $ok=$false
+    foreach($r in @(RowsIn $sw 'ToolsCustomers')){ if(((RowCells $r) -join ' | ') -like '*Synthetic Credit Customer*'){ $ok=$true; break } }
+    Say "DIAG credit-run: credit customer present after seeding=$ok"
+    BizCloseHard $sw $ttl 'ToolsCustomers'
+    return $ok
+  }catch{ Say "FAIL credit-run: seeding the credit customer: $($_.Exception.Message)"; return $false }
+}
+
 function BizCustomerStatementLine($name){
   try{
     if(-not (NavTo @('العملاء','Customers') 'credit-stmt' 'CustomersGrid')){ Say 'DIAG credit-stmt: the customers page did not open'; return $null }
@@ -868,13 +892,22 @@ function BizCreditTillFlow(){
     Start-Sleep 2
     $status=ValTxt 'StatusLabel'; $last=ValTxt 'LastSaleLabel'
     Say "DIAG ${tag}: status after the sale [$status], last sale line [$last]"
-    Check (($status -like '*آجل*') -or ($last -like '*آجل*')) "${tag}: the app says the sale went on the customer's account (status [$status], last sale [$last])"
+    # l419 (Main, 10:01 AM): the same shape as the shift guard that bit the staff capture. "آجل" appears in the refusal wordings too (over the limit, no customer), so this asks for the
+    # saved wording and excludes the refusals, instead of testing for a word the failure message also carries.
+    $savedWording = ($status -like '*تم حفظ البيع الآجل*') -or ($last -like '*تم حفظ البيع الآجل*')
+    $refusedWording = ($status -like '*اختر العميل*') -or ($status -like '*يتجاوز*') -or ($status -like '*خصم السطر*') -or ($last -like '*اختر العميل*') -or ($last -like '*يتجاوز*') -or ($last -like '*خصم السطر*')
+    Check ($savedWording -and -not $refusedWording) "${tag}: the app says the credit sale was saved on the customer's account, and not with a refusal wording (status [$status], last sale [$last])"
     Check (@(Rows 'CartGrid').Count -eq 0) "${tag}: the cart is empty after the credit sale (rows $(@(Rows 'CartGrid').Count))"
     $drawer2=ValTxt 'ShiftStatusLabel'
     Check ($drawer0 -eq $drawer2) "${tag}: the drawer line reads exactly the same after the credit sale ([$drawer0] then [$drawer2])"
     $sg=@(); try{ $sg=@(RowsIn $main 'SalesGrid') }catch{}
     if($sg.Count -lt 1){ Say "NOTEXECUTED ${tag}: the sale appears as آجل in the sales list (the sales list grid is not showing on this page; the tab that carries it is not selected by this step)" }
-    else{ $hit=$null; foreach($sr in $sg){ $sc2=@(RowCells $sr); if(@($sc2 | Where-Object { $_ -like '*آجل*' }).Count -gt 0){ $hit=$sc2; break } }; Check ([bool]$hit) "${tag}: the newest sales-list row carries آجل ([$($hit -join ' | ')])" }
+    else{
+      # l419 (Main, 10:01 AM): any row carrying آجل would pass even if it were an older credit sale, so this reads the newest row only. It is corroboration: the sale itself is proven
+      # by the cart being empty, the saved wording on the status line, and the statement moving by exactly the cart total.
+      $top=@(RowCells $sg[0]); $topTxt=($top -join ' | ')
+      Check (($topTxt -like '*آجل*')) "${tag}: the newest sales-list row carries آجل, read on the first row only, not on any row ([$topTxt])"
+    }
     $stmt1=BizCustomerStatementLine 'Synthetic Credit Customer'
     Say "DIAG ${tag}: statement after the sale [$stmt1]"
     if(-not $stmt1){ BizOpsSkip "${tag}: the customers statement line could not be read after the sale"; return }

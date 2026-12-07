@@ -171,8 +171,19 @@ function PrintSteps(){
           Say "SCREENSHOT paper-$pre${mm}mm-page$idx.png"
         } else { Fail "$tag : $mm mm page $idx wrote no picture" }
         # l416 (the owner, 7 Dec 09:32): every Arabic line on the page is a right-to-left paragraph. The build counts them, and this fails on the count with the first wrong line named.
-        Say "DIAG $tag : $mm mm right-to-left audit: lines drawn $($pg.rtl_drawn), carrying Arabic $($pg.rtl_arabic), right-to-left paragraphs $($pg.rtl_paragraphs), Arabic left-to-right $($pg.rtl_arabic_left_to_right), first wrong [$($pg.rtl_first_wrong)]"
-        StepCheck ([int]$pg.rtl_arabic_left_to_right -eq 0) "$tag : $mm mm every line that carries Arabic is drawn right to left ($($pg.rtl_arabic) of $($pg.rtl_drawn) lines carry Arabic, $($pg.rtl_arabic_left_to_right) left-to-right, first wrong [$($pg.rtl_first_wrong)])"
+        # l420 (Main, 10:11 AM): the counts live inside the page record's own [metrics] block. Read one level up they came back empty, and an empty count compared as zero, so this
+        # gate passed on a page it had never measured. A count that is not in the record is now a failure, and every page carries a self-check: the build breaks one Arabic
+        # paragraph of a throwaway copy, so the counter has to find the broken line and name it before its zero on the real page means anything.
+        $rm = $pg.metrics
+        if ($null -eq $rm -or $null -eq $rm.rtl_arabic_left_to_right) {
+          Fail "$tag : $mm mm page $idx carries no right-to-left count in its record, so nothing was measured"
+        } else {
+          Say "DIAG $tag : $mm mm right-to-left audit: lines drawn $($rm.rtl_drawn), carrying Arabic $($rm.rtl_arabic), right-to-left paragraphs $($rm.rtl_paragraphs), Arabic left-to-right $($rm.rtl_arabic_left_to_right), first wrong [$($rm.rtl_first_wrong)]"
+          StepCheck ([int]$rm.rtl_arabic_left_to_right -eq 0) "$tag : $mm mm every line that carries Arabic is drawn right to left ($($rm.rtl_arabic) of $($rm.rtl_drawn) lines carry Arabic, $($rm.rtl_arabic_left_to_right) left-to-right, first wrong [$($rm.rtl_first_wrong)])"
+          Say "DIAG $tag : $mm mm counter self-check on a deliberately broken copy: Arabic left-to-right $($rm.rtl_selfcheck_arabic_left_to_right), named line [$($rm.rtl_selfcheck_first_wrong)]"
+          StepCheck ([int]$rm.rtl_selfcheck_arabic_left_to_right -eq 1) "$tag : $mm mm the counter finds the one line broken on purpose, and only that one ($($rm.rtl_selfcheck_arabic_left_to_right) found)"
+          StepCheck ([string]$rm.rtl_selfcheck_first_wrong -match '[\u0600-\u06FF]') "$tag : $mm mm the counter names the broken line [$($rm.rtl_selfcheck_first_wrong)]"
+        }
         $m = $pg.metrics
         $pp = $pg.page
         # l403 (Main, 4:40 AM): the page's own pixel size and resolution, and the size it was laid out at, printed before any verdict so two builds are compared from
@@ -319,7 +330,8 @@ function PrintSteps(){
     # l416 (Main, 9:36 AM): the four example pages the owner asked to see before any of them is built. One printed A4 page per addition, drawn by the same build, the same renderer and the
     # same measuring as the invoice above, so what he looks at is the printing path and not a drawing of it. Each page is exported as a picture and its counters printed. The examples
     # live in their own record, so an example can never change the shipping page; a problem in an example is named here.
-    $spf = Join-Path ([System.IO.Path]::GetTempPath()) ("ofag-specimens-{0}.json" -f ([guid]::NewGuid().ToString('N')))
+    # l416b (coordinator): the app writes the specimen record to the path it was launched with; a path chosen here, after the app has started, never reaches it. Honour the launch path first.
+    $spf = if($env:OFAG_SPECIMEN_OUT){ $env:OFAG_SPECIMEN_OUT } else { Join-Path ([System.IO.Path]::GetTempPath()) ("ofag-specimens-{0}.json" -f ([guid]::NewGuid().ToString('N'))) }
     $env:OFAG_SPECIMEN = '1'
     $env:OFAG_SPECIMEN_OUT = $spf
     try { $r2 = StateCmd 'printcapture' 'specimen' 300 } finally { Remove-Item Env:OFAG_SPECIMEN -ErrorAction SilentlyContinue; Remove-Item Env:OFAG_SPECIMEN_OUT -ErrorAction SilentlyContinue }
@@ -341,8 +353,14 @@ function PrintSteps(){
             Copy-Item $pg.png (Join-Path $OutDir $leaf) -Force -ErrorAction SilentlyContinue
             Say "SCREENSHOT $leaf"
           } else { Fail "$tag : example $nm page $i2 wrote no picture" }
-          Say "DIAG $tag : example $nm page $i2 lines drawn $($pg.rtl_drawn), carrying Arabic $($pg.rtl_arabic), Arabic left-to-right $($pg.rtl_arabic_left_to_right), first wrong [$($pg.rtl_first_wrong)]"
-          StepCheck ([int]$pg.rtl_arabic_left_to_right -eq 0) "$tag : example $nm page $i2 every line that carries Arabic is drawn right to left ($($pg.rtl_arabic_left_to_right) left-to-right, first wrong [$($pg.rtl_first_wrong)])"
+          $sm = $pg.metrics
+          if ($null -eq $sm -or $null -eq $sm.rtl_arabic_left_to_right) {
+            Fail "$tag : example $nm page $i2 carries no right-to-left count in its record, so nothing was measured"
+          } else {
+            Say "DIAG $tag : example $nm page $i2 lines drawn $($sm.rtl_drawn), carrying Arabic $($sm.rtl_arabic), Arabic left-to-right $($sm.rtl_arabic_left_to_right), first wrong [$($sm.rtl_first_wrong)], self-check $($sm.rtl_selfcheck_arabic_left_to_right) naming [$($sm.rtl_selfcheck_first_wrong)]"
+            StepCheck ([int]$sm.rtl_arabic_left_to_right -eq 0) "$tag : example $nm page $i2 every line that carries Arabic is drawn right to left ($($sm.rtl_arabic_left_to_right) left-to-right, first wrong [$($sm.rtl_first_wrong)])"
+            StepCheck ([int]$sm.rtl_selfcheck_arabic_left_to_right -eq 1) "$tag : example $nm page $i2 the counter finds the one line broken on purpose, and only that one ($($sm.rtl_selfcheck_arabic_left_to_right) found)"
+          }
         }
       }
     }

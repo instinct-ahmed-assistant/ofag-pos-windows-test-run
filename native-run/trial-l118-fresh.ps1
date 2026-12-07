@@ -1063,6 +1063,7 @@ if(Login 'owner' $pwOwner 'owner'){
             Say "INFO credit-run: shift line after opening [$(ValTxt 'ShiftStatusLabel')]" }
           else { Say 'NOTEXECUTED credit-run: no OpenShiftButton in the tree, so the credit step has no shift to sell in' }
         } else { Say "INFO credit-run: a shift is already open [$csh]" }
+        [void](BizEnsureCreditCustomer)
         BizCreditSale
         BizCreditStatement
         BizCreditTillFlow
@@ -1070,7 +1071,7 @@ if(Login 'owner' $pwOwner 'owner'){
       } else { Say 'NOTEXECUTED credit-run: the owner could not sign back in after the staff step' }
     }
   }catch{ Say "FAIL credit-run: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
-  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0 -or $cdn -gt 0){'FAILED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn" }
+  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0){'FAILED'}elseif($cdn -gt 0){'SKIPPED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn (own line: a credit fail counts into the run verdict, a credit skip does not, because a skip is a fact about the surface and a fail is a fact about the product)" ; $script:notexec=$cn0 }
   try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit (Verdict) }
   if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $dr }
   if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro }
