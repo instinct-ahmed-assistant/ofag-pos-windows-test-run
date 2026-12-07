@@ -1046,6 +1046,31 @@ if(Login 'owner' $pwOwner 'owner'){
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
   if($env:OFAG_PRINT -ne '0'){ try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; Say "RESULT $(if((Verdict) -ne 0){'FAILED'}else{'PASSED'}) print fails=$($script:fails) notexecuted=$($script:notexec)" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
+  if($env:OFAG_CREDIT -eq '1'){ $cf0=$script:fails; $cn0=$script:notexec; try{
+    # l417: the credit sale at the till, the customer statement and the drawer proof. This block sits here rather than in the optional business list because the layout-detail
+    # flow exits before that list is reached, which is the l414 defect: a step placed after this exit prints nothing and its absence reads as a pass. The staff step above signs
+    # out, so the owner is signed back in here, and a shift is opened only when none is open, because the step reads the shift line before the sale and again after it.
+    $cb=Join-Path $PSScriptRoot 'business-steps.ps1'
+    if(-not (Test-Path $cb)){ Say 'NOTEXECUTED credit-run: business-steps.ps1 not found' } else {
+      . $cb
+      if(Login 'owner' $pwOwner 'credit-owner'){ Start-Sleep 2
+        $csh=[string](ValTxt 'ShiftStatusLabel'); Say "INFO credit-run: shift line at sign-in [$csh]"
+        if($csh -like '*لا توجد وردية*'){
+          $oc=ById $main 'OpeningCash' 4; if($oc){ try{ $oc.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('0') }catch{} }
+          $ob=ById $main 'OpenShiftButton' 4
+          if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL credit-run: open shift invoke: $($_.Exception.Message)"; $script:fails++ }; Start-Sleep 2
+            $om=FindModal; if($om){ Say "INFO credit-run: dialog after opening a shift [$((@(WinBoxStatics $om)) -join ' / ')]"; [void](BizYes 'credit-openshift') }
+            Say "INFO credit-run: shift line after opening [$(ValTxt 'ShiftStatusLabel')]" }
+          else { Say 'NOTEXECUTED credit-run: no OpenShiftButton in the tree, so the credit step has no shift to sell in' }
+        } else { Say "INFO credit-run: a shift is already open [$csh]" }
+        BizCreditSale
+        BizCreditStatement
+        BizCreditTillFlow
+        $script:creditRan=$true
+      } else { Say 'NOTEXECUTED credit-run: the owner could not sign back in after the staff step' }
+    }
+  }catch{ Say "FAIL credit-run: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+  $cdf=$script:fails-$cf0; $cdn=$script:notexec-$cn0; Say "RESULT $(if($cdf -gt 0 -or $cdn -gt 0){'FAILED'}else{'PASSED'}) credit fails=$cdf notexecuted=$cdn" }
   try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit (Verdict) }
   if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $dr }
   if($env:POS_RAIL_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'rail-only.ps1'); $ro=RailOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; exit $ro }

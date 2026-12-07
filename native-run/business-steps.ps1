@@ -766,6 +766,131 @@ function BizStocktakeFlow(){
     BizCloseHard $sw $stTitle 'StocktakeBatches'
   }catch{ Say "FAIL stocktake flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 }
+# l417 (Main, 9:50 AM): the customer's statement, read from the surface that exists: the customers page statement tab carries one totals line reading opening balance, debit, credit
+# and closing balance. This reader selects the customer by name in the customers grid, opens the statement tab and returns that line as the app draws it, or $null with the reason
+# in the caller. Nothing is computed here; the caller compares what the app says.
+function BizCustomerStatementLine($name){
+  try{
+    if(-not (NavTo @('العملاء','Customers') 'credit-stmt' 'CustomersGrid')){ Say 'DIAG credit-stmt: the customers page did not open'; return $null }
+    $row=$null
+    foreach($r in @(RowsIn $main 'CustomersGrid')){ if(((RowCells $r) -join ' | ') -like "*$name*"){ $row=$r; break } }
+    if(-not $row){ Say "DIAG credit-stmt: no row in the customers grid carries [$name]"; return $null }
+    try{ $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO credit-stmt: selecting the customer row failed: $($_.Exception.Message)" }
+    Start-Sleep 1
+    $tab=ById $main 'CustTabStatement' 4
+    if(-not $tab){ Say 'DIAG credit-stmt: the statement tab was not found by its name'; return $null }
+    try{ $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO credit-stmt: selecting the statement tab failed: $($_.Exception.Message)" }
+    Start-Sleep 1
+    $t=ById $main 'CustStatementTotals' 4
+    if(-not $t){ Say 'DIAG credit-stmt: the statement totals line was not found by its name'; return $null }
+    return [string]$t.Current.Name
+  }catch{ Say "FAIL credit-stmt: $($_.Exception.Message)"; return $null }
+}
+
+function BizCreditStatement(){
+  # l417 (Main, 9:50 AM): prove the statement reader reads real numbers, before any sale depends on it. The customer is the one the credit-sale step already used, so the line has
+  # a debit and a credit on it; the app's own four numbers must agree with each other (closing = opening + debit - credit), which a reader that returned a fixed string or a partial
+  # parse cannot do.
+  $tag='credit-stmt'
+  try{
+    $line=BizCustomerStatementLine 'Synthetic Credit Customer'
+    Say "DIAG ${tag}: statement totals line as the app draws it [$line]"
+    Check ([bool]$line) "${tag}: the customers page statement exposes a totals line for the customer by name ([$line])"
+    if(-not $line){ return }
+    $nums=@([regex]::Matches($line,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    Say "DIAG ${tag}: numbers read from the line [$($nums -join ' | ')]"
+    Check ($nums.Count -eq 4) "${tag}: the line carries four numbers, opening, debit, credit and closing ($($nums.Count) read)"
+    if($nums.Count -ne 4){ return }
+    $calc=[math]::Round($nums[0]+$nums[1]-$nums[2],2)
+    Check ([math]::Abs($calc-$nums[3]) -lt 0.005) "${tag}: the app's own four numbers agree: opening $($nums[0]) + debit $($nums[1]) - credit $($nums[2]) = closing $($nums[3])"
+    Check (($nums[1] -gt 0) -or ($nums[2] -gt 0)) "${tag}: the statement is not a blank customer, it carries a real movement (debit $($nums[1]), credit $($nums[2]))"
+  }catch{ Say "FAIL ${tag}: $($_.Exception.Message)"; $script:fails++ }
+}
+
+function BizCreditTillFlow(){
+  # l417 (Main, 9:50 AM): the credit tick on the sale page, driven end to end. The sale-line route is copied from the proven card-sale step (StockGrid, SaleQuantity, SaleLineDiscount,
+  # AddCartButton, CartGrid, Pay), and the customer comes from the customer-for-sale window (SaleCustomerButton, CsCustomer, CsUseNext). Every fact this step judges is read from the app:
+  # the shift line's expected cash (ShiftStatusLabel), the cart total (TotalLabel), the status and last-sale lines, and the customers page statement totals (CustStatementTotals).
+  # Synthetic TRIAL data only. Where a control is missing the step says so as NOTEXECUTED with the reason; it never assumes a value.
+  $tag='credit-till'
+  try{
+    BizCloseLeft 'StocktakeBatches' $tag
+    BizCloseLeft 'ToolsCustomers' $tag
+    $stmt0=BizCustomerStatementLine 'Synthetic Credit Customer'
+    Say "DIAG ${tag}: statement before the sale [$stmt0]"
+    if(-not $stmt0){ BizOpsSkip "${tag}: the customers statement line could not be read before the sale"; return }
+    if(-not (NavTo @('البيع','Sales') "$tag-sales" 'StockGrid')){ BizOpsSkip "${tag}: could not open the Sales page"; return }
+    $stNow=ValTxt 'ShiftStatusLabel'
+    if($stNow -like '*لا توجد وردية*'){ BizOpsSkip "${tag}: no open shift [$stNow]"; return }
+    $drawer0=$stNow; Say "DIAG ${tag}: shift line before the sale [$drawer0]"
+    $tick=ById $main 'PayOnCredit' 4
+    Check ([bool]$tick) "${tag}: the owner sees the credit tick on the sale page (absent, not disabled, for anyone who may not sell on credit)"
+    if(-not $tick){ return }
+    $card=ById $main 'PayByCard' 4
+    [void](BizInvoke $main 'ClearCart'); Start-Sleep 1
+    $r0=$null; foreach($rr in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $r0=$rr; break } }
+    if(-not $r0){ BizOpsSkip "${tag}: no non-controlled stock row to sell"; return }
+    try{ $r0.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
+    [void](BizSetText $main 'SaleQuantity' '1'); [void](BizSetText $main 'SaleLineDiscount' '0'); [void](BizInvoke $main 'AddCartButton'); Start-Sleep 2
+    if(@(Rows 'CartGrid').Count -ne 1){ Say "DIAG ${tag}: cart rows=$(@(Rows 'CartGrid').Count)"; BizOpsSkip "${tag}: the line was not added to the cart"; return }
+    $totalTxt=ValTxt 'TotalLabel'; Say "DIAG ${tag}: cart total line [$totalTxt]"
+    try{ $tick.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }catch{ Say "FAIL ${tag}: toggle the credit tick: $($_.Exception.Message)"; $script:fails++; return }; Start-Sleep 1
+    if($card){ $cardOn=$false; try{ $cardOn=([string]$card.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') }catch{}; Check (-not $cardOn) "${tag}: ticking credit clears the card tick (card on=$cardOn)" }
+    [void](BizInvoke $main 'Pay'); Start-Sleep 2
+    $mm=FindModal; $mtxt=@(); if($mm){ $mtxt=@(WinBoxStatics $mm); Say "INFO ${tag}: dialog after a credit sale with no customer [$($mtxt -join ' / ')]"; $script:curModal=$mm; [void](BizYes "$tag-refused") }
+    Start-Sleep 1
+    Check ((@($mtxt) -join ' ') -like '*اختر العميل*') "${tag}: a credit sale with no customer is refused and the refusal names the customer ([$(@($mtxt) -join ' / ')])"
+    Check (@(Rows 'CartGrid').Count -eq 1) "${tag}: the refused sale leaves the cart line in place (rows $(@(Rows 'CartGrid').Count))"
+    $drawer1=ValTxt 'ShiftStatusLabel'
+    Check ($drawer0 -eq $drawer1) "${tag}: the drawer line is unchanged by the refused sale ([$drawer0] then [$drawer1])"
+    $stillOn=$false; try{ $stillOn=([string]$tick.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') }catch{}
+    Check ($stillOn) "${tag}: the credit tick stays ticked after a refusal, so the next attempt is not silently a cash sale"
+    $cw=BizOpen 'SaleCustomerButton' 'عميل للبيع'
+    if(-not $cw){ BizOpsSkip "${tag}: the customer-for-sale window did not open"; return }
+    $combo=ById $cw 'CsCustomer' 4
+    if(-not $combo){ BizOpsSkip "${tag}: the customer list in the customer-for-sale window was not found"; BizCloseWin $cw 'عميل للبيع'; return }
+    $item=$null
+    try{
+      $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
+      $item=$combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants,(New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,'Synthetic Credit Customer')))
+    }catch{ Say "INFO ${tag}: expanding the customer list failed: $($_.Exception.Message)" }
+    if(-not $item){ BizOpsSkip "${tag}: the customer [Synthetic Credit Customer] was not in the customer list"; BizCloseWin $cw 'عميل للبيع'; return }
+    try{ $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ Say "INFO ${tag}: selecting the customer failed: $($_.Exception.Message)" }
+    Start-Sleep 1
+    $use=ProcBtn $cw '*استخدم هذا العميل*'
+    if(-not $use){ BizOpsSkip "${tag}: the use-this-customer button was not found"; BizCloseWin $cw 'عميل للبيع'; return }
+    try{ $use.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL ${tag}: use-customer invoke: $($_.Exception.Message)"; $script:fails++ }
+    Start-Sleep 2
+    $lbl=ValTxt 'SaleCustomerLabel'; Say "DIAG ${tag}: customer line on the sale page [$lbl]"
+    Check ($lbl -like '*Synthetic Credit Customer*') "${tag}: the chosen customer is named on the sale page before the sale ([$lbl])"
+    [void](BizInvoke $main 'Pay'); Start-Sleep 3
+    $mm2=FindModal; if($mm2){ Say "INFO ${tag}: dialog after the credit sale [$((@(WinBoxStatics $mm2)) -join ' / ')]"; $script:curModal=$mm2; [void](BizYes "$tag-sold") }
+    Start-Sleep 2
+    $status=ValTxt 'StatusLabel'; $last=ValTxt 'LastSaleLabel'
+    Say "DIAG ${tag}: status after the sale [$status], last sale line [$last]"
+    Check (($status -like '*آجل*') -or ($last -like '*آجل*')) "${tag}: the app says the sale went on the customer's account (status [$status], last sale [$last])"
+    Check (@(Rows 'CartGrid').Count -eq 0) "${tag}: the cart is empty after the credit sale (rows $(@(Rows 'CartGrid').Count))"
+    $drawer2=ValTxt 'ShiftStatusLabel'
+    Check ($drawer0 -eq $drawer2) "${tag}: the drawer line reads exactly the same after the credit sale ([$drawer0] then [$drawer2])"
+    $sg=@(); try{ $sg=@(RowsIn $main 'SalesGrid') }catch{}
+    if($sg.Count -lt 1){ Say "NOTEXECUTED ${tag}: the sale appears as آجل in the sales list (the sales list grid is not showing on this page; the tab that carries it is not selected by this step)" }
+    else{ $hit=$null; foreach($sr in $sg){ $sc2=@(RowCells $sr); if(@($sc2 | Where-Object { $_ -like '*آجل*' }).Count -gt 0){ $hit=$sc2; break } }; Check ([bool]$hit) "${tag}: the newest sales-list row carries آجل ([$($hit -join ' | ')])" }
+    $stmt1=BizCustomerStatementLine 'Synthetic Credit Customer'
+    Say "DIAG ${tag}: statement after the sale [$stmt1]"
+    if(-not $stmt1){ BizOpsSkip "${tag}: the customers statement line could not be read after the sale"; return }
+    $n0=@([regex]::Matches($stmt0,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    $n1=@([regex]::Matches($stmt1,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    $nt=@([regex]::Matches($totalTxt,'\d[\d,]*\.\d\d') | ForEach-Object { [double](($_.Value) -replace ',','') })
+    Say "DIAG ${tag}: statement before numbers [$($n0 -join ' | ')], after [$($n1 -join ' | ')], cart total numbers [$($nt -join ' | ')]"
+    if($n0.Count -eq 4 -and $n1.Count -eq 4 -and $nt.Count -ge 1){
+      $moved=[math]::Round($n1[3]-$n0[3],2); $total=$nt[0]
+      Check ([math]::Abs($moved-$total) -lt 0.005) "${tag}: the customer's closing balance moved by exactly the cart total (before $($n0[3]), after $($n1[3]), moved $moved, cart total $total)"
+      Check ([math]::Abs(($n1[0]+$n1[1]-$n1[2])-$n1[3]) -lt 0.005) "${tag}: the app's own statement numbers still agree after the sale (opening $($n1[0]) + debit $($n1[1]) - credit $($n1[2]) = closing $($n1[3]))"
+    } else { BizOpsSkip "${tag}: the statement or total line could not be parsed into numbers (before [$stmt0], after [$stmt1], total [$totalTxt])" }
+    Say "NOTEXECUTED ${tag}: the cashier absence cases (the tick gone while the owner's switch is off, and present when it is on) need a cashier session and an owner toggle in this step; the control is absent rather than disabled by construction, and that is asserted in the build, not yet in a run."
+  }catch{ Say "FAIL ${tag}: $($_.Exception.Message)"; $script:fails++ }
+}
+
 function BizCreditSale(){
   # l364: sale on credit (no payment provider: the owner sells to a customer's account) and receiving a payment, through the Sales tools window. Synthetic customer.
   try{
@@ -930,6 +1055,7 @@ function BusinessSteps(){
   BizPlainReceive
   BizStocktakeFlow
   BizCreditSale
+  if($env:OFAG_CREDIT -eq '1' -and -not $script:creditRan){ BizCreditStatement; BizCreditTillFlow }
   BizCardSale
   BizPharmacyIdentity
   Say 'INFO business: the reprint text window is driven in the journeys list (JnReprint) after the cashier sale'

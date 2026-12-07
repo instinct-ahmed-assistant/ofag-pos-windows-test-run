@@ -170,7 +170,7 @@ function PrintSteps(){
           Copy-Item $pg.png $dest -Force -ErrorAction SilentlyContinue
           Say "SCREENSHOT paper-$pre${mm}mm-page$idx.png"
         } else { Fail "$tag : $mm mm page $idx wrote no picture" }
-        # l416 (Ahmed, 7 Dec 09:32): every Arabic line on the page is a right-to-left paragraph. The build counts them, and this fails on the count with the first wrong line named.
+        # l416 (the owner, 7 Dec 09:32): every Arabic line on the page is a right-to-left paragraph. The build counts them, and this fails on the count with the first wrong line named.
         Say "DIAG $tag : $mm mm right-to-left audit: lines drawn $($pg.rtl_drawn), carrying Arabic $($pg.rtl_arabic), right-to-left paragraphs $($pg.rtl_paragraphs), Arabic left-to-right $($pg.rtl_arabic_left_to_right), first wrong [$($pg.rtl_first_wrong)]"
         StepCheck ([int]$pg.rtl_arabic_left_to_right -eq 0) "$tag : $mm mm every line that carries Arabic is drawn right to left ($($pg.rtl_arabic) of $($pg.rtl_drawn) lines carry Arabic, $($pg.rtl_arabic_left_to_right) left-to-right, first wrong [$($pg.rtl_first_wrong)])"
         $m = $pg.metrics
@@ -205,7 +205,7 @@ function PrintSteps(){
         StepCheck ([bool]$pg.return_line.found) "$tag : $mm mm the return line starts on the paper with [$($pg.return_line.first_word)] at $($pg.return_line.y_mm) mm"
         StepCheck ([bool]$pg.return_line.day_found) "$tag : $mm mm the return line's 14 days are on the paper"
         StepCheck ([bool]$pg.direction.ok) "$tag : $mm mm page $idx the total line runs right to left on the paper ($($pg.direction.how))"
-        # l410 (Ahmed, 5 Dec 13:08): the invoice number, the time, the cashier and the payment method run from the right, so each label sits at the right of its own value.
+        # l410 (the owner, 5 Dec 13:08): the invoice number, the time, the cashier and the payment method run from the right, so each label sits at the right of its own value.
         # The record reads every one of them off the page's own runs, and the line below prints the two positions and both bidi levels for every field on every page.
         $flds = @($pg.fields | Where-Object { $null -ne $_ })
         StepCheck ($flds.Count -eq 4) "$tag : $mm mm page $idx the record carries the four header fields ($($flds.Count) found)"
@@ -316,7 +316,7 @@ function PrintSteps(){
         }
       }
     }
-    # l416 (Main, 9:36 AM): the four example pages Ahmed asked to see before any of them is built. One printed A4 page per addition, drawn by the same build, the same renderer and the
+    # l416 (Main, 9:36 AM): the four example pages the owner asked to see before any of them is built. One printed A4 page per addition, drawn by the same build, the same renderer and the
     # same measuring as the invoice above, so what he looks at is the printing path and not a drawing of it. Each page is exported as a picture and its counters printed. The examples
     # live in their own record, so an example can never change the shipping page; a problem in an example is named here.
     $spf = Join-Path ([System.IO.Path]::GetTempPath()) ("ofag-specimens-{0}.json" -f ([guid]::NewGuid().ToString('N')))
