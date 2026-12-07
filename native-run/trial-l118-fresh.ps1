@@ -482,11 +482,11 @@ function Logout(){
   # now proves the login screen came back, and when it does not, the probe names the windows, reads any dialog and prints what the login fields
   # actually contain, so the next run can say whether the harness was typing into a screen that had moved or the app failed to draw it.
   $n=WaitLoginScreen 15
-  if($n -ge 3){ $null=LoginProbe 'after-logout' $false; return $true }
+  if($n -ge 3){ try{ $null=LoginProbe 'after-logout' $false }catch{ Say "INFO after-logout probe failed (diagnostic only, the logout itself is unaffected): $($_.Exception.Message)" }; return $true }
   Say "INFO logout: the login screen was not complete 15 s after the sign-out ($n of 3 ids present); probing in full"
   $n2=WaitLoginScreen 6
-  if($n2 -ge 3){ Say 'INFO logout: the login screen came back late, between 15 and 21 s after the sign-out; the logout is treated as done'; $null=LoginProbe 'after-logout-late' $false; return $true }
-  $null=LoginProbe 'after-logout-missing' $true
+  if($n2 -ge 3){ Say 'INFO logout: the login screen came back late, between 15 and 21 s after the sign-out; the logout is treated as done'; try{ $null=LoginProbe 'after-logout-late' $false }catch{ Say "INFO after-logout probe failed: $($_.Exception.Message)" }; return $true }
+  try{ $null=LoginProbe 'after-logout-missing' $true }catch{ Say "INFO after-logout probe failed: $($_.Exception.Message)" }
   Say "FAIL logout: the login screen did not come back after the sign-out ($n2 of 3 login ids present after 21 s); reported by name here instead of leaving the next sign-in to report missing ids"
   $script:fails++; return $false }
 # Scroll the page so the whole unassigned panel (title, note, total, header and ALL rows) is inside the window, proven by bounds, then capture.
@@ -757,7 +757,7 @@ function TypeSecret($text,$fgCheck,$send){ if([string]::IsNullOrEmpty([string]$t
 function LoginPlan($typedOk,$tabsVisible,$modalUp,$attempt){ if($tabsVisible){ return 'pass' }; if(-not $typedOk){ if($attempt -lt 2){ return 'retry' } else { return 'fail-typing' } }; if($modalUp){ return 'credential-rejected' }; return 'fail-no-tabs' }
 function Login($user,$pw,$tag){
   $u=ById $main 'LoginUsername' 20; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
-  if(-not ($u -and $pb -and $lb)){ $null=LoginProbe "$tag-login-miss" $true; Say "FAIL $tag login ids not found"; $script:fails++; Halt "$tag login"; return $false }
+  if(-not ($u -and $pb -and $lb)){ try{ $null=LoginProbe "$tag-login-miss" $true }catch{ Say "INFO $tag login probe failed: $($_.Exception.Message)" }; Say "FAIL $tag login ids not found"; $script:fails++; Halt "$tag login"; return $false }
   for($attempt=1;$attempt -le 2;$attempt++){
     $fg0=BringFg; $caps=(([M.W]::GetKeyState(0x14) -band 1) -eq 1); if($caps){ [System.Windows.Forms.SendKeys]::SendWait('{CAPSLOCK}'); Start-Sleep -Milliseconds 200 }
     $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user)
@@ -827,10 +827,12 @@ function LoginProbe($tag,$full){
     $e=ById $main $id 2
     if(-not $e){ Say "DIAG $tag field $id is NOT in the main window tree"; continue }
     $seen++
-    $r=$e.Current.BoundingRectangle; $v=''
-    try{ $v=[string]$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}
-    if($id -eq 'LoginPassword'){ $shown="value_length=$($v.Length)" } else { $shown="value=[$v]" }
-    Say ("DIAG {0} field {1}: x={2} y={3} w={4} h={5} offscreen={6} enabled={7} {8}" -f $tag,$id,(SafeI $r.X),(SafeI $r.Y),(SafeI $r.Width),(SafeI $r.Height),$e.Current.IsOffscreen,$e.Current.IsEnabled,$shown) }
+    try{
+      $r=$e.Current.BoundingRectangle; $v=''
+      try{ $v=[string]$e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{}
+      if($id -eq 'LoginPassword'){ $shown="value_length=$($v.Length)" } else { $shown="value=[$v]" }
+      Say ("DIAG {0} field {1}: x={2} y={3} w={4} h={5} offscreen={6} enabled={7} {8}" -f $tag,$id,(SafeI $r.X),(SafeI $r.Y),(SafeI $r.Width),(SafeI $r.Height),$e.Current.IsOffscreen,$e.Current.IsEnabled,$shown) }
+    catch{ Say "DIAG $tag field $id was found and then could not be read: $($_.Exception.Message)" } }
   Say "DIAG $tag login screen: $seen of 3 ids present (LoginUsername, LoginPassword, LoginButton)"
   try{ $mr=$main.Current.BoundingRectangle; Say "DIAG $tag cached main window readable: name=[$($main.Current.Name)] rect=$((SafeI $mr.X)),$((SafeI $mr.Y)) $((SafeI $mr.Width))x$((SafeI $mr.Height))" }
   catch{ Say "DIAG $tag cached main window element is STALE (reading it threw), so every id lookup through it is blind: $($_.Exception.Message)" }

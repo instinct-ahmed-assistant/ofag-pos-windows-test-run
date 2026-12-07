@@ -20,7 +20,7 @@ function StPick($w,$user){ $r=StRow $w $user; if(-not $r.row){ return $false }; 
 function StForced(){ return (WinByTitle 'كلمة المرور المؤقتة' 6) }
 function StLoginTry($user,$pw,$tag){
   $u=ById $main 'LoginUsername' 15; $pb=ById $main 'LoginPassword' 5; $lb=ById $main 'LoginButton' 5
-  if(-not ($u -and $pb -and $lb)){ $null=LoginProbe "staff-$tag-login-miss" $true; Say "INFO staff: $tag login ids not found"; return 'noids' }
+  if(-not ($u -and $pb -and $lb)){ try{ $null=LoginProbe "staff-$tag-login-miss" $true }catch{ Say "INFO staff: $tag login probe failed: $($_.Exception.Message)" }; Say "INFO staff: $tag login ids not found"; return 'noids' }
   [void](BringFg); try{ $u.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($user) }catch{}
   $pb.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 100; [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 150
   $tr=TypeSecret $pw { FgOurs } { param($k) [System.Windows.Forms.SendKeys]::SendWait($k) }
