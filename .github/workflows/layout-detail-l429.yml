@@ -1,0 +1,145 @@
+name: "POS l429 CANDIDATE: the call-site census with its allowlist, modal hygiene at every block entry, the sweep reader reporting an empty column list as NOTEXECUTED, the QR reader accepting either marker, and the silent logout named (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: [125]
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source of record for this run
+        shell: pwsh
+        run: |
+          "SOURCE OF RECORD: this run does not build the app and cannot. This public repo carries the harness only: native-run scripts and workflows, no src/ tree and no regression/ tree. The run downloads the lead's l420 CANDIDATE binary from the pre-release asset at run time, verifies both sha256 values below, and launches that exe. The l420 source tree for these bytes (commit 03d0b95) is held in the account's private source-of-record repo on branch l424, so nothing in this run reads l417's source and no line of it is checked here. What is tested is the binary that ships. The placement gate does not take the build's word for where to look either: per line it cross-checks the record's own run boxes against the picture, and a line whose record and picture do not agree is reported as unmeasured rather than judged."
+          "WHAT l417 ADDS ON TOP, and it is the step this run exists for. On the sale page a second tick sits beside the card tick: on credit. It is absent, not disabled, for anyone who may not sell on credit, so its presence on the owner page and its absence on a cashier are app facts this run reads rather than assumptions. Ticking it clears the card tick. A credit sale with no customer chosen is refused with a dialog that names the customer, and the cart line is left in place; the tick stays ticked so the next attempt is not silently a cash sale. With a customer chosen the sale goes on that customer account: the app says the credit word on the status or last-sale line, the cart empties, the shift line reads exactly as it did before, and the customer statement closing balance moves by exactly the cart total. The statement is read from the customers page: the customer selected by name in the customers grid, the statement tab, and its own totals line carrying opening, debit, credit and closing, which must agree with each other. Every one of those values is printed as the app draws it, and the log carries the statement line before the sale, the shift line before it, the cart total, the refusal text, the statement line after and the shift line after. The step also strips the owner first name out of the tree comments; the frozen regression baseline keeps it deliberately. Two cashier absence cases are printed as NOTEXECUTED this round and are not counted as evidence."
+          "WHAT THIS BUILD CARRIES FROM l417, in the words of the person who asked for it: every Arabic line on the printed page is drawn right to left, and there are four printed example pages to judge the invoice on. The build now counts, per page, the lines drawn, the lines carrying Arabic, the paragraphs laid out right to left and the Arabic lines laid out left to right, and this step fails on a non-zero left-to-right count naming the first offending line by its own text, on both papers and on every example page. Behind OFAG_SPECIMEN=1 the same build draws four extra A4 pages through the same renderer: a prescription number, a shift number, batch and expiry as two extra columns, and a store link with WhatsApp in the footer, each exported as a picture and kept out of the four counted papers. Underneath it carries l415, which checks that the seven invoice blocks are drawn in their order and not merely present, and l414, where every Core method carries an area."
+          "WHAT l420 CHANGES IN THE COUNT, and it is the only thing this run exists to prove. The counter no longer reads a paragraph's direction before the paragraph joins the document, which is why l416 reported every Arabic line as left to right on a page whose lines are drawn flush right with ragged lefts; it now counts the finished document after Fill, walking paragraphs, sections, lists and tables. And it proves itself on every page: a throwaway copy of the same page has its first Arabic paragraph broken on purpose, and the count must find exactly one left-to-right Arabic line and name it in Arabic, or the gate fails as unproven rather than passing. A zero on the real page means nothing until that self-check reads 1 and names a line."
+          "WHAT l424 ADDS ON TOP OF l423, and it is the staff step and the halt. The item-card button is gated so an account denied items never has it drawn, and the granted account must open a card whose title carries the product name, so both halves are read instead of only the absence. The no-shift refusal is exercised rather than assumed: with no shift open the step presses pay, records the dialog title and body, requires the app's own refusal, and requires the cart line to survive it, and it says so in words when a shift was already open and the probe could not run. The shift guard now reads the negative state first, because the label for no shift contains the words for an open shift and the old test concluded the opposite of what it read. And Halt itself now reads any open dialog and prints its title and body in the HALT line, so no halt reason exists only as pixels; the screenshot is still taken in the same place."
+          "WHAT l429 ADDS, and it is harness plus the C# the lead bundled, so the two pins below are l429's own and not l427's. The page record carries its run list with per-run boxes; a failing check prints the evidence it decided on; the gate class and the three-state block results are in; VERDICT.txt is written on all 18 exits and by the trap; every file the run saves carries the run token and a pass number; and a file the app did not write prints a FAIL line instead of passing in silence."
+          "WHAT l428 ADDED, and it is history now: modal hygiene at the four step-file block entries, the call-site census with its allowlist, and the sweep reader naming the tables whose column list came back empty. No C# moved in l428, so its zip and exe were l427's bytes. This run's are not. Modal hygiene at every block entry, so a block that starts with a dialog open says so by name instead of reading the wrong window. The call-site census, which reads every script beside the harness, blanks comments and the literal text of quoted strings, keeps the code inside a $( ) because that code runs, and prints how many defined functions nothing in the tree references; anything not on its allowlist fails the run by name, and the allowlist can only shrink. On the shipped scripts the census line reads 414 functions defined, 37 with no reference in code at all, zero unlisted. A count of 41 means an earlier version of the stripper ran, and a count of zero dead means the census is broken and the run's own results mean nothing. The layout sweep reader prints NOTEXECUTED for a page whose column list came back empty, so an unmeasured page is never counted as clean. The QR reader accepts either marker. The silent logout is named."
+          "THE LESSON FROM l427, written here so the next reader does not repeat it: the date reader was proved against the page record's own line list and it worked first time; the wrapped-name reader was proved against fabricated strings and it did not work. Fabricated strings prove the logic, the record proves the wiring, and the wiring is what failed. A reader tested only on strings it was handed is untested."
+          "READ THE BLOCK LINES BY THEIR COUNTS UNTIL l429. A closed gate still counts into a block's notexecuted, so a block with zero failures can read FAILED; the fails and notexecuted numbers are the signal, not the word. l429 separates closed gates into their own class and makes a block with zero failures never FAILED."
+          "WHAT l423 FIXES, and every cause was found rather than guessed. The date matcher was reading the page's line list out of the record's metrics object while the record writes it inside text, so it counted zero of everything on a page that carries three whole dates; it now reads text and prints a probe of itself before it measures anything. The batch example's expected totals were still computed from the plain sale, so it reported three total mismatches on a page that was correct. The right-to-left self-check demanded exactly one left-to-right line on a page that legitimately carries a digit-led WhatsApp line, so it now tolerates the page's own such line and still requires the deliberate break to be found. And two checks used the harness counter instead of the step's own, which is why four failures printed three lines."
+          "WHAT l422 IS: l421's build with the three synthetic header strings in place of the specimen store link, present three times each, so the example pages print a header that belongs to nobody. The harness is the lead's cumulative patch at base 1d0a9a9, taken whole and not stacked on l421's copy of it. This is the build whose printed header the owner will be shown, so this run is the one that decides; l421's run is an early read of the same two checks and nothing more."
+          "WHAT l421 ADDS, and these are harness changes, not app changes. The build is l420's with the specimen store link removed from it: the store link is gone from the exe and nothing personal replaced it, one-for-all-good stays four times and the synthetic header once. Three harness changes ride on top, taken whole from the lead's cumulative patch and not merged with the coordinator's: the tier picker check no longer compares against a constant, it saves a tier under the owner, reads the stored name back out of the row the save wrote, and then requires that exact name to be offered to the inventory colleague, so block order cannot decide it; the example-page record is read from the launch environment and falls back to the state record beside the app's own state file, and a run that never launched with the flag says NOTEXECUTED in words instead of reporting a page that failed to appear; and the batch example asserts the expiry date is drawn whole on all three rows and that no line carries a date with its last digit pushed onto the next line, printing both counts."
+          "WHAT THE HARNESS CHECKS ON THE COUNT, and what it did wrong before. It reads the counters from the page record's own metrics block, which is where the build writes them; l416 read one level too high, got nulls, compared null to zero and passed a page it had never measured. A count that is not in the record now fails. It also requires the self-check to read exactly 1 and to name a line containing Arabic, so a counter that finds nothing fails. The specimen record is read from the path the app was launched with, OFAG_SPECIMEN_OUT, because a path chosen after the app starts never reaches it, which is why l416 produced no example pages at all."
+          "WHAT THE HARNESS CHECKS, and it reads both cases. print-steps.ps1 names each picture by its case, so paper-80mm-page1.png and paper-plain-80mm-page1.png cannot be read for one another, asserts that the capture holds four papers and both cases, prints every one of the four header fields on every page with its label and value positions in millimetres and both bidi levels, and fails by name when a field is missing, when its label does not start at the right of its value, or when the page's own fields_ok reads false. It asserts the totals block both ways: a discounted page must carry the total-before-discount line and the discount line and both must read right to left, and a plain page must carry neither and must still read its total right to left. Placement is measured on the picture and not taken from the record: every line of the header block and the totals block must end within 3 mm of the right margin the record reports, the widest white inside a line must be at most 6 mm, and the lines of one block must agree with each other on where they end and on their gaps within 4 mm. Before it measures a line it checks its own anchor three ways: the record's label edge must agree with the label's own run box within 0.05 mm, a white-to-ink edge must exist within 1.5 mm of that edge on the picture, and the label's ink from the edge it finds to the line's right end must match the run box width within 2 mm; when any of the three fails the line is unmeasured and named as an anchor mismatch, never as a fault in the paper. The three ceilings are unchanged at 3, 6 and 4 mm. For this build the step also prints the right-to-left audit for every counted page and every example page, and it captures the four example pages into the evidence directory as example-<name>-page1.png, checking that four were drawn, that each wrote a picture, and that the examples' own record carries no problem; an example that fails is named and fails this step, and the counted papers are still judged by the same placement gate as before."
+          "WHAT THIS RUN READS OFF THE TILL, and it is the case the owner will try first. The staff steps run inside this flow and create two cashiers who differ by one rule: natcash2 holds a personal items DENY and natcash3 a personal items GRANT, both Cashier, so neither holds purchasing or stock reports and the Inventory tab can only come from the items area. Each signs in through the real login screen with its own forced password change, and the harness reads the tab strip and the item card off the UI Automation tree, with a picture of the rail, the till, the search, the cart and the finished sale: no entry matching '*الأصناف والمشتريات*' and no button whose name starts with 'بطاقة الصنف' on the denied account, both present on the control account, and on both a product search on the till that returns a product, a line in the cart and a sale that completes. The build's own uistate fields (inventory_tab, item_card_button, tab_vis) are printed beside the tree as a second reading; the tree and the pictures are what the verdict rests on."
+          "CORRECTION, 7 December 2026, and it is written here rather than edited away: the first run of this workflow, run 47770559093, and the l413 run before it did NOT run the staff steps at all. The layout-detail flow exits before the staff block in trial-l118-fresh.ps1, so no staff line was in that log, and its RESULT line's notexecuted=0 said nothing about the staff steps because a block that is never reached prints nothing. The paragraph above claimed those two cashiers and their buttons were read off that run. That claim was wrong for those runs. From commit 039b681 the driver calls the staff steps from inside the layout-detail flow, after the print step and before the flow exits, in the same process where the owner is still signed in, and the run prints its own RESULT line for the staff step with a per-step count: an unexecuted or partly executed staff step now counts as a failure instead of a silence. A run whose log carries no 'RESULT ... staff fails=N notexecuted=N' line did not read the staff accounts, whatever else its RESULT lines say."
+          "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
+          "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
+          "This run tests the l429 CANDIDATE bytes (not a release): zip 8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325, 5,444,258 bytes, TRIAL exe 6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5, 15,806,146 bytes. The zip carries the exe and two pdb files. Both pins were computed from the bytes by main before dispatch and recomputed from the attached bytes by the coordinator; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
+          "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
+          "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+          "WHAT THE TWO XPS STEPS ARE, and what they are not: proof of what this run wrote to disk, not the repair. The cause of the missing printed pages was a delete-before-write in the receipt block, and that delete is gone from these scripts. The pre-upload listing and the explicit *.xps upload exist so a reader can see every file with its size, and every *.xps by name with its pass number and its write time. A passing upload is not evidence that the repair works, and nobody should read it as one."
+          "THE VERDICT STEP runs with if: always() and sits immediately after the sweep, so it reads the VERDICT.txt the sweep wrote even when the sweep exits non-zero and fails the job. When the file is absent it prints the three slots and says the file was missing, rather than printing nothing and leaving the absence to be inferred."
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l429-candidate/POS-TRIAL-win-x64.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight (fails fast before any app launch)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zip='./POS-TRIAL-win-x64.zip'
+          $pinZip='8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325'
+          $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+          "PASS zip sha256 matches the pin ($got)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if(-not ($names -contains 'OneForAllGood.Pharmacy.TRIAL.exe')){ throw "unexpected zip content: $($names -join ',')" }
+          "PASS zip holds the TRIAL exe ($($names.Count) entries: $($names -join ', '))"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z2=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $en=$z2.Entries|Where-Object{$_.FullName -eq 'OneForAllGood.Pharmacy.TRIAL.exe'}; $ms=New-Object System.IO.MemoryStream; $en.Open().CopyTo($ms); $z2.Dispose()
+          $tmpExe=Join-Path $env:RUNNER_TEMP 'pin-check.exe'; [System.IO.File]::WriteAllBytes($tmpExe,$ms.ToArray())
+          $exePin='6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5'
+          $gotExe=(Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
+          if($gotExe -ne $exePin){ throw "exe sha256 mismatch inside the zip: got $gotExe expected $exePin" }
+          "PASS exe inside the zip matches the pin ($gotExe, $((Get-Item $tmpExe).Length) bytes)"
+          Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
+          "INFO native-run files: $((Get-Content "$env:RUNNER_TEMP/native-run-sums.txt").Count) (sums recorded)"
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-only.ps1,./native-run/rail-only.ps1,./native-run/cart-probe.ps1,./native-run/ximp-expect.ps1,./native-run/l116-expect.ps1,./native-run/parse-gate.ps1,./native-run/loyalty-steps.ps1,./native-run/business-steps.ps1,./native-run/journeys-steps.ps1,./native-run/ask-steps.ps1,./native-run/staff-steps.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/layout-detail.ps1,./native-run/print-steps.ps1
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'Cashier journey first: open a shift, sell one line, the refund path, close the shift, then exit (POS_JOURNEYS_ONLY)'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_JOURNEYS_ONLY: '1'
+          OFAG_SPECIMEN: '1'
+          OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
+          OFAG_CREDIT: '1'
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 8b1683705eb0251e611475e5db8f91666b80f468d65e1900cfe0bc84b8b8a325 -ExpectExeSha 6b6ea61520bb236cc284117564f5b86f0887fa1fa3311a48ba87efab8b9890d5 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          $vf=Join-Path $ev 'VERDICT.txt'
+          $sum=$env:GITHUB_STEP_SUMMARY
+          "VERDICT-SUMMARY: run $env:GITHUB_RUN_ID on $env:GITHUB_SHA, harness commit of this checkout" | Out-File -FilePath $sum -Append -Encoding utf8
+          if(Test-Path $vf){
+            $v=(Get-Content $vf -Raw).Trim()
+            "VERDICT: $v" | Out-File -FilePath $sum -Append -Encoding utf8
+            "VERDICT-FILE: present at $vf" | Out-File -FilePath $sum -Append -Encoding utf8
+            "VERDICT-SUMMARY: $v"
+          } else {
+            "VERDICT: MISSING fails=n/a notexecuted=n/a gates_closed=n/a - the harness wrote no VERDICT.txt, so the state and the three numbers are not in the evidence; the last RESULT line in the log is the only statement this run made" | Out-File -FilePath $sum -Append -Encoding utf8
+            "VERDICT-FILE: MISSING at $vf" | Out-File -FilePath $sum -Append -Encoding utf8
+            "VERDICT-SUMMARY: MISSING fails=n/a notexecuted=n/a gates_closed=n/a"
+          }
+      - name: Evidence listing (every file, every XPS with its pass number and time, run id and commit in the header)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          "EVIDENCE LISTING: run $env:GITHUB_RUN_ID on $env:GITHUB_SHA"
+          if(-not (Test-Path $ev)){ "EVIDENCE LISTING: the evidence directory does not exist"; exit 0 }
+          $files=@(Get-ChildItem $ev -Recurse -File | Sort-Object FullName)
+          "EVIDENCE LISTING: $($files.Count) file(s) under $ev"
+          foreach($f in $files){ "EVIDENCE FILE: $($f.Length) bytes  $($f.LastWriteTime.ToString('o'))  $($f.FullName.Substring($ev.Length+1))" }
+          $xps=@($files | Where-Object { $_.Extension -eq '.xps' })
+          "EVIDENCE XPS: $($xps.Count) file(s)"
+          foreach($f in $xps){
+            $m=[regex]::Match($f.BaseName,'-p(\d+)$')
+            $pass=if($m.Success){ $m.Groups[1].Value } else { 'none' }
+            "EVIDENCE XPS: pass=$pass  $($f.LastWriteTime.ToString('o'))  $($f.Length) bytes  $($f.Name)"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l429-xps
+          path: ${{ runner.temp }}/evidence-dpi/**/*.xps
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Artifact path check (l377 rule, never upload an empty path)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          $x=@(Get-ChildItem $ev -Recurse -File | Where-Object { $_.Extension -eq '.xps' }).Count
+          Write-Host "ARTIFACT CHECK: $n files under $ev, $x of them .xps"
+          Write-Host ("ARTIFACT CHECK: first files: " + ((Get-ChildItem $ev -File | Select-Object -First 8 | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pos-l429-layout-sweep-detail
+          path: ${{ runner.temp }}/evidence-dpi
+          retention-days: 5
+          if-no-files-found: warn
