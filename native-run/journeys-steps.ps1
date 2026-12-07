@@ -153,25 +153,42 @@ function JnNum($cell){
   $d=[decimal]0
   if([decimal]::TryParse($x,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$d)){ return $d }
   return $null }
-# l431 (Main, 1:45 PM): the shifts grid carries no shift-id column, so a row cannot be found by the id the record stores. The row is found by its own values, and every value
-# is carried as text - rows are joined with U+001F and split back - so no cell and no row is ever an array that a comparison or a format string could print as System.Object[].
+# l432 (Main, 1:56 PM): a cell is mapped to its column through the UIA grid item, so an empty cell that produces no text element cannot shift every value after it and be read
+# as a change. The shifts grid carries no shift-id column, so a row is found by its own values. Rows come back as "col=value" pairs joined with U+001F: text only, nothing nested.
 function JnSplit($joined){ $x=[string]$joined; if($x -eq ''){ return @() }; return @($x -split ([string][char]0x1F)) }
 function JnShiftGrid { $h=@(); $g=ById $main 'ShiftsGrid' 8; if($g){ try{ $h=@(GridHeads $g | ForEach-Object { NormTxt $_.Current.Name }) }catch{} }
   $sep=[string][char]0x1F; $rs=@()
-  foreach($rr in @(RowsIn $main 'ShiftsGrid')){ $rs+=((@(RowCells $rr) | ForEach-Object { [string]$_ }) -join $sep) }
+  foreach($rr in @(RowsIn $main 'ShiftsGrid')){
+    $pairs=@()
+    foreach($c in @($rr.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){
+      $txt=''; try{ $txt=NormTxt ([string]$c.Current.Name) }catch{}
+      $col=-1; try{ $col=[int]$c.GetCurrentPattern([System.Windows.Automation.GridItemPattern]::Pattern).Current.Column }catch{}
+      if($col -ge 0){ $pairs+=(([string]$col) + '=' + $txt) } }
+    $rs+=($pairs -join $sep) }
   return @{ heads=((@($h) | ForEach-Object { [string]$_ }) -join $sep); rows=@($rs) } }
-# returns the matched row indexes as a comma-joined string, '' for none: a string cannot nest, so the caller can never be handed System.Object[]
-function JnShiftRowIdx($rowTexts,$opening,$cashier){
+# the text of column $k in one row map, '' when that cell carries no text or is not realized
+function JnCellAt($mapText,$k){
+  foreach($p in (JnSplit $mapText)){ $i=$p.IndexOf('='); if($i -gt 0){ if([int]$p.Substring(0,$i) -eq [int]$k){ return [string]$p.Substring($i+1) } } }
+  return '' }
+function JnRowTexts($mapText){ $o=@(); foreach($p in (JnSplit $mapText)){ $i=$p.IndexOf('='); if($i -gt 0){ $o+=[string]$p.Substring($i+1) } }; return $o }
+# Main, 1:56 PM: "matched 0 of 1 row(s)" reads as zero matches when it means position 0. Say it in words.
+function JnMatchWords($idxStr,$total){
+  $x=[string]$idxStr
+  if($x -eq ''){ return "no row of $total carries it" }
+  $ids=@($x -split ',')
+  if($ids.Count -eq 1){ return "one row of $total carries it, the row at position $($ids[0])" }
+  return "$($ids.Count) rows of $total carry it, at positions $($x -replace ',', ', ')" }
+function JnShiftRowIdx($rowMaps,$opening,$cashier){
   $open=@(); $hits=@()
   if($null -eq $opening){ return '' }
-  for($i=0;$i -lt @($rowTexts).Count;$i++){
-    $n=0; foreach($c in (JnSplit $rowTexts[$i])){ $v=JnNum $c; if(($null -ne $v) -and ($v -eq $opening)){ $n++ } }
+  for($i=0;$i -lt @($rowMaps).Count;$i++){
+    $n=0; foreach($p in (JnSplit $rowMaps[$i])){ $j=$p.IndexOf('='); if($j -gt 0){ $v=JnNum $p.Substring($j+1); if(($null -ne $v) -and ($v -eq $opening)){ $n++ } } }
     if($n -ge 1){ $open+=[int]$i } }
   if($open.Count -le 1){ return ((@($open) | ForEach-Object { [string]$_ }) -join ',') }
   # Main, 1:35 PM: 100.00 is a round default, so a second shift opened with the same amount would break the exactly-one rule on correct behaviour. The record carries no
-  # shift start time (its keys are closure, state, shift, cashier, opening, expected, counted, variance), so the cashier name it does carry is the only disambiguator.
+  # shift start time, so the cashier name it does carry is the only disambiguator.
   if([string]$cashier -ne ''){
-    foreach($i in $open){ foreach($c in (JnSplit $rowTexts[$i])){ if(([string]$c).Contains([string]$cashier)){ $hits+=[int]$i; break } } }
+    foreach($i in $open){ foreach($p in (JnSplit $rowMaps[$i])){ $j=$p.IndexOf('='); if($j -gt 0 -and ([string]$p.Substring($j+1)).Contains([string]$cashier)){ $hits+=[int]$i; break } } }
     if($hits.Count -ge 1){ return ((@($hits) | ForEach-Object { [string]$_ }) -join ',') } }
   return ((@($open) | ForEach-Object { [string]$_ }) -join ',') }
 # l431 (Main, 1:45 PM): the old parser stripped the leading "closure=" before splitting, so the first token arrived as "closed" with no "=" and was dropped - the record was
@@ -238,15 +255,15 @@ function JnCashierFlow(){
         else { [void](JnLeftoverModal 'cashier-after-sale'); if($script:jnCustomerAttached){ $stx=JnStatusText; Say "DIAG journeys cashier customer: status after sale [$stx]"; JnCustomerAfterSale }; $c2=@(Rows 'CartGrid').Count; Shot 'jn-cashier-after-sale'; Say "DIAG journeys: cart rows after sale = $c2; last sale [$(ValTxt 'LastSaleLabel')]; status [$(ValTxt 'StatusLabel')]"; Check ($c2 -eq 0) 'journeys cashier: after paying the cart is empty (sale saved)' } } } }
   try{ JnReprint }catch{ Say "FAIL journeys reprint: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
   if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-reports' 'SalesGrid'){
-    # l425 asked for the record first; l431 keys the row by its own values, because the shift id the app stores is not a column in this grid.
-    $script:jnShiftId=''; $script:jnHeads=@(); $script:jnRowBefore=@(); $script:jnOpening=$null; $script:jnCashier=''
+    # l425 asked for the record first; l432 keys the row by its own values, because the shift id the app stores is not a column in this grid.
+    $script:jnShiftId=''; $script:jnHeads=@(); $script:jnRowBefore=@(); $script:jnRowBeforeMap=''; $script:jnOpening=$null; $script:jnCashier=''
     if(JnClosure 'before-close'){ $script:jnShiftId=[string]$script:jnRec['shift']; $script:jnCashier=[string]$script:jnRec['cashier']; if($script:jnRec.ContainsKey('opening')){ $script:jnOpening=[decimal]([long]$script:jnRec['opening'])/100 } }
     $b0=JnShiftGrid; $script:jnHeads=@(JnSplit $b0.heads); $rowsBefore=@($b0.rows)
-    $bi=0; foreach($rt in $rowsBefore){ Say "DIAG journeys shift list: row $bi before the close [$((JnSplit $rt) -join ' | ')]"; $bi++ }
+    $bi=0; foreach($m in $rowsBefore){ Say "DIAG journeys shift list: row $bi before the close [$((JnRowTexts $m) -join ' | ')]"; $bi++ }
     $bIdxStr=JnShiftRowIdx $rowsBefore $script:jnOpening $script:jnCashier
     $bIdx=@(); if([string]$bIdxStr -ne ''){ $bIdx=@($bIdxStr -split ',' | ForEach-Object { [int]$_ }) }
-    if($bIdx.Count -eq 1){ $script:jnRowBefore=@(JnSplit $rowsBefore[$bIdx[0]]) }
-    Say "DIAG journeys shift list: before the close the opening amount $($script:jnOpening) matched $(if([string]$bIdxStr -ne ''){ $bIdxStr } else { 'none' }) of $($rowsBefore.Count) row(s); the record carries no shift start time, so the cashier [$($script:jnCashier)] is the only disambiguator available"
+    if($bIdx.Count -eq 1){ $script:jnRowBeforeMap=[string]$rowsBefore[$bIdx[0]]; $script:jnRowBefore=@(JnRowTexts $script:jnRowBeforeMap) }
+    Say "DIAG journeys shift list: before the close the opening amount $($script:jnOpening) matched $(JnMatchWords $bIdxStr $rowsBefore.Count); the record carries no shift start time, so the cashier [$($script:jnCashier)] is the only disambiguator available"
     Say "DIAG journeys shift list: headers [$($script:jnHeads -join ' | ')] ($($script:jnHeads.Count) column(s)); rows=$($rowsBefore.Count); the record's shift id [$($script:jnShiftId)] is not a column of this grid"
     $rf=ById $main 'RefundButton' 3; $vis=$false; if($rf){ try{ $vis=(-not $rf.Current.IsOffscreen) -and $rf.Current.IsEnabled }catch{} }; Say "DIAG journeys: cashier sees an enabled RefundButton = $vis"; Shot 'jn-cashier-reports-refund'
     if($vis){ Say 'NOTEXECUTED journeys: the refund button is visible to the cashier; Core refuses the action for a cashier (Refund is Owner and Manager only), not clicked here' } else { Check $true 'journeys cashier: the refund button is not offered to a cashier' } }
@@ -329,6 +346,7 @@ function JnCashierFlow(){
             Check (& $isClosed $stc) "journeys cashier: the drawer label reads closed after the close by the negative phrase [$stc]"
             if(NavTo @('المبيعات والورديات','Sales and shifts') 'jn-cashier-shift-list' 'ShiftsGrid'){
               $rA=JnShiftGrid; Start-Sleep -Milliseconds 1500; $rB=JnShiftGrid
+              Shot 'jn-shifts-after-close'
               $headsA=@(JnSplit $rA.heads); $headsB=@(JnSplit $rB.heads)
               $stable=((($headsA -join ' | ')) -eq (($headsB -join ' | ')))
               Say "DIAG journeys shift list: headers read 1 [$($headsA -join ' | ')] ($($headsA.Count) column(s))"
@@ -336,63 +354,65 @@ function JnCashierFlow(){
               Say "DIAG journeys shift list: headers before the close [$($script:jnHeads -join ' | ')] ($($script:jnHeads.Count) column(s))"
               Check $stable "journeys cashier: the shifts grid headers read the same twice, 1.5 s apart, after the close, so the read is not taken mid-refresh (read 1 [$(($headsA -join ' | '))], read 2 [$(($headsB -join ' | '))])"
               $gone=@($script:jnHeads | Where-Object { $headsB -notcontains $_ }); $added=@($headsB | Where-Object { $script:jnHeads -notcontains $_ })
-              Say "DIAG journeys shift list: columns before the close and absent after [$($gone -join ' | ')]; columns new after [$($added -join ' | ')]"
-              $ri=0; foreach($rt in @($rB.rows)){ Say "DIAG journeys shift list: row $ri after the close [$((JnSplit $rt) -join ' | ')]"; $ri++ }
+              Say "DIAG journeys shift list: columns before the close and not after [$($gone -join ' | ')]; columns new after [$($added -join ' | ')]"
+              $ri=0; foreach($m in @($rB.rows)){ Say "DIAG journeys shift list: row $ri after the close [$((JnRowTexts $m) -join ' | ')]"; $ri++ }
               $aIdxStr=JnShiftRowIdx @($rB.rows) $script:jnOpening $script:jnCashier
               $aIdx=@(); if([string]$aIdxStr -ne ''){ $aIdx=@($aIdxStr -split ',' | ForEach-Object { [int]$_ }) }
-              Say "DIAG journeys shift list: after the close the opening amount $($script:jnOpening) matched $(if([string]$aIdxStr -ne ''){ $aIdxStr } else { 'none' }) of $(@($rB.rows).Count) row(s); the record carries no shift start time, so the cashier [$($script:jnCashier)] is the only disambiguator available"
+              Say "DIAG journeys shift list: after the close the opening amount $($script:jnOpening) matched $(JnMatchWords $aIdxStr (@($rB.rows).Count)); the record carries no shift start time, so the cashier [$($script:jnCashier)] is the only disambiguator available"
               Check ($script:jnRowBefore.Count -gt 0) "journeys cashier: the open shift is in the shifts list before the close, found by its own values (a row carrying the record's opening amount $($script:jnOpening); the record's shift id [$($script:jnShiftId)] is not a column of this grid, so it is not the key)"
-              Check ($aIdx.Count -eq 1) "journeys cashier: the same row is still in the shifts list after the close, found by the same value (opening amount $($script:jnOpening); rows matched $(if([string]$aIdxStr -ne ''){ $aIdxStr } else { 'none' }))"
+              Check ($aIdx.Count -eq 1) "journeys cashier: the same row is still in the shifts list after the close, found by the same value (opening amount $($script:jnOpening); $(JnMatchWords $aIdxStr (@($rB.rows).Count)))"
               if(($script:jnRowBefore.Count -gt 0) -and ($aIdx.Count -eq 1)){
-                $rowsAfter=@(JnSplit $rB.rows[$aIdx[0]])
-                # compare by header name, and unwrap every cell to its own text first: no cell can print as System.Object[], and a column that is not there after the close
-                # cannot shift every cell after it and be read as a change.
-                $beforeTxt=@(); foreach($c in @($script:jnRowBefore)){ $beforeTxt+=[string]$c }
-                $afterTxt=@(); foreach($c in @($rowsAfter)){ $afterTxt+=[string]$c }
-                $chB=@(); $chA=@(); $names=@()
-                for($k=0;$k -lt $script:jnHeads.Count;$k++){
-                  $hk=[string]$script:jnHeads[$k]; if($headsB -notcontains $hk){ continue }
-                  $k2=[Array]::IndexOf($headsB,$hk); if($k2 -lt 0 -or $k2 -ge $afterTxt.Count -or $k -ge $beforeTxt.Count){ continue }
-                  if($beforeTxt[$k] -cne $afterTxt[$k2]){ $chB+=[int]$k; $chA+=[int]$k2; $names+=("[{0}: [{1}] -> [{2}]]" -f $hk,$beforeTxt[$k],$afterTxt[$k2]) } }
-                Say "DIAG journeys shift list: cells that changed in the closed row = $(if($names.Count){ $names -join ' ; ' } else { '(none)' })"
-                Check ($chB.Count -eq 2) "journeys cashier: exactly two cells in that row changed when the shift closed, the counted amount and the closing time; changed $($chB.Count) $(if($names.Count){ $names -join ' ; ' } else { '(none)' })"
-                if($chB.Count -eq 2){
-                  $v0=JnNum $afterTxt[$chA[0]]; $v1=JnNum $afterTxt[$chA[1]]
-                  $ci=-1; if(($null -ne $v0) -and ($v0 -eq $want)){ $ci=0 } elseif(($null -ne $v1) -and ($v1 -eq $want)){ $ci=1 }
-                  Check ($ci -ge 0) "journeys cashier: one of the two changed cells shows the counted amount $want, so the list carries the count that was typed (read [$v0] and [$v1])"
-                  if($ci -ge 0){
-                    $oi2=if($ci -eq 0){ 1 } else { 0 }
-                    $pb=$chB[$ci]; $pa=$chA[$ci]; $ob=$chB[$oi2]; $oa=$chA[$oi2]
-                    $nmc=[string]$headsB[$pa]
-                    $was=JnNum $beforeTxt[$pb]
-                    Check ($null -eq $was) "journeys cashier: the counted cell was blank while the shift was open and now holds $want (column [$nmc], before [$($beforeTxt[$pb])])"
-                    $nmt=[string]$headsB[$oa]
-                    Check (([string]$beforeTxt[$ob]).Trim() -eq '') "journeys cashier: the other changed cell was blank while the shift was open, so it is the closing time (column [$nmt])"
-                    Check (([string]$afterTxt[$oa]).Trim() -ne '') "journeys cashier: that cell now holds the closing time (column [$nmt], now [$($afterTxt[$oa])])" }
-                  $opening=$null; if($script:jnRec.ContainsKey('opening')){ $opening=[decimal]([long]$script:jnRec['opening'])/100 }
-                  if($null -ne $opening){
-                    $oi=@(); for($k=0;$k -lt $afterTxt.Count;$k++){ $v=JnNum $afterTxt[$k]; if(($null -ne $v) -and ($v -eq $opening)){ $oi+=[int]$k } }
-                    if($oi.Count -eq 1){ $nmo=[string]$headsB[$oi[0]]; Check $true "journeys cashier: the row shows the opening amount $opening in exactly one cell (column [$nmo])" }
-                    else { Say "DIAG journeys shift list: the opening amount $opening matches $($oi.Count) cells in the row, so no cell is named for it and it is not asserted" } }
-                  else { Say 'DIAG journeys shift list: the record carries no opening amount, so the opening cell is not asserted' } }
-                # ---- Main, 1:34 PM, item 4: the end-time column across the close. The second read is what separates a hidden column from a read taken mid-refresh, so the claim
-                # below is made only when the two reads agreed, and the form the evidence takes is named in the message.
-                $endBefore=[string](@($script:jnHeads | Where-Object { $_ -like '*نهاية*' })[0]); $endAfter=[string](@($headsB | Where-Object { $_ -like '*نهاية*' })[0])
-                if(-not $stable){ Say 'DIAG journeys shift list: the header reads did not agree, so nothing is claimed about the end-time column' }
-                elseif($endAfter -ne ''){
-                  $ei=[Array]::IndexOf($headsB,$endAfter); $ev=if($ei -ge 0 -and $ei -lt $afterTxt.Count){ [string]$afterTxt[$ei] } else { '' }
-                  Say "DIAG journeys shift list: the end-time column [$endAfter] is still present after the close and the closed row holds [$ev] in it"
-                  Check (([string]$ev).Trim() -eq '') "journeys cashier: the closed row's end-time column [$endAfter] is present and empty, so a closed shift shows no end time in that column" }
-                elseif($endBefore -ne ''){
-                  Say "DIAG journeys shift list: the end-time column [$endBefore] that was present before the close is not among the headers after it, on a stable read"
-                  # Main, 1:45 PM: the column is hidden by the width policy (TableFit l250 gives ShiftsGrid|نهاية the top hide priority) and the hidden value is meant to move into the
-                  # row's details line. That replacement is what is asserted here, so a hidden end time is only acceptable while something still carries it.
-                  $grid=ById $main 'ShiftsGrid' 8; $allTxt=@()
-                  if($grid){ try{ foreach($t in @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){ $n=NormTxt $t.Current.Name; if($n -ne ''){ $allTxt+=[string]$n } } }catch{} }
-                  $extra=@(); foreach($t in $allTxt){ if(($afterTxt -notcontains $t) -and ($headsB -notcontains $t) -and ($headsA -notcontains $t)){ $extra+=$t } }
-                  Say "DIAG journeys shift list: text under the shifts grid that is neither a header nor a cell of the closed row [$($extra -join ' | ')]"
-                  Check ($extra.Count -gt 0) "journeys cashier: with the end-time column not among the headers, the closed row still carries text outside its cells, which is the details line that replaces the hidden column (read [$($extra -join ' | ')])" }
-                else { Say 'DIAG journeys shift list: neither read carries an end-time column, so nothing is asserted about it' } }
+                $afterMap=[string]$rB.rows[$aIdx[0]]
+                # Main, 1:56 PM: the closing time is not a cell after the close, so exactly one cell of the row may differ: the actual balance, from the placeholder it showed
+                # before the count to the amount that was typed. A column that is not shown after the close is not counted as a changed cell; it is reported and the details line
+                # below carries its value. Columns are matched by header name, never by position.
+                $chgH=@(); $chgB=@(); $chgA=@()
+                for($k=0;$k -lt $headsB.Count;$k++){
+                  $hk=[string]$headsB[$k]
+                  $av=JnCellAt $afterMap $k
+                  $bv=''
+                  $kb=[Array]::IndexOf($script:jnHeads,$hk)
+                  if($kb -ge 0){ $bv=JnCellAt $script:jnRowBeforeMap $kb }
+                  if($bv -cne $av){ $chgH+=$hk; $chgB+=$bv; $chgA+=$av } }
+                $chgTxt=@(); for($k=0;$k -lt $chgH.Count;$k++){ $chgTxt+=("[{0}: [{1}] -> [{2}]]" -f $chgH[$k],$chgB[$k],$chgA[$k]) }
+                Say "DIAG journeys shift list: cells that differ in the closed row = $(if($chgTxt.Count){ $chgTxt -join ' ; ' } else { '(none)' })"
+                Check ($chgH.Count -eq 1) "journeys cashier: exactly one cell of the closed row differs from what the row showed before the close, the actual balance; changed $($chgH.Count) $(if($chgTxt.Count){ $chgTxt -join ' ; ' } else { '(none)' }); columns not shown after the close are not counted here [$($gone -join ' | ')]"
+                if($chgH.Count -eq 1){
+                  $cv=JnNum $chgA[0]
+                  Check (($chgH[0] -eq 'الرصيد الفعلي') -and ($null -ne $cv) -and ($cv -eq $want)) "journeys cashier: the cell that changed is the actual balance and it now holds the counted amount $want, replacing the placeholder it showed before the count (column [$($chgH[0])], before [$($chgB[0])], after [$($chgA[0])])" }
+                $oi=@(); for($k=0;$k -lt $headsB.Count;$k++){ $v=JnNum (JnCellAt $afterMap $k); if(($null -ne $v) -and ($v -eq $script:jnOpening)){ $oi+=[int]$k } }
+                if($oi.Count -eq 1){ $nmo=[string]$headsB[$oi[0]]; Check $true "journeys cashier: the row shows the opening amount $($script:jnOpening) in exactly one cell (column [$nmo])" }
+                else { Say "DIAG journeys shift list: the opening amount $($script:jnOpening) matches $($oi.Count) cells in the row, so no cell is named for it and it is not asserted" }
+                # ---- Main, 1:56 PM: what replaces the hidden end-time column is the details line under the row. It is read in full and printed, then asserted.
+                $grid=ById $main 'ShiftsGrid' 8
+                $cellsTxt=@(); foreach($p in (JnSplit $afterMap)){ $j=$p.IndexOf('='); if($j -gt 0){ $cellsTxt+=[string]$p.Substring($j+1) } }
+                $det=@()
+                if($grid){ try{
+                  foreach($t in @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Text))))){
+                    $n=NormTxt ([string]$t.Current.Name); if($n -eq ''){ continue }
+                    if(($headsB -contains $n) -or ($cellsTxt -contains $n)){ continue }
+                    $bb=$null; try{ $bb=$t.Current.BoundingRectangle }catch{}
+                    $xx=-1; $yy=-1; if($bb){ $xx=[int]$bb.X; $yy=[int]$bb.Y }
+                    $det+=("{0}@{1},{2}" -f $n,$xx,$yy) } }catch{} }
+                $detSorted=@($det | Sort-Object { [int]($_ -replace '^.*@-?\d+,','') })
+                Say "DIAG journeys shift list: text under the shifts grid that is neither a header nor a cell of the closed row, top to bottom [$($detSorted -join ' ; ')]"
+                # Main, 1:56 PM: only the closed row's own band is read for the value, so a value belonging to another row cannot satisfy the check.
+                $rowsEl=@(RowsIn $main 'ShiftsGrid'); $rowTop=-1; $rowBot=-1; $rowH=0
+                if($aIdx[0] -ge 0 -and $aIdx[0] -lt $rowsEl.Count){ try{ $rb=$rowsEl[$aIdx[0]].Current.BoundingRectangle; $rowTop=[int]$rb.Y; $rowBot=[int]($rb.Y+$rb.Height); $rowH=[int]$rb.Height }catch{} }
+                $detRow=@(); foreach($d in $detSorted){ $yy=[int]($d -replace '^.*@-?\d+,',''); if(($rowTop -ge 0) -and ($yy -ge ($rowTop-2)) -and ($yy -le ($rowBot+$rowH))){ $detRow+=$d } }
+                Say "DIAG journeys shift list: the closed row occupies y $rowTop..$rowBot (height $rowH); text in and just under that row [$($detRow -join ' ; ')]"
+                $detTxt=@(); foreach($d in $detRow){ $detTxt+=[string]($d -replace '@-?\d+,-?\d+$','') }
+                $label=[string](@($detTxt | Where-Object { $_ -like 'نهاية*' })[0])
+                $val=[string](@($detTxt | Where-Object { $_ -match '\d{1,2}:\d{2}' })[0])
+                $endCellHdr=[string](@($headsB | Where-Object { $_ -like '*نهاية*' })[0])
+                if(-not $stable){ Say 'DIAG journeys shift list: the header reads did not agree, so nothing is claimed about the end time' }
+                elseif($endCellHdr -ne ''){
+                  $ei=[Array]::IndexOf($headsB,$endCellHdr); $ev=JnCellAt $afterMap $ei
+                  Say "DIAG journeys shift list: the end-time column [$endCellHdr] is still shown after the close and the closed row holds [$ev] in it"
+                  Check (([string]$ev).Trim() -ne '') "journeys cashier: the end-time column [$endCellHdr] is shown after the close and the closed row holds the closing time in it (read [$ev])" }
+                else {
+                  Say "DIAG journeys shift list: the end-time column is not shown after the close on a stable read; the details line is what replaces it. Label read [$label], value after it [$val]"
+                  Check ($val -ne '') "journeys cashier: the details line under the closed row carries the closing time, which is what replaces the hidden end-time column (label [$label], value [$val], whole line [$($detTxt -join ' | ')])" } }
             } else { Say 'NOTEXECUTED journeys shift list: the sales and shifts page did not open, so the closed shift could not be read from the list' }
           }
         }
