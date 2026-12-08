@@ -217,6 +217,14 @@ function L451Fold([string]$tag){
   $script:notexec=$n0+[int]$script:l451Skip
   Say "L451FOLD ${tag}: the run's counters now carry this slice's cases (fails $f0 -> $($script:fails), notexecuted $n0 -> $($script:notexec), halted=$($script:everHalted)); the block's RESULT line follows this one and has to agree with the exit code" }
 
+# l459 (Main, 8:00 AM): three cases live behind the item card window, and when that window does not open they used
+# to vanish: the l457 run printed cases=9 with card-save-readable-detail, card-open and card-save-technical in no
+# line at all. A case that does not run is counted as not executed, with the reason the card path stopped.
+function L451CardCases([string]$why){
+  foreach($c in @('card-save-readable-detail','card-open','card-save-technical')){
+    Say "L451CASE $c notexecuted=$why"
+    $script:l451Cases++; $script:l451Skip++ } }
+
 function L451WinLike($like, $sec){
   $end = (Get-Date).AddSeconds($sec)
   do{
@@ -236,6 +244,28 @@ function L451Ops(){
     $x=ById $main 'InvMoreExpander' 1
     if($x){ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
       if([string]$ec.Current.ExpandCollapseState -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 900; Say 'L451INFO ops: InvMoreExpander expanded to look for the operations entry' } }
+  }catch{ Say "L451INFO ops: expander: $($_.Exception.Message)" }
+  # l459 (corrected by the POS agent, from the app source): the entry's name was never the problem. The button
+  # (MainWindow.xaml:561, the inv.btn.ops label «العمليات والنسخ الاحتياطي») sits inside Border InvMoreOverlay, whose
+  # Visibility is bound to InvMoreExpander.IsExpanded, and InvMoreExpander is declared IsExpanded="False" (xaml:523
+  # and xaml:584). While it is collapsed the button is not in the UI tree at all, so no lookup by name or by id can
+  # find it. The expander is also absent when the window is showing another page: the l458 backup slice runs on a
+  # fresh window that had never been the Products page, which is why its diagnostic found only the rail item.
+  if(-not (ById $main 'InvMoreExpander' 1)){
+    try{
+      if(Get-Command BizNavOpt -ErrorAction SilentlyContinue){ [void](BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'l451-ops-page' 'ProductGrid') }
+      else { Say 'L451INFO ops: BizNavOpt is not loaded, so the Products page was not opened' }
+    }catch{ Say "L451INFO ops: could not reach the Products page: $($_.Exception.Message)" }
+    Start-Sleep -Milliseconds 800 }
+  try{
+    $x=ById $main 'InvMoreExpander' 1
+    if(-not $x){ Say 'L451INFO ops: InvMoreExpander is not in the tree even on the Products page, so the More panel cannot be opened' }
+    else{
+      $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+      $st0=[string]$ec.Current.ExpandCollapseState
+      if($st0 -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 900; Say "L451INFO ops: InvMoreExpander $st0 -> $([string]$ec.Current.ExpandCollapseState) so the operations entry is in the tree" }
+      else { Say "L451INFO ops: InvMoreExpander was already expanded" }
+    }
   }catch{ Say "L451INFO ops: expander: $($_.Exception.Message)" }
   $ob = $null
   try{ $ob = $main.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'العمليات والنسخ الاحتياطي'))) }catch{}
@@ -279,7 +309,9 @@ function L451PickFile($procId, [string]$path, [string]$tag, [string]$title = '')
   $seen = @()
   do{
     $seen = @()
-    foreach($w in (TopWins $procId)){ try{
+    # l459: AllWinsDeep, not TopWins, for the same reason: a dialog owned by another window of this process is
+    # nested in the UIA tree and TopWins never lists it. The diagnostic now names every window it can see.
+    foreach($w in @(AllWinsDeep | Where-Object { try{ $_.Current.ProcessId -eq $procId }catch{ $false } })){ try{
       $cn=[string]$w.Current.ClassName; $nm=[string]$w.Current.Name; $seen += "$nm [$cn]"
       if($cn -eq '#32770'){ $dlg = $w }
       elseif($title -and $nm -eq $title){ $dlg = $w }
@@ -344,6 +376,10 @@ function L451PickFile($procId, [string]$path, [string]$tag, [string]$title = '')
 
 function SliceForcedFailures(){
   Say '==== l451 forced failures: the cases are read here and counted in the run at the end of the slice ===='
+  # l459: where this slice starts in the run's own log, so the case names it prints can be read back at the end
+  # and a case that printed nothing at all can still be named and counted.
+  $script:l451LogLen = 0
+  try{ $script:l451LogLen = @(Get-Content -LiteralPath $script:log -ErrorAction Stop).Count }catch{}
   $rule = L451SelfTest
   Say "L451SELFTEST rule_ok=$rule"
   # l456: the slice starts from a known state rather than from whatever the step before it left on screen.
@@ -365,19 +401,22 @@ function SliceForcedFailures(){
       L451Read 'ageing' $aw 'تعذر قراءة أعمار الديون' @('no such table')
       L451Close $aw
       [void](L451Db 'ALTER TABLE customer_ledger_x RENAME TO customer_ledger' 'ageing-restore')
-    } else { $script:l451Cases++; $script:l451Skip++ }
+    } else { Say 'L451CASE ageing notexecuted=the customer ledger table could not be renamed, so the ageing read could not be forced'; $script:l451Cases++; $script:l451Skip++ }
   } else { Say 'L451CASE ageing notexecuted=the customers page did not open'; $script:l451Cases++; $script:l451Skip++ }
 
   # ---- 3 and 4. the item card: the readable detail (also the reader's own self-test), then a forced open and a forced save
   if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'l451-items' 'InvSearchBox'){
-    $cardWin = { foreach($w in (TopWins $p.Id)){ if([string]$w.Current.Name -eq 'بطاقة الصنف' -and [string]$w.Current.Name -ne [string]$main.Current.Name){ return $w } }; return $null }
+    # l459: AllWinsDeep, not TopWins. TopWins lists only the windows that sit directly under the desktop root, and
+    # this app's owned windows are nested in the UIA tree: the l458 run's own diagnostic listed just the main window
+    # while the Operations window was demonstrably open and readable. An owned card window is missed the same way.
+    $cardWin = { foreach($w in (AllWinsDeep)){ if([string]$w.Current.Name -eq 'بطاقة الصنف' -and [string]$w.Current.Name -ne [string]$main.Current.Name){ return $w } }; return $null }
     $rows = @(RowsIn $main 'ProductGrid')
-    if($rows.Count -lt 1){ Say 'L451CASE itemcard notexecuted=no product row to open a card for'; $script:l451Cases++; $script:l451Skip++ }
+    if($rows.Count -lt 1){ Say 'L451CASE itemcard notexecuted=no product row to open a card for'; $script:l451Cases++; $script:l451Skip++; L451CardCases 'no product row was available, so no card window could be opened' }
     else {
       try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $rows[0] $false) }catch{} }
       Start-Sleep 1
       $cb = Pick 'ItemCardButton' 6
-      if(-not $cb){ Say 'L451CASE itemcard notexecuted=ItemCardButton was not found'; $script:l451Cases++; $script:l451Skip++ }
+      if(-not $cb){ Say 'L451CASE itemcard notexecuted=ItemCardButton was not found'; $script:l451Cases++; $script:l451Skip++; L451CardCases 'ItemCardButton was not found, so no card window could be opened' }
       else {
         # l458: the click handler reads ProductGrid.SelectedItem, and the panel work above can drop that selection, so
         # the row is selected again immediately before the press; the window is looked for for 10 s rather than 3, and
@@ -392,7 +431,8 @@ function SliceForcedFailures(){
           $st = ''
           try{ $sl = ById $main 'StatusLabel' 1; if($sl){ $st = [string]$sl.Current.Name } }catch{}
           Say "L451CASE itemcard notexecuted=the card window did not open within 10 s of the press; the app's status line read [$st]"
-          $script:l451Cases++; $script:l451Skip++ }
+          $script:l451Cases++; $script:l451Skip++
+          L451CardCases "the card window did not open within 10 s of the press (the app's status line read [$st])" }
         else {
           $setv = { param($id, $v) $e = ById $cw $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ return $false } }
           # 4a: a card row has to exist before the read can fail on a column, and this save also gives the reader
@@ -434,7 +474,7 @@ function SliceForcedFailures(){
         }
       }
     }
-  } else { Say 'L451CASE itemcard notexecuted=the items page did not open'; $script:l451Cases++; $script:l451Skip++ }
+  } else { Say 'L451CASE itemcard notexecuted=the items page did not open'; $script:l451Cases++; $script:l451Skip++; L451CardCases 'the items page did not open, so no card window could be opened' }
 
   # ---- 2. the image read: the draft screen's picker reads its path from a hook file, so a file that cannot
   # decode reaches the same catch without a file dialog anywhere near the run.
@@ -457,6 +497,11 @@ function SliceForcedFailures(){
         Set-Content -LiteralPath $bad -Value 'this is not an image, and the decode must fail on it' -Encoding ascii
         $pk = ById $dw 'DraftPickImage' 5
         if($pk){ try{ $pk.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
+        # l459: ReadImage() checks this hook file first and never builds a dialog while it exists. The main flow's
+        # OCR block writes it (trial-l118-fresh.ps1, the l135 A step) and leaves it behind, so it is removed here
+        # before the dialog is driven; otherwise this case waits 20 s for a dialog the app will never open.
+        $hookFile = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\test-ocr-image.txt'
+        if(Test-Path -LiteralPath $hookFile){ Remove-Item -LiteralPath $hookFile -Force -ErrorAction SilentlyContinue; Say 'L451INFO image-read: removed the hook file the main flow leaves behind, so the app will open its own file dialog' }
         $picked = L451PickFile $p.Id $bad 'image-read' 'صورة الفاتورة'
         if(-not $picked){ Say 'L451CASE image-read notexecuted=the file dialog for the invoice image could not be driven, so no image was chosen (a stuck dialog is not a pass)'; $script:l451Cases++; $script:l451Skip++ }
         else {
@@ -514,7 +559,7 @@ function SliceForcedFailures(){
         if(-not $attached){ Say "L451CASE sale-link notexecuted=no customer could be attached to the next sale (cart rows=$c1)"; $script:l451Cases++; $script:l451Skip++ }
         else {
           $forOk = L451Db "UPDATE customers SET active=0 WHERE name='Synthetic Customer'" 'sale-link'
-          if(-not $forOk){ $script:l451Cases++; $script:l451Skip++ }
+          if(-not $forOk){ Say 'L451CASE sale-link notexecuted=the synthetic customer could not be deactivated, so the link failure could not be forced'; $script:l451Cases++; $script:l451Skip++ }
           else {
             $paid = JnInvoke 'Pay'
             Start-Sleep 1
@@ -638,11 +683,30 @@ function SliceForcedFailures(){
         $clr = ById $ow 'OpsClearLogo' 5
         if($clr){ try{ $clr.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2; L451Read 'logo-remove' $ow 'لم تتم إزالة الشعار' @('no such column') }
         else { Say 'L451CASE logo-remove notexecuted=OpsClearLogo was not found'; $script:l451Cases++; $script:l451Skip++ }
-      } else { $script:l451Cases++; $script:l451Skip++ }
+      } else { Say 'L451CASE logo-remove notexecuted=the settings table could not be renamed, so the removal failure could not be forced'; $script:l451Cases++; $script:l451Skip++ }
       L451Close $ow
     }
-  }catch{ Say "L451CASE logo notexecuted=the logo cases threw before they could read anything: $($_.Exception.Message)"; $script:l451Cases += 2; $script:l451Skip += 2 }
+  }catch{
+    foreach($c in @('logo-save','logo-remove')){
+      Say "L451CASE $c notexecuted=the logo cases threw before they could read anything: $($_.Exception.Message)"
+      $script:l451Cases++; $script:l451Skip++ } }
 
+  # l459 (Main, 8:00 AM): the slice has a fixed set of cases and every one of them has to appear in the counter.
+  # l457 printed cases=9 while three of the slice's cases never ran and were named in no line, so the block's own
+  # count could not be read against the list. This reads back what the slice actually printed and names every case
+  # that produced no outcome line at all, so the count and the case list agree whichever path the run takes.
+  $expected = @('ageing','itemcard','card-save-readable-detail','card-open','card-save-technical','image-read',
+                'sale-link','drill','drill-audit','backup-health-line','logo-save','logo-remove')
+  $seen = @{}
+  try{
+    foreach($ln in @(Get-Content -LiteralPath $script:log -ErrorAction Stop | Select-Object -Skip $script:l451LogLen)){
+      if(([string]$ln) -match 'L451(?:CASE|VERDICT)\s+([A-Za-z0-9._-]+)'){ $seen[$Matches[1]] = $true } }
+  }catch{ Say "L451INFO forced-failures: this slice's own log could not be read back ($($_.Exception.Message)), so a case that printed nothing cannot be named here" }
+  $missing = @($expected | Where-Object { -not $seen.ContainsKey($_) })
+  foreach($c in $missing){
+    Say "L451CASE $c notexecuted=no outcome line was printed for this case, so it is counted here rather than dropped: a case that does not run is not a pass"
+    $script:l451Cases++; $script:l451Skip++ }
+  Say "L451INFO forced-failures: the slice's case list has $($expected.Count) name(s), $($expected.Count - $missing.Count) of them printed an outcome line, and $($missing.Count) were named and counted by this check"
   Say "L451RESULT forced-failures cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) rule_selftest=$rule halted=$($script:everHalted)"
   L451Fold 'forced-failures'
 }

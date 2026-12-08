@@ -518,6 +518,21 @@ function BizDumpPage($why){
     if($ex){ try{ $exs=[string]$ex.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState }catch{ $exs='state unreadable' } }
     Say "DIAG business ${why}: buttons on the page ($($bn.Count)) = [$((@($bn | Select-Object -First 60)) -join ' ')]; InvMoreExpander=$exs"
   }catch{ Say "INFO business ${why}: page dump failed: $($_.Exception.Message)" } }
+# l459: BusinessToolsButton (MainWindow.xaml:565) sits inside the same Border InvMoreOverlay as the operations entry,
+# whose Visibility is bound to InvMoreExpander.IsExpanded and which starts collapsed (xaml:584). A collapsed overlay is
+# not in the UI tree at all, so the button can only be found once the expander is open. The drill and backup-health
+# cases pass today only because an earlier case in that slice happens to expand it; on a fresh screen both would read
+# as "window did not open" and look like a product problem.
+function BizExpandMore(){
+  try{
+    $x=ById $main 'InvMoreExpander' 1
+    if(-not $x){ Say 'INFO business: InvMoreExpander is not in the tree on this page'; return $false }
+    $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $st0=[string]$ec.Current.ExpandCollapseState
+    if($st0 -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 900; Say "INFO business: InvMoreExpander $st0 -> $([string]$ec.Current.ExpandCollapseState) so the More panel's buttons are in the tree" }
+    return $true
+  }catch{ Say "INFO business: InvMoreExpander could not be expanded: $($_.Exception.Message)"; return $false }
+}
 function BizOpen($btnId,$title){
   $b=Pick $btnId 5
   if(-not $b){
@@ -527,7 +542,7 @@ function BizOpen($btnId,$title){
     # More panel the way a person would, and look again. Non-halting navigation (BizNavOpt).
     BizDumpPage "$btnId not on this page"
     Say "INFO business: opening the Products page to reach $btnId"
-    try{ if(BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') "biz-open-$btnId" 'ProductGrid'){ Start-Sleep -Milliseconds 800; $b=Pick $btnId 6; Say "DIAG business: $btnId on the Products page = $([bool]$b)" } }catch{ Say "INFO business: Products page navigation failed: $($_.Exception.Message)" }
+    try{ if(BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') "biz-open-$btnId" 'ProductGrid'){ Start-Sleep -Milliseconds 800; [void](BizExpandMore); $b=Pick $btnId 6; Say "DIAG business: $btnId on the Products page = $([bool]$b) (More panel expanded first)" } }catch{ Say "INFO business: Products page navigation failed: $($_.Exception.Message)" }
     if(-not $b){ BizDumpPage "$btnId after the Products page" }
   }
   if(-not $b){ Say "NOTEXECUTED business: $btnId not found"; return $null }
