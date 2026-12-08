@@ -154,7 +154,17 @@ function LD_Collect($tag){
   foreach($t in $top){ $k++; if($t.picture){ $src=Join-Path $ld $t.picture; if(Test-Path $src){ Copy-Item $src (Join-Path $worst (('{0:00}-' -f $k) + $t.picture)) -Force } } }
   $st=@(); $stt=StateRead; if($stt -and $stt.PSObject.Properties['settle']){ $st=@($stt.settle) }
   Set-Content -Path (Join-Path $dest 'tablefit-settle.txt') -Value $st -Encoding UTF8
-  Say "LAYOUTSWEEP ${tag}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent) clipped_entries=$($cells.Count) clip_scope=$($js.clip_scope) tablefit_lines_in_state_file=$($st.Count) worst_pictures=$(@(Get-ChildItem $worst -Filter *.png -ErrorAction SilentlyContinue).Count) all_pictures=$(@(Get-ChildItem $allp -Filter *.png -ErrorAction SilentlyContinue).Count)"
+  Say "LAYOUTSWEEP ${tag}: [cell measure, scope=$($js.clip_scope), NOT the child walk] pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent) clipped_entries=$($cells.Count) clip_scope=$($js.clip_scope) tablefit_lines_in_state_file=$($st.Count) worst_pictures=$(@(Get-ChildItem $worst -Filter *.png -ErrorAction SilentlyContinue).Count) all_pictures=$(@(Get-ChildItem $allp -Filter *.png -ErrorAction SilentlyContinue).Count)"
+  # l462 (Main, 2:53 PM): the child walk's own figures were only in the sweep file, so the run log showed the cell
+  # measure's zero and none of the child walk's counts. A field that is absent prints NOTMEASURED, never 0.
+  $cwNames=@('pages_measured','pages_capped','pages_with_child_cut','child_cut','child_scrollable','child_cut_selftest')
+  $cwAbsent=@($cwNames | Where-Object { -not $js.PSObject.Properties[$_] })
+  if($cwAbsent.Count -gt 0){ Say "LAYOUTSWEEP-CHILD ${tag}: [child walk, scope=child text element vs nearest clipping ancestor] NOTMEASURED fields absent from the sweep file: $($cwAbsent -join ',')" }
+  else {
+    $cwSt=$js.child_cut_selftest; $cwOk=$false; $cwDet=''; try{ $cwOk=[bool]$cwSt.ok; $cwDet=[string]$cwSt.detail }catch{}
+    $cwP0=@($js.child_cut | Where-Object { [string]$_.page -like 'page 00*' }).Count
+    Say "LAYOUTSWEEP-CHILD ${tag}: [child walk, scope=child text element vs nearest clipping ancestor, NOT the cell measure] scale=$($js.scale_percent) pages_measured=$($js.pages_measured) pages_capped=$($js.pages_capped) pages_with_child_cut=$($js.pages_with_child_cut) child_cut=$(@($js.child_cut).Count) child_scrollable=$(@($js.child_scrollable).Count) page00_child_cut=$cwP0 selftest_ok=$cwOk selftest=[$cwDet]"
+    if(-not $cwOk){ Say "L451INFO LAYOUTSWEEP-CHILD ${tag}: the child walk's self-test did not pass, so its counts are not trusted" } }
   $pairs=@($rank | Where-Object { $_.clip_visible -ge 0 } | ForEach-Object { "($($_.clip_visible) visible/$($_.clip_counted) counted)" } | Sort-Object -Unique)
   Say "CLIPSCOPE ${tag}: clip_scope=$($js.clip_scope) pages=$($rank.Count) windows_seen_vs_counted_per_page=$($pairs -join ' ')"
   foreach($t in ($rank | Select-Object -First 12)){ Say "LAYOUTRANK ${tag} page $($t.page_index) [$($t.page)] clipped_entries=$($t.clipped_entries) clip_windows=$($t.clip_visible)/$($t.clip_counted) scrolling=[$($t.scrolling_tables)] picture=$($t.picture)" }
