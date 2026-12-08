@@ -1,7 +1,10 @@
-# l451 forced failures (Main, 5:12 AM; approved 5:12 AM as scoped). Report only: nothing in this file
-# touches $script:fails or $script:notexec, so it never moves the run's verdict. It has its own counters and
-# prints one L451CASE line per case and one L451RESULT line at the end, the way the child-cut detector reports
-# without feeding a verdict.
+# l451 forced failures (Main, 5:12 AM; approved 5:12 AM as scoped). One L451CASE line per case and one
+# L451RESULT line at the end carry the slice's own counters.
+# l456 (Main, 6:45 AM, from the l455 run): the cases are counted in the run's own counters, at the end of each
+# slice, and the fold prints both sides of the change. The l455 run printed "RESULT PARTIAL slice-l451 fails=0"
+# and the step exited 1 on a failed case, because this file kept its counters to itself: a run whose counters
+# say zero failures while its job is red is a run nobody can read at a glance. A case that is NOTEXECUTED is a
+# step that should have run and did not, so it is counted too, and the block reads PARTIAL rather than PASSED.
 #
 # What it does: forces each of the eight failures l451 shapes, then reads the sentence the cashier actually sees
 # and whether any technical text is left on screen. l452 shapes two surfaces for the backup failure, so that case
@@ -160,6 +163,60 @@ function L451ReadDialog([string]$tag, $dlg, [string]$sentence, [string[]]$extraT
 
 function L451Close($win){ if(-not $win){ return }; try{ $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1 }
 
+# l457 (Main, 6:52 AM): the same read for one named element, so a case that knows which control carries the sentence
+# cannot be satisfied by another control's text.
+function L451ReadElem([string]$tag, $win, [string]$id, [string[]]$sentences, [string[]]$extraTokens = @()){
+  $script:l451Cases++
+  if(-not $win){ Say "L451CASE $tag notexecuted=the window was not open, so nothing could be read"; $script:l451Skip++; return }
+  $e = ById $win $id 5
+  if(-not $e){ Say "L451CASE $tag notexecuted=$id was not found in the window, so nothing was read"; $script:l451Skip++; return }
+  $t0 = ''
+  try{ $t0 = [string]$e.Current.Name }catch{}
+  Say "L451CASE $tag element=[$id] text_len=$($t0.Length)"
+  $want = $null
+  foreach($sn in $sentences){ if((L451Norm $t0).Contains((L451Norm $sn))){ $want = $sn; break } }
+  if(-not $want){ $script:l451Skip++; Say "L451VERDICT $tag notexecuted=the element's text carries none of the expected sentences, so nothing was read (an empty read is not a pass): [$t0]"; return }
+  Say "L451TEXT $tag [$t0]"
+  $runs = @(L451Latin $t0)
+  $texts = @(L451Texts $win)
+  $tokens = @($script:l451Tokens) + @($extraTokens)
+  $leaks = @()
+  foreach($t in $texts){ foreach($k in $tokens){ if($t -and $t.Contains($k)){ $leaks += "[$k] in [$t]" } } }
+  $ok = ($runs.Count -eq 0) -and ($leaks.Count -eq 0)
+  if($ok){ $script:l451Pass++ } else { $script:l451Fail++ }
+  Say "L451VERDICT $tag verdict=$(if($ok){'passed'}else{'failed'}) sentence=[$want] latin_runs=[$($runs -join ',')] leaks=$($leaks.Count)"
+  if($leaks.Count -gt 0){ Say ("L451LEAK $tag " + ($leaks -join ' ;; ')) }
+}
+
+# l456 (Main, 6:45 AM): a window a case opens is closed by that case, and the slice does not start on top of one
+# somebody else left open. The l455 run halted at the sell case with an unexpected modal open, title
+# [مسودة استلام من صورة فاتورة], and the four cases behind it were never executed.
+function L451WinsLike($like){
+  $o=@()
+  foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -ne '#32770' -and [string]$w.Current.Name -like $like){ $o+=$w } }catch{} }
+  return $o }
+
+function L451CloseAll($like,[string]$tag){
+  $before=@(L451WinsLike $like)
+  if($before.Count -eq 0){ return 0 }
+  foreach($w in $before){ try{ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} }
+  Start-Sleep 2
+  $left=@(L451WinsLike $like)
+  if($left.Count -gt 0){
+    foreach($w in $left){ try{ $hw=[IntPtr][int]$w.Current.NativeWindowHandle; if($hw -ne [IntPtr]::Zero){ [void][W.S]::SendMessage($hw,0x0010,[IntPtr]::Zero,[IntPtr]::Zero) } }catch{} }
+    Start-Sleep 2
+    $left=@(L451WinsLike $like) }
+  Say "L451INFO ${tag}: $($before.Count) window(s) matched [$like] before the close and $($left.Count) after it"
+  return $left.Count }
+
+# l456: one place that puts this slice's cases into the run's counters and prints both sides of the change, so the
+# block's RESULT line and the step's exit code can be read against each other.
+function L451Fold([string]$tag){
+  $f0=[int]$script:fails; $n0=[int]$script:notexec
+  $script:fails=$f0+[int]$script:l451Fail
+  $script:notexec=$n0+[int]$script:l451Skip
+  Say "L451FOLD ${tag}: the run's counters now carry this slice's cases (fails $f0 -> $($script:fails), notexecuted $n0 -> $($script:notexec), halted=$($script:everHalted)); the block's RESULT line follows this one and has to agree with the exit code" }
+
 function L451WinLike($like, $sec){
   $end = (Get-Date).AddSeconds($sec)
   do{
@@ -269,9 +326,16 @@ function L451PickFile($procId, [string]$path, [string]$tag){
 }
 
 function SliceForcedFailures(){
-  Say '==== l451 forced failures: report only, it never feeds the verdict ===='
+  Say '==== l451 forced failures: the cases are read here and counted in the run at the end of the slice ===='
   $rule = L451SelfTest
   Say "L451SELFTEST rule_ok=$rule"
+  # l456: the slice starts from a known state rather than from whatever the step before it left on screen.
+  $leftover=@(L451WinsLike '*مسودة استلام*')
+  if($leftover.Count -gt 0){
+    $lt=''; try{ $lt=[string]$leftover[0].Current.Name }catch{}
+    Say "L451INFO slice start: $($leftover.Count) window(s) were open before any case ran, first title=[$lt]; closing them so no case is blocked by a window it did not open"
+    [void](L451CloseAll '*مسودة استلام*' 'slice-start') }
+  Say "L451INFO slice start: halted_before=$($script:everHalted)"
 
   # ---- 1. the age read: rename the ledger table the ageing query joins, open the ageing book, read the sentence
   if(NavTo @('العملاء','Customers') 'l451-customers' 'CustomersGrid'){
@@ -356,6 +420,7 @@ function SliceForcedFailures(){
       $dw = L451WinLike '*مسودة استلام*' 10
       if(-not $dw){ Say 'L451CASE image-read notexecuted=the draft window did not open'; $script:l451Cases++; $script:l451Skip++ }
       else {
+        try{
         $dir = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
         $bad = Join-Path $dir 'l451-not-an-image.png'
         Set-Content -LiteralPath $bad -Value 'this is not an image, and the decode must fail on it' -Encoding ascii
@@ -371,8 +436,11 @@ function SliceForcedFailures(){
           $msg = if($me){ [string]$me.Current.Name } else { '' }
         }while(-not ((L451Norm $msg).Contains((L451Norm 'تعذرت قراءة الصورة'))) -and (Get-Date) -lt $end)
         L451Read 'image-read' $dw 'تعذرت قراءة الصورة على هذا الجهاز' @('not valid', 'Unknown image', 'Exception')
-        L451Close $dw
-        Remove-Item -LiteralPath (Join-Path $dir 'test-ocr-image2.txt') -Force -ErrorAction SilentlyContinue
+        } finally {
+          # l456: whatever happened above, this case leaves no window behind, and it says so when it cannot.
+          Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\test-ocr-image2.txt') -Force -ErrorAction SilentlyContinue
+          $leftN = L451CloseAll '*مسودة استلام*' 'image-read'
+          if($leftN -gt 0){ $script:l451Cases++; $script:l451Fail++; Say "L451VERDICT image-read-close verdict=failed $leftN draft window(s) were still open after the case, so the next case would have been blocked by it" } }
       }
     }
   }catch{ Say "L451CASE image-read notexecuted=the image case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
@@ -486,6 +554,35 @@ function SliceForcedFailures(){
     }
   }catch{ Say "L451CASE drill notexecuted=the drill case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
 
+  # ---- 11. the backup health line: the same class as the drill, on the same tab.
+  # l457 (Main, 6:52 AM): this line printed the newest backup's file name and the verifier's English message. The
+  # case forces a failed verify on the planted file the drill case already put in the folder, then reads the status
+  # element itself, so another control's text cannot satisfy it.
+  try{
+    $hw = $null
+    if(Get-Command BizOpen -ErrorAction SilentlyContinue){ $hw = BizOpen 'BusinessToolsButton' 'أدوات الأعمال' }
+    if(-not $hw){ Say 'L451CASE backup-health-line notexecuted=the Business tools window did not open'; $script:l451Cases++; $script:l451Skip++ }
+    else {
+      if(Get-Command BizSelectTab -ErrorAction SilentlyContinue){ [void](BizSelectTab $hw 'صحة النسخ الاحتياطي') }
+      $vfy = ById $hw 'BtBackupVerify' 6
+      if(-not $vfy){ Say 'L451CASE backup-health-line notexecuted=BtBackupVerify was not found on the backup tab'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        $he0 = ById $hw 'BtBackupStatus' 2
+        $hbefore = if($he0){ [string]$he0.Current.Name } else { '' }
+        try{ $vfy.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "L451INFO backup-health-line invoke: $($_.Exception.Message)" }
+        $hend = (Get-Date).AddSeconds(45)
+        $hout = ''
+        do{
+          Start-Sleep 2
+          $he = ById $hw 'BtBackupStatus' 1
+          $hout = if($he){ [string]$he.Current.Name } else { '' }
+        }while(-not ($hout.Length -gt 0 -and $hout -ne $hbefore) -and (Get-Date) -lt $hend)
+        L451ReadElem 'backup-health-line' $hw 'BtBackupStatus' @('فشل آخر فحص','توجد نسخة أحدث لم تفحص','لم تفحص أبدا','سليمة','لا توجد نسخة','الفحص قديم') @('.db','pharmacy-backup','FAILED','OK:')
+      }
+      if(Get-Command BizCloseWin -ErrorAction SilentlyContinue){ BizCloseWin $hw 'أدوات الأعمال' }
+    }
+  }catch{ Say "L451CASE backup-health-line notexecuted=the health case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
+
   # ---- 7 and 8. the receipt logo: a file the app refuses, then a removal that cannot be written
   try{
     $ow = L451Ops
@@ -513,7 +610,8 @@ function SliceForcedFailures(){
     }
   }catch{ Say "L451CASE logo notexecuted=the logo cases threw before they could read anything: $($_.Exception.Message)"; $script:l451Cases += 2; $script:l451Skip += 2 }
 
-  Say "L451RESULT forced-failures cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) rule_selftest=$rule (report only: this line never moves the run's verdict)"
+  Say "L451RESULT forced-failures cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) rule_selftest=$rule halted=$($script:everHalted)"
+  L451Fold 'forced-failures'
 }
 
 # The automatic backup is the one case that arrives on a timer: its target is stored, then the app's own five
@@ -521,9 +619,10 @@ function SliceForcedFailures(){
 # l452 shapes two surfaces for this failure, so both are read: the main window's status line, and the backup
 # settings screen's «آخر خطأ» line, which used to print BackupSettings.LastError raw (OpsWindow 733).
 function SliceForcedBackup(){
-  Say '==== l451/l452 forced failure: the automatic backup, both surfaces (report only) ===='
+  $script:l451Cases=0; $script:l451Pass=0; $script:l451Fail=0; $script:l451Skip=0
+  Say '==== l451/l452 forced failure: the automatic backup, both surfaces ===='
   $set = L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_folder','Z:\l451-no-such-drive\backups') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-folder'
-  if(-not $set){ Say 'L451RESULT forced-backup cases=2 passed=0 failed=0 notexecuted=2'; return }
+  if(-not $set){ $script:l451Cases=2; $script:l451Skip=2; Say 'L451RESULT forced-backup cases=2 passed=0 failed=0 notexecuted=2'; L451Fold 'forced-backup'; return }
   [void](L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_last','2000-01-01T00:00:00.0000000+00:00') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-due')
   Say 'L451INFO backup: the target is a drive that does not exist and the last success is in 2000, so the next tick is due'
   $hit = $null
@@ -537,7 +636,6 @@ function SliceForcedBackup(){
     Say 'L451CASE backup-status-line notexecuted=no backup failure line appeared on the main window within 6 minutes, so nothing was read (an empty read is not a pass)'
     $script:l451Cases++; $script:l451Skip++
   } else {
-    $script:l451Cases = 0
     L451Read 'backup-status-line' $main 'فشل النسخ الاحتياطي التلقائي' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
   }
 
@@ -560,5 +658,6 @@ function SliceForcedBackup(){
     L451Read 'backup-settings-line' $ow 'آخر خطأ' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
     L451Close $ow
   }
-  Say "L451RESULT forced-backup cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) (report only: this line never moves the run's verdict)"
+  Say "L451RESULT forced-backup cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) halted=$($script:everHalted)"
+  L451Fold 'forced-backup'
 }
