@@ -4,7 +4,9 @@
 # without feeding a verdict.
 #
 # What it does: forces each of the eight failures l451 shapes, then reads the sentence the cashier actually sees
-# and whether any technical text is left on screen.
+# and whether any technical text is left on screen. l452 shapes two surfaces for the backup failure, so that case
+# reads both: the main window's status line and the «آخر خطأ» line on the backup settings screen, which used to
+# print BackupSettings.LastError raw (OpsWindow 733). Nine surfaces in all, eight of them in one launch.
 #
 # Four rules this file keeps, each of them earned:
 #  1. A case whose reader finds no expected sentence is NOTEXECUTED, never a pass. An empty read is the failure
@@ -458,10 +460,12 @@ function SliceForcedFailures(){
 
 # The automatic backup is the one case that arrives on a timer: its target is stored, then the app's own five
 # minute tick has to try it. It gets its own launch so the wait does not hold the other seven.
+# l452 shapes two surfaces for this failure, so both are read: the main window's status line, and the backup
+# settings screen's «آخر خطأ» line, which used to print BackupSettings.LastError raw (OpsWindow 733).
 function SliceForcedBackup(){
-  Say '==== l451 forced failure: the automatic backup (report only) ===='
+  Say '==== l451/l452 forced failure: the automatic backup, both surfaces (report only) ===='
   $set = L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_folder','Z:\l451-no-such-drive\backups') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-folder'
-  if(-not $set){ Say 'L451RESULT forced-backup cases=1 passed=0 failed=0 notexecuted=1'; return }
+  if(-not $set){ Say 'L451RESULT forced-backup cases=2 passed=0 failed=0 notexecuted=2'; return }
   [void](L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_last','2000-01-01T00:00:00.0000000+00:00') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-due')
   Say 'L451INFO backup: the target is a drive that does not exist and the last success is in 2000, so the next tick is due'
   $hit = $null
@@ -472,11 +476,31 @@ function SliceForcedBackup(){
     if(-not $hit){ $md2 = FindModal; if($md2){ foreach($t in @(WinBoxStatics $md2)){ if((L451Norm $t).Contains((L451Norm 'فشل النسخ الاحتياطي التلقائي'))){ $hit = $t; break } } } }
   }while(-not $hit -and (Get-Date) -lt $end)
   if(-not $hit){
-    Say 'L451CASE backup notexecuted=no backup failure line appeared on the main window within 6 minutes, so nothing was read (an empty read is not a pass)'
-    Say 'L451RESULT forced-backup cases=1 passed=0 failed=0 notexecuted=1'
-    return
+    Say 'L451CASE backup-status-line notexecuted=no backup failure line appeared on the main window within 6 minutes, so nothing was read (an empty read is not a pass)'
+    $script:l451Cases++; $script:l451Skip++
+  } else {
+    $script:l451Cases = 0
+    L451Read 'backup-status-line' $main 'فشل النسخ الاحتياطي التلقائي' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
   }
-  $script:l451Cases = 0
-  L451Read 'backup' $main 'فشل النسخ الاحتياطي التلقائي' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
-  Say "L451RESULT forced-backup cases=1 passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) (report only: this line never moves the run's verdict)"
+
+  # the second surface: the backup settings screen's own last-error line
+  $ow = L451Ops
+  if(-not $ow){
+    Say 'L451CASE backup-settings-line notexecuted=the Operations window did not open, so the last-error line could not be read'
+    $script:l451Cases++; $script:l451Skip++
+  } else {
+    $found = $false
+    try{
+      $tc = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+      foreach($tb in @($ow.FindAll($TS::Descendants, $tc))){
+        try{ $tb.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ continue }
+        Start-Sleep 1
+        foreach($t in @(L451Texts $ow)){ if((L451Norm $t).Contains((L451Norm 'آخر خطأ'))){ $found = $true; break } }
+        if($found){ Say "L451INFO backup-settings-line: the last-error line is on tab [$([string]$tb.Current.Name)]"; break }
+      }
+    }catch{}
+    L451Read 'backup-settings-line' $ow 'آخر خطأ' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
+    L451Close $ow
+  }
+  Say "L451RESULT forced-backup cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) (report only: this line never moves the run's verdict)"
 }

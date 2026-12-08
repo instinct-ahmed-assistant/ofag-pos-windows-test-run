@@ -161,8 +161,9 @@ jobs:
           # l451: the one case that cannot be forced inside a short slice, because the failure arrives on the app's
           # five-minute timer. The backup target is stored as a drive that does not exist and the last success is
           # set to 2000, then the step waits up to six minutes for the tick. Report only, same as the step above.
-          # In-code expectation for this candidate: two messages inside OpsAutoBackup still concatenate the raw
-          # exception (lines 51 and 57), so this case is expected to report failed until that build lands.
+          # Both surfaces l452 shapes are read here: the main window's status line, and the «آخر خطأ» line on the
+          # backup settings screen (OpsWindow 733 printed LastError raw before this build). On l452 both are
+          # expected to pass; on any build before it this case reports failed, and that difference is the proof.
           python --version
           Get-Process -Name 'OneForAllGood*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Start-Sleep -Seconds 2
