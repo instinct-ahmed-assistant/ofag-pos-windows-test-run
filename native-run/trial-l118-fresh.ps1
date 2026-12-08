@@ -1378,6 +1378,28 @@ if(Login 'owner' $pwOwner 'owner'){
     try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
     WriteVerdict 'slice-v7'; exit (Verdict)
   } else { GateOff 'POS_SLICE_V7' 'the V7 sales and opening-stock slice' }
+
+  # l451 (Main, 5:12 AM, approved 5:12 AM): the forced-failure step. It forces each of the eight failures l451
+  # shapes, reads the sentence the cashier actually sees, and checks whether any technical text is left on screen.
+  # REPORT ONLY: the step keeps its own counters and never touches $script:fails or $script:notexec, so this block
+  # cannot move the run's verdict; the L451RESULT line carries the evidence. Two gates, because the automatic
+  # backup only arrives on the app's own five-minute tick and wants its own launch.
+  if($env:POS_SLICE_L451 -eq '1'){
+    foreach($l451f in @('l451-failures.ps1','business-steps.ps1','journeys-steps.ps1')){
+      try{ . (Join-Path $PSScriptRoot $l451f) }catch{ Say "INFO l451: could not load $l451f : $($_.Exception.Message)" }
+    }
+    try{ SliceForcedFailures }catch{ Say "FAIL l451 forced failures: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+    try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
+    Say "RESULT $(BlockResult $script:fails $script:notexec) slice-l451 fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"
+    WriteVerdict 'slice-l451'; exit (Verdict)
+  } else { GateOff 'POS_SLICE_L451' 'the l451 forced-failure step' }
+  if($env:POS_SLICE_L451_BACKUP -eq '1'){
+    try{ . (Join-Path $PSScriptRoot 'l451-failures.ps1') }catch{ Say "INFO l451: could not load l451-failures.ps1 : $($_.Exception.Message)" }
+    try{ SliceForcedBackup }catch{ Say "FAIL l451 forced backup: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+    try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
+    Say "RESULT $(BlockResult $script:fails $script:notexec) slice-l451-backup fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"
+    WriteVerdict 'slice-l451-backup'; exit (Verdict)
+  } else { GateOff 'POS_SLICE_L451_BACKUP' 'the l451 forced-failure step for the automatic backup' }
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
   if($env:OFAG_PRINT -ne '0'){ $pf0=$script:fails; $pn0=$script:notexec; $pap0=@(Get-ChildItem $OutDir -Filter 'paper-*.png' -File -ErrorAction SilentlyContinue).Count; try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; # l435 (Main, 4:06 PM): a print block that passes with no page behind it is the same defect as a check that cannot see its subject, so the pages
     # this block wrote are counted here and a block that wrote none fails by name instead of leaving an upload step to warn about an empty path.

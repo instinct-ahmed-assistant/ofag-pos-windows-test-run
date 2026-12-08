@@ -1,0 +1,482 @@
+# l451 forced failures (Main, 5:12 AM; approved 5:12 AM as scoped). Report only: nothing in this file
+# touches $script:fails or $script:notexec, so it never moves the run's verdict. It has its own counters and
+# prints one L451CASE line per case and one L451RESULT line at the end, the way the child-cut detector reports
+# without feeding a verdict.
+#
+# What it does: forces each of the eight failures l451 shapes, then reads the sentence the cashier actually sees
+# and whether any technical text is left on screen.
+#
+# Four rules this file keeps, each of them earned:
+#  1. A case whose reader finds no expected sentence is NOTEXECUTED, never a pass. An empty read is the failure
+#     mode this whole step exists to catch, so it cannot be the one thing that counts as clean.
+#  2. The latin-run rule (4 or more latin letters in a row) is applied to the element that carries the sentence,
+#     NOT to the whole window. A window scan trips on product names and on EGP and hands back a false pass.
+#     A leak into some other control is caught separately, by searching the window for the technical tokens
+#     this case actually produced, and printing every hit.
+#  3. A forced failure proves the shaping at that catch, not a customer's real crash. Every case says so.
+#  4. The trial database is disposable, so the schema is changed destructively where that is the only way to
+#     break one call while the rest of the app keeps working. Nothing is restored for a real shop because
+#     nothing here touches one.
+#
+# Two self-tests run before the cases: the rule is shown to flag technical text and to leave Arabic and EGP
+# alone, and one case (the item card's own Arabic detail) proves the reader can see appended text at all.
+
+$script:l451Force = Join-Path $PSScriptRoot 'force/dbforce.py'
+$script:l451Py = $null
+$script:l451PyDone = $false
+$script:l451Cases = 0
+$script:l451Pass = 0
+$script:l451Fail = 0
+$script:l451Skip = 0
+# Tokens that are technical text wherever they appear. Deliberately not a word list of everything ugly: a
+# window-wide scan for "looks technical" is the cheap version that reports false passes, so this is only used
+# for the narrow leak check, and every hit is printed with the text it was found in.
+$script:l451Tokens = @('SQLite', 'no such table', 'no such column', 'constraint failed', 'Exception', 'System.', 'Customer not found', 'Object reference', 'not valid', 'Unknown image', 'Parameter is not valid')
+
+function L451Python(){
+  if($script:l451PyDone){ return $script:l451Py }
+  $script:l451PyDone = $true
+  foreach($c in @('python','python3','py')){
+    $cmd = Get-Command $c -ErrorAction SilentlyContinue
+    if($cmd){ $script:l451Py = $cmd.Source; break }
+  }
+  if(-not $script:l451Py){
+    Say 'NOTEXECUTED l451: no Python on this runner, so no database case can be forced (and none of them is a pass)'
+    return $null
+  }
+  $v = & $script:l451Py $script:l451Force --db x --sql x --version 2>&1 | Out-String
+  Say ("L451HELPER " + ($v.Trim() -replace '\r?\n',' | '))
+  return $script:l451Py
+}
+
+function L451Db([string]$sql, [string]$tag){
+  $py = L451Python
+  if(-not $py){ return $false }
+  $dbp = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\pharmacy.db'
+  if(-not (Test-Path -LiteralPath $dbp)){ Say "NOTEXECUTED l451 ${tag}: no trial database at $dbp"; return $false }
+  $out = & $py $script:l451Force --db $dbp --sql $sql 2>&1 | Out-String
+  Say ("L451SQL ${tag}: " + ($out.Trim() -replace '\r?\n',' | '))
+  if($LASTEXITCODE -eq 0){ return $true }
+  Say "NOTEXECUTED l451 ${tag}: the database could not be changed for the forced failure, so the case is not a pass"
+  return $false
+}
+
+# Strip the marks that vary between the tree, the log and the screen, so a sentence is compared as words and not
+# as code points. Arabic diacritics, tatweel and the bidi marks go; latin and digits stay exactly as written.
+function L451Norm([string]$t){
+  if($null -eq $t){ return '' }
+  $x = [regex]::Replace([string]$t, '[\u064B-\u0652\u0670\u0640\u200E\u200F\u202A-\u202E\u2066-\u2069]', '')
+  return ($x -replace '\s+', ' ').Trim()
+}
+
+function L451Latin([string]$t){
+  if(-not $t){ return @() }
+  return @([regex]::Matches([string]$t, '[A-Za-z]{4,}') | ForEach-Object { $_.Value })
+}
+
+function L451Texts($win){
+  $o = @()
+  try{
+    foreach($ct in @([System.Windows.Automation.ControlType]::Text, [System.Windows.Automation.ControlType]::Pane)){
+      $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $ct)
+      foreach($t in @($win.FindAll($TS::Descendants, $cond))){
+        $n = [string]$t.Current.Name
+        if($n.Length -gt 0){ $o += $n }
+      }
+    }
+  }catch{}
+  return $o
+}
+
+function L451SelfTest(){
+  $a = @(L451Latin 'SQLite Error 19: CHECK constraint failed')
+  $b = @(L451Latin 'تعذر فتح البطاقة.')
+  $c = @(L451Latin 'المجموع EGP 12.50')
+  $d = @(L451Latin 'الفاتورة رقم 42')
+  $ok = ($a.Count -ge 1) -and ($b.Count -eq 0) -and ($c.Count -eq 0) -and ($d.Count -eq 0)
+  Say ("L451SELFTEST rule ok=$ok technical=[$($a -join ',')] arabic=[$($b -join ',')] egp=[$($c -join ',')] digits=[$($d -join ',')]")
+  return $ok
+}
+
+# One case: the sentence must be on screen, the element that carries it must carry no technical text, and no
+# technical token may appear anywhere else in the window. $tokens adds this case's own known technical strings.
+function L451Read([string]$tag, $win, [string]$sentence, [string[]]$extraTokens = @()){
+  $script:l451Cases++
+  if(-not $win){ Say "L451CASE $tag notexecuted=the window was not open, so nothing could be read"; $script:l451Skip++; return }
+  $want = L451Norm $sentence
+  $texts = @(L451Texts $win)
+  $hit = $null
+  foreach($t in $texts){ if((L451Norm $t).Contains($want)){ $hit = [string]$t; break } }
+  Say "L451CASE $tag window=[$($win.Current.Name)] texts=$($texts.Count) sentence_found=$([bool]$hit)"
+  if(-not $hit){
+    $script:l451Skip++
+    Say "L451VERDICT $tag notexecuted=the expected sentence [$sentence] is not on screen, so nothing was read (an empty read is not a pass)"
+    Say ("L451SEEN $tag " + (($texts | Select-Object -First 10) -join ' || '))
+    return
+  }
+  Say "L451TEXT $tag [$hit]"
+  $runs = @(L451Latin $hit)
+  $tokens = @($script:l451Tokens) + @($extraTokens)
+  $leaks = @()
+  foreach($t in $texts){
+    foreach($k in $tokens){
+      if($t -and $t.Contains($k)){ $leaks += "[$k] in [$t]" }
+    }
+  }
+  $ok = ($runs.Count -eq 0) -and ($leaks.Count -eq 0)
+  if($ok){ $script:l451Pass++ } else { $script:l451Fail++ }
+  Say "L451VERDICT $tag verdict=$(if($ok){'passed'}else{'failed'}) latin_runs=[$($runs -join ',')] leaks=$($leaks.Count)"
+  if($leaks.Count -gt 0){ Say ("L451LEAK $tag " + ($leaks -join ' ;; ')) }
+}
+
+# The same read for a system MessageBox, whose body is a Pane, not a Text control (the l431 lesson).
+function L451ReadDialog([string]$tag, $dlg, [string]$sentence, [string[]]$extraTokens = @()){
+  $script:l451Cases++
+  if(-not $dlg){ Say "L451CASE $tag notexecuted=no dialog was open, so nothing could be read"; $script:l451Skip++; return }
+  $want = L451Norm $sentence
+  $texts = @(WinBoxStatics $dlg)
+  $hit = $null
+  foreach($t in $texts){ if((L451Norm $t).Contains($want)){ $hit = [string]$t; break } }
+  Say "L451CASE $tag dialog=[$($dlg.Current.Name)] texts=$($texts.Count) sentence_found=$([bool]$hit)"
+  if(-not $hit){
+    $script:l451Skip++
+    Say "L451VERDICT $tag notexecuted=the expected sentence [$sentence] is not in the dialog, so nothing was read (an empty read is not a pass)"
+    Say ("L451SEEN $tag " + (($texts | Select-Object -First 10) -join ' || '))
+    return
+  }
+  Say "L451TEXT $tag [$hit]"
+  $runs = @(L451Latin $hit)
+  $tokens = @($script:l451Tokens) + @($extraTokens)
+  $leaks = @()
+  foreach($t in $texts){ foreach($k in $tokens){ if($t -and $t.Contains($k)){ $leaks += "[$k] in [$t]" } } }
+  $ok = ($runs.Count -eq 0) -and ($leaks.Count -eq 0)
+  if($ok){ $script:l451Pass++ } else { $script:l451Fail++ }
+  Say "L451VERDICT $tag verdict=$(if($ok){'passed'}else{'failed'}) latin_runs=[$($runs -join ',')] leaks=$($leaks.Count)"
+  if($leaks.Count -gt 0){ Say ("L451LEAK $tag " + ($leaks -join ' ;; ')) }
+}
+
+function L451Close($win){ if(-not $win){ return }; try{ $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; Start-Sleep 1 }
+
+function L451WinLike($like, $sec){
+  $end = (Get-Date).AddSeconds($sec)
+  do{
+    foreach($w in @(AllWinsDeep)){ try{ if($w.Current.ClassName -ne '#32770' -and [string]$w.Current.Name -like $like){ return $w } }catch{} }
+    Start-Sleep -Milliseconds 400
+  }while((Get-Date) -lt $end)
+  return $null
+}
+
+# The Operations window. Modelled on the harness's own OpenOps, which lives inside a block scope and is not
+# visible here, so it is written out rather than borrowed.
+function L451Ops(){
+  $end = (Get-Date).AddSeconds(2)
+  foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -like 'العمليات:*'){ return $w } }catch{} }
+  $ob = $null
+  try{ $ob = $main.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'العمليات والنسخ الاحتياطي'))) }catch{}
+  if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3 }catch{ Say "L451INFO ops button invoke: $($_.Exception.Message)" } }
+  if(-not $ob){
+    $ri = @(RailItems | Where-Object { $_.Label -ceq 'العمليات والنسخ' })
+    if($ri.Count -eq 1){ try{ $ri[0].El.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep 3 }catch{} }
+    else { Say "L451INFO ops rail items matching: $($ri.Count)" }
+  }
+  return (L451WinLike 'العمليات:*' 10)
+}
+
+# Select the tab that holds $id, so a control on a tab the window did not open on is still reachable.
+function L451TabFor($win, [string]$id){
+  if(ById $win $id 2){ return 'current' }
+  $names = @()
+  try{
+    $tc = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+    foreach($t in @($win.FindAll($TS::Descendants, $tc))){
+      $n = [string]$t.Current.Name; if($n.Length -eq 0){ continue }
+      $names += $n
+      try{ $t.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ continue }
+      Start-Sleep 1
+      if(ById $win $id 2){ Say "L451INFO tab [$n] holds $id"; return $n }
+    }
+  }catch{}
+  Say "L451INFO tabs tried for ${id}: [$($names -join ' / ')]"
+  return $null
+}
+
+# Drive a native OpenFileDialog: set the file name, press Open. UIA first, Win32 second, and if neither works the
+# case reports NOTEXECUTED rather than pretending a file was chosen (the l243 lesson: a stuck dialog hangs a run).
+function L451PickFile($procId, [string]$path, [string]$tag){
+  $dlg = $null
+  $end = (Get-Date).AddSeconds(15)
+  do{
+    foreach($w in (TopWins $procId)){ try{ if($w.Current.ClassName -eq '#32770'){ $dlg = $w } }catch{} }
+    if(-not $dlg){ Start-Sleep -Milliseconds 400 }
+  }while(-not $dlg -and (Get-Date) -lt $end)
+  if(-not $dlg){ Say "L451INFO ${tag}: no file dialog appeared within 15 s"; return $false }
+  Say "L451INFO ${tag}: file dialog [$($dlg.Current.Name)] opened"
+  $set = $false
+  try{
+    $ec = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+    foreach($e in @($dlg.FindAll($TS::Descendants, $ec))){
+      $aid = [string]$e.Current.AutomationId
+      if($aid -eq '1148' -or $aid -eq '1001' -or -not $set){
+        try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path); $set = $true; Say "L451INFO ${tag}: file name set through UIA on edit [$aid]"; break }catch{}
+      }
+    }
+  }catch{}
+  if(-not $set){
+    try{
+      $hwnd = [IntPtr][int]$dlg.Current.NativeWindowHandle
+      $script:l451PickH = [IntPtr]::Zero
+      $script:l451PickEdit = [IntPtr]::Zero
+      # the Win32 helpers in this harness are W.S (EnumChildWindows, GetDlgCtrlID, SendMsgStr, SendMessage)
+      $cb = [W.S+EnumProc]{ param($h, $x)
+        $id = [W.S]::GetDlgCtrlID($h)
+        $cls = New-Object System.Text.StringBuilder 64
+        [void][W.S]::GetClassName($h, $cls, 64)
+        if($id -eq 1148 -or $id -eq 1001){ $script:l451PickH = $h; return $false }
+        if($cls.ToString() -eq 'Edit' -and $script:l451PickEdit -eq [IntPtr]::Zero){ $script:l451PickEdit = $h }
+        return $true }
+      [void][W.S]::EnumChildWindows($hwnd, $cb, [IntPtr]::Zero)
+      if($script:l451PickH -eq [IntPtr]::Zero){ $script:l451PickH = $script:l451PickEdit }
+      if($script:l451PickH -ne [IntPtr]::Zero){
+        [void][W.S]::SendMsgStr([IntPtr]$script:l451PickH, 0x000C, [IntPtr]::Zero, $path)
+        $set = $true; Say "L451INFO ${tag}: file name set through Win32 WM_SETTEXT"
+      } else { Say "L451INFO ${tag}: no file-name control found in the dialog" }
+    }catch{ Say "L451INFO ${tag}: Win32 set failed: $($_.Exception.Message)" }
+  }
+  if(-not $set){ Say "L451INFO ${tag}: the file name could not be typed into the dialog"; try{ $dlg.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return $false }
+  Start-Sleep -Milliseconds 600
+  $opened = $false
+  try{
+    $bc = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    foreach($b in @($dlg.FindAll($TS::Descendants, $bc))){
+      $bn = [string]$b.Current.Name
+      if($bn -match '^(Open|فتح|إفتح)$' -or [string]$b.Current.AutomationId -eq '1'){
+        try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $opened = $true; Say "L451INFO ${tag}: pressed [$bn]"; break }catch{}
+      }
+    }
+  }catch{}
+  if(-not $opened){
+    try{
+      $hwnd = [IntPtr][int]$dlg.Current.NativeWindowHandle
+      [void][W.S]::SendMessage($hwnd, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+      $opened = $true; Say "L451INFO ${tag}: posted WM_COMMAND IDOK"
+    }catch{ Say "L451INFO ${tag}: Win32 OK failed: $($_.Exception.Message)" }
+  }
+  Start-Sleep 2
+  return $opened
+}
+
+function SliceForcedFailures(){
+  Say '==== l451 forced failures: report only, it never feeds the verdict ===='
+  $rule = L451SelfTest
+  Say "L451SELFTEST rule_ok=$rule"
+
+  # ---- 1. the age read: rename the ledger table the ageing query joins, open the ageing book, read the sentence
+  if(NavTo @('العملاء','Customers') 'l451-customers' 'CustomersGrid'){
+    $ab = Pick 'CustAgeingButton' 6
+    if(-not $ab){ Say 'L451CASE ageing notexecuted=CustAgeingButton was not found on the customers page'; $script:l451Cases++; $script:l451Skip++ }
+    elseif(L451Db 'ALTER TABLE customer_ledger RENAME TO customer_ledger_x' 'ageing'){
+      try{ $ab.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "L451INFO ageing invoke: $($_.Exception.Message)" }
+      Start-Sleep 3
+      $aw = L451WinLike 'أعمار ديون العملاء*' 10
+      L451Read 'ageing' $aw 'تعذر قراءة أعمار الديون' @('no such table')
+      L451Close $aw
+      [void](L451Db 'ALTER TABLE customer_ledger_x RENAME TO customer_ledger' 'ageing-restore')
+    } else { $script:l451Cases++; $script:l451Skip++ }
+  } else { Say 'L451CASE ageing notexecuted=the customers page did not open'; $script:l451Cases++; $script:l451Skip++ }
+
+  # ---- 3 and 4. the item card: the readable detail (also the reader's own self-test), then a forced open and a forced save
+  if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'l451-items' 'InvSearchBox'){
+    $cardWin = { foreach($w in (TopWins $p.Id)){ if([string]$w.Current.Name -eq 'بطاقة الصنف' -and [string]$w.Current.Name -ne [string]$main.Current.Name){ return $w } }; return $null }
+    $rows = @(RowsIn $main 'ProductGrid')
+    if($rows.Count -lt 1){ Say 'L451CASE itemcard notexecuted=no product row to open a card for'; $script:l451Cases++; $script:l451Skip++ }
+    else {
+      try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $rows[0] $false) }catch{} }
+      Start-Sleep 1
+      $cb = Pick 'ItemCardButton' 6
+      if(-not $cb){ Say 'L451CASE itemcard notexecuted=ItemCardButton was not found'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+        Start-Sleep 3
+        $cw = & $cardWin
+        if(-not $cw){ Say 'L451CASE itemcard notexecuted=the card window did not open'; $script:l451Cases++; $script:l451Skip++ }
+        else {
+          $setv = { param($id, $v) $e = ById $cw $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ return $false } }
+          # 4a: a card row has to exist before the read can fail on a column, and this save also gives the reader
+          # its self-test: the app's own Arabic refusal is readable, so Msg.Plain keeps it and the cashier must see it.
+          [void](& $setv 'CardMinStock' '5'); [void](& $setv 'CardStrip' '12'); [void](& $setv 'CardBox' '0')  # 12 vs 0 is the app's own Arabic refusal; an empty box would raise a latin FormatException instead and prove nothing about the shaping
+          $sv = ById $cw 'CardSave' 4
+          if($sv){ try{ $sv.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
+          Start-Sleep 2
+          L451Read 'card-save-readable-detail' $cw 'لم تحفظ البطاقة' @()
+          $cm = ById $cw 'CardMessage' 3
+          $ct = if($cm){ [string]$cm.Current.Name } else { '' }
+          $readerOk = (L451Norm $ct).Contains((L451Norm 'عدد الشريط'))
+          Say "L451SELFTEST reader_sees_detail=$readerOk control=[$ct]"
+          if(-not $readerOk){ Say 'L451INFO the reader did not see the app''s own Arabic detail, so every later case is reported NOTEXECUTED rather than passed' }
+          L451Close $cw
+          Start-Sleep 1
+          # 3: the card will not open
+          if($readerOk -and (L451Db 'ALTER TABLE product_card RENAME COLUMN shelf TO shelf_x' 'card-open')){
+            try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+            Start-Sleep 3
+            $cw2 = & $cardWin
+            L451Read 'card-open' $cw2 'تعذر فتح البطاقة' @('no such column')
+            L451Close $cw2
+            [void](L451Db 'ALTER TABLE product_card RENAME COLUMN shelf_x TO shelf' 'card-open-restore')
+          } else { $script:l451Cases++; $script:l451Skip++; Say 'L451CASE card-open notexecuted=the reader self-test or the schema change did not hold' }
+          # 4b: the card will not save, with technical text this time
+          if($readerOk -and (L451Db 'ALTER TABLE product_card RENAME COLUMN notes TO notes_x' 'card-save')){
+            try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+            Start-Sleep 3
+            $cw3 = & $cardWin
+            if($cw3){
+              $sv3 = ById $cw3 'CardSave' 4
+              if($sv3){ try{ $sv3.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
+              Start-Sleep 2
+              L451Read 'card-save-technical' $cw3 'لم تحفظ البطاقة' @('no such column')
+              L451Close $cw3
+            } else { $script:l451Cases++; $script:l451Skip++; Say 'L451CASE card-save-technical notexecuted=the card window did not open' }
+          } else { $script:l451Cases++; $script:l451Skip++; Say 'L451CASE card-save-technical notexecuted=the reader self-test or the schema change did not hold' }
+        }
+      }
+    }
+  } else { Say 'L451CASE itemcard notexecuted=the items page did not open'; $script:l451Cases++; $script:l451Skip++ }
+
+  # ---- 2. the image read: the draft screen's picker reads its path from a hook file, so a file that cannot
+  # decode reaches the same catch without a file dialog anywhere near the run.
+  try{
+    $db1 = Pick 'DraftReceiveButton' 6
+    if(-not $db1){ Say 'L451CASE image-read notexecuted=DraftReceiveButton was not found'; $script:l451Cases++; $script:l451Skip++ }
+    else {
+      try{ $db1.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+      Start-Sleep 3
+      $dw = L451WinLike '*مسودة استلام*' 10
+      if(-not $dw){ Say 'L451CASE image-read notexecuted=the draft window did not open'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        $dir = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
+        $bad = Join-Path $dir 'l451-not-an-image.png'
+        Set-Content -LiteralPath $bad -Value 'this is not an image, and the decode must fail on it' -Encoding ascii
+        Set-Content -LiteralPath (Join-Path $dir 'test-ocr-image2.txt') -Value $bad -Encoding ascii
+        Say "L451INFO image-read: hook test-ocr-image2.txt points at $bad ($((Get-Item -LiteralPath $bad).Length) bytes of text)"
+        $pk = ById $dw 'DraftPickImage' 5
+        if($pk){ try{ $pk.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
+        $msg = ''
+        $end = (Get-Date).AddSeconds(45)
+        do{
+          Start-Sleep 2
+          $me = ById $dw 'DraftMessage' 1
+          $msg = if($me){ [string]$me.Current.Name } else { '' }
+        }while(-not ((L451Norm $msg).Contains((L451Norm 'تعذرت قراءة الصورة'))) -and (Get-Date) -lt $end)
+        L451Read 'image-read' $dw 'تعذرت قراءة الصورة على هذا الجهاز' @('not valid', 'Unknown image', 'Exception')
+        L451Close $dw
+        Remove-Item -LiteralPath (Join-Path $dir 'test-ocr-image2.txt') -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }catch{ Say "L451CASE image-read notexecuted=the image case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
+
+  # ---- 5. the sale is saved but its customer link fails: the customer is deactivated after it is chosen
+  try{
+    $need = @('JnSet','JnInvoke','JnYes','BizPickCombo','BizInvoke')
+    $missing = @($need | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) })
+    if($missing.Count -gt 0){ Say "L451CASE sale-link notexecuted=the step helpers [$($missing -join ',')] are not loaded in this flow, so the sale cannot be driven"; $script:l451Cases++; $script:l451Skip++ }
+    elseif(-not (NavTo @('البيع','Sales') 'l451-sell' 'StockGrid')){ Say 'L451CASE sale-link notexecuted=the sell page did not open'; $script:l451Cases++; $script:l451Skip++ }
+    else {
+      $cl = Pick 'ClearCart' 4; if($cl){ try{ $cl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 }
+      $srows = @(RowsIn $main 'StockGrid')
+      $r0 = $null
+      foreach($rr in $srows){ $cc = @(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $r0 = $rr; break } }
+      if(-not $r0){ Say 'L451CASE sale-link notexecuted=no non-controlled stock row to sell'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        try{ $r0.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ [void](ClickRow $r0 $false) }catch{} }
+        Start-Sleep 1
+        [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
+        $c1 = @(Rows 'CartGrid').Count
+        $attached = $false
+        if($c1 -ge 1){
+          $sb = Pick 'SaleCustomerButton' 4
+          if($sb){
+            try{ $sb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+            Start-Sleep 2
+            $cwin = WinByTitle 'عميل للبيع' 10
+            if($cwin){
+              $pn = BizPickCombo $cwin 'CsCustomer' '*Synthetic Customer*'
+              if(-not $pn){ $pn = BizPickCombo $cwin 'CsCustomer' '' }
+              Say "L451INFO sale-link: customer chosen [$pn]"
+              if($pn -and (BizInvoke $cwin 'CsUseNext')){ Start-Sleep 1; $attached = $true }
+              else { try{ $cwin.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{} }
+            }
+          }
+        }
+        if(-not $attached){ Say "L451CASE sale-link notexecuted=no customer could be attached to the next sale (cart rows=$c1)"; $script:l451Cases++; $script:l451Skip++ }
+        else {
+          $forOk = L451Db "UPDATE customers SET active=0 WHERE name='Synthetic Customer'" 'sale-link'
+          if(-not $forOk){ $script:l451Cases++; $script:l451Skip++ }
+          else {
+            $paid = JnInvoke 'Pay'
+            Start-Sleep 1
+            [void](JnYes 'l451-sale-link-confirm')
+            Start-Sleep 3
+            $md = FindModal
+            L451ReadDialog 'sale-link' $md 'تم حفظ البيع لكن لم يربط بالعميل' @('Customer not found')
+            if($md){ [void](ModalDismiss 'l451-sale-link') }
+            Say "L451INFO sale-link: pay pressed=$paid, modal was $([bool]$md)"
+          }
+        }
+      }
+    }
+  }catch{ Say "L451CASE sale-link notexecuted=the sale case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
+
+  # ---- 7 and 8. the receipt logo: a file the app refuses, then a removal that cannot be written
+  try{
+    $ow = L451Ops
+    if(-not $ow){ Say 'L451CASE logo-save notexecuted=the Operations window did not open'; $script:l451Cases++; $script:l451Skip++; Say 'L451CASE logo-remove notexecuted=the Operations window did not open'; $script:l451Cases++; $script:l451Skip++ }
+    else {
+      $tab = L451TabFor $ow 'OpsPickLogo'
+      Say "L451INFO logo: tab holding the logo row [$tab]"
+      $empty = Join-Path $env:TEMP 'l451-empty.png'
+      Set-Content -LiteralPath $empty -Value '' -Encoding ascii
+      $pk = ById $ow 'OpsPickLogo' 5
+      if(-not $pk){ Say 'L451CASE logo-save notexecuted=OpsPickLogo was not found'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        try{ $pk.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
+        $picked = L451PickFile $p.Id $empty 'logo-save'
+        if(-not $picked){ Say 'L451CASE logo-save notexecuted=the file dialog could not be driven, so no file was chosen (a stuck dialog is not a pass)'; $script:l451Cases++; $script:l451Skip++ }
+        else { Start-Sleep 2; L451Read 'logo-save' $ow 'لم يحفظ الشعار' @('empty') }
+      }
+      # 8: the removal cannot be written, and this is done last because it leaves the settings table broken
+      if(L451Db 'ALTER TABLE meta RENAME COLUMN key TO key_x' 'logo-remove'){
+        $clr = ById $ow 'OpsClearLogo' 5
+        if($clr){ try{ $clr.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2; L451Read 'logo-remove' $ow 'لم تتم إزالة الشعار' @('no such column') }
+        else { Say 'L451CASE logo-remove notexecuted=OpsClearLogo was not found'; $script:l451Cases++; $script:l451Skip++ }
+      } else { $script:l451Cases++; $script:l451Skip++ }
+      L451Close $ow
+    }
+  }catch{ Say "L451CASE logo notexecuted=the logo cases threw before they could read anything: $($_.Exception.Message)"; $script:l451Cases += 2; $script:l451Skip += 2 }
+
+  Say "L451RESULT forced-failures cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) rule_selftest=$rule (report only: this line never moves the run's verdict)"
+}
+
+# The automatic backup is the one case that arrives on a timer: its target is stored, then the app's own five
+# minute tick has to try it. It gets its own launch so the wait does not hold the other seven.
+function SliceForcedBackup(){
+  Say '==== l451 forced failure: the automatic backup (report only) ===='
+  $set = L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_folder','Z:\l451-no-such-drive\backups') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-folder'
+  if(-not $set){ Say 'L451RESULT forced-backup cases=1 passed=0 failed=0 notexecuted=1'; return }
+  [void](L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_last','2000-01-01T00:00:00.0000000+00:00') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'backup-due')
+  Say 'L451INFO backup: the target is a drive that does not exist and the last success is in 2000, so the next tick is due'
+  $hit = $null
+  $end = (Get-Date).AddMinutes(6)
+  do{
+    Start-Sleep 10
+    foreach($t in @(L451Texts $main)){ if((L451Norm $t).Contains((L451Norm 'فشل النسخ الاحتياطي التلقائي'))){ $hit = $t; break } }
+    if(-not $hit){ $md2 = FindModal; if($md2){ foreach($t in @(WinBoxStatics $md2)){ if((L451Norm $t).Contains((L451Norm 'فشل النسخ الاحتياطي التلقائي'))){ $hit = $t; break } } } }
+  }while(-not $hit -and (Get-Date) -lt $end)
+  if(-not $hit){
+    Say 'L451CASE backup notexecuted=no backup failure line appeared on the main window within 6 minutes, so nothing was read (an empty read is not a pass)'
+    Say 'L451RESULT forced-backup cases=1 passed=0 failed=0 notexecuted=1'
+    return
+  }
+  $script:l451Cases = 0
+  L451Read 'backup' $main 'فشل النسخ الاحتياطي التلقائي' @('Could not find', 'DirectoryNotFound', 'UnauthorizedAccess', 'IOException')
+  Say "L451RESULT forced-backup cases=1 passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) (report only: this line never moves the run's verdict)"
+}

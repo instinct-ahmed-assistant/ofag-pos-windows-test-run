@@ -125,6 +125,55 @@ jobs:
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
           ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l450-TRIAL-candidate-win-x64-421fcdf2-2ba4b587.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 421fcdf279062448a7197252a69d0aa11ef71a1f3e09fbe16e17e17e682b007e -ExpectExeSha 316983556f1cf08f2e69b0b579415835b0b306030288bddbf49d007fd07a6e7e -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: 'l451 forced failures: the eight sentences a cashier actually sees (POS_SLICE_L451), scale 100 only'
+        if: matrix.scale == 100 && !cancelled()
+        shell: pwsh
+        timeout-minutes: 40
+        env:
+          POS_SLICE_L451: '1'
+        run: |
+          # l451 (Main, 5:12 AM, approved): forces each of the eight failures l451 shapes, reads the sentence on
+          # screen and checks for technical text left anywhere in the window. Report only: the step has its own
+          # counters and never feeds the run's verdict, so a real leak shows as L451VERDICT failed=... and a case
+          # whose sentence was not found shows as notexecuted=..., which is not a pass. The database cases run
+          # through native-run/force/dbforce.py, standard-library Python, so nothing is built and no binary is
+          # pinned for it. The two self-tests print first: the latin-run rule, and proof that the reader sees the
+          # app's own appended Arabic detail at all.
+          python --version
+          python -c "import sqlite3; print('sqlite', sqlite3.sqlite_version)"
+          Get-Process -Name 'OneForAllGood*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $trialDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneForAllGood-TRIAL'
+          if (Test-Path -LiteralPath $trialDir) {
+            Remove-Item -LiteralPath $trialDir -Recurse -Force -ErrorAction Stop
+            Write-Host "INFO cleared the trial data directory the previous step left behind: $trialDir"
+          } else {
+            Write-Host "INFO no trial data directory to clear: $trialDir"
+          }
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l450-TRIAL-candidate-win-x64-421fcdf2-2ba4b587.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 421fcdf279062448a7197252a69d0aa11ef71a1f3e09fbe16e17e17e682b007e -ExpectExeSha 316983556f1cf08f2e69b0b579415835b0b306030288bddbf49d007fd07a6e7e -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), scale 100 only'
+        if: matrix.scale == 100 && !cancelled()
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          POS_SLICE_L451_BACKUP: '1'
+        run: |
+          # l451: the one case that cannot be forced inside a short slice, because the failure arrives on the app's
+          # five-minute timer. The backup target is stored as a drive that does not exist and the last success is
+          # set to 2000, then the step waits up to six minutes for the tick. Report only, same as the step above.
+          # In-code expectation for this candidate: two messages inside OpsAutoBackup still concatenate the raw
+          # exception (lines 51 and 57), so this case is expected to report failed until that build lands.
+          python --version
+          Get-Process -Name 'OneForAllGood*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $trialDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneForAllGood-TRIAL'
+          if (Test-Path -LiteralPath $trialDir) {
+            Remove-Item -LiteralPath $trialDir -Recurse -Force -ErrorAction Stop
+            Write-Host "INFO cleared the trial data directory the previous step left behind: $trialDir"
+          } else {
+            Write-Host "INFO no trial data directory to clear: $trialDir"
+          }
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l450-TRIAL-candidate-win-x64-421fcdf2-2ba4b587.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 421fcdf279062448a7197252a69d0aa11ef71a1f3e09fbe16e17e17e682b007e -ExpectExeSha 316983556f1cf08f2e69b0b579415835b0b306030288bddbf49d007fd07a6e7e -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh
