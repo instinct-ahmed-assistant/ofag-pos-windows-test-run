@@ -6,7 +6,8 @@
 # What it does: forces each of the eight failures l451 shapes, then reads the sentence the cashier actually sees
 # and whether any technical text is left on screen. l452 shapes two surfaces for the backup failure, so that case
 # reads both: the main window's status line and the «آخر خطأ» line on the backup settings screen, which used to
-# print BackupSettings.LastError raw (OpsWindow 733). Nine surfaces in all, eight of them in one launch.
+# print BackupSettings.LastError raw (OpsWindow 733), and l453 stops the restore drill screen printing
+# RestoreDrillResult.Message raw. Ten assertions run in one launch and two on the backup's own launch.
 #
 # Four rules this file keeps, each of them earned:
 #  1. A case whose reader finds no expected sentence is NOTEXECUTED, never a pass. An empty read is the failure
@@ -427,6 +428,63 @@ function SliceForcedFailures(){
       }
     }
   }catch{ Say "L451CASE sale-link notexecuted=the sale case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
+
+  # ---- 10. the restore drill: a FAILED verdict, read on screen, plus the record that must survive the fix
+  # l453 stops this screen printing RestoreDrillResult.Message raw. Two things about forcing it come from the
+  # source rather than from a guess: a folder with NO backup throws "No backup file was found in the folder."
+  # before any verdict is decided, and that throw reaches the window's generic error path, so the FAILED sentence
+  # would never appear; and ListBackups only picks up ^pharmacy-backup-\d{8}-\d{6}(-\d+)?\.db$, so the planted
+  # file has to carry that name and be something the integrity check rejects.
+  # The record is asserted as it actually is: Audit(s, "RESTORE_DRILL_FAIL", Path.GetFileName(latest)) writes the
+  # backup file name as the reference, and the raw exception only ever lived in the result message the screen
+  # printed. So the assertion is that the row still exists with that file name, which is what proves the fix
+  # cleaned the screen without silencing the audit. Writing the raw exception into the record is a separate item
+  # with its own reasoning (Main, 5:21 AM), not a property this fix has to protect.
+  try{
+    $drillDir = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\l451-drill'
+    New-Item -ItemType Directory -Force -Path $drillDir | Out-Null
+    $planted = Join-Path $drillDir 'pharmacy-backup-20990101-000000.db'
+    Set-Content -LiteralPath $planted -Value 'not a database, and the integrity check has to reject it' -Encoding ascii
+    if(-not (L451Db "INSERT INTO meta(key,value) VALUES('ops_backup_folder','$drillDir') ON CONFLICT(key) DO UPDATE SET value=excluded.value" 'drill-folder')){
+      Say 'L451CASE drill notexecuted=the backup folder could not be pointed at the planted file'; $script:l451Cases++; $script:l451Skip++
+    } else {
+      $bw = $null
+      if(Get-Command BizOpen -ErrorAction SilentlyContinue){ $bw = BizOpen 'BusinessToolsButton' 'أدوات الأعمال' }
+      if(-not $bw){ Say 'L451CASE drill notexecuted=the Business tools window did not open'; $script:l451Cases++; $script:l451Skip++ }
+      else {
+        if(Get-Command BizSelectTab -ErrorAction SilentlyContinue){ [void](BizSelectTab $bw 'صحة النسخ الاحتياطي') }
+        $dr = ById $bw 'BtRestoreDrill' 6
+        if(-not $dr){ Say 'L451CASE drill notexecuted=BtRestoreDrill was not found on the backup tab'; $script:l451Cases++; $script:l451Skip++ }
+        else {
+          try{ $dr.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "L451INFO drill invoke: $($_.Exception.Message)" }
+          $dout = ''
+          $dend = (Get-Date).AddSeconds(60)
+          do{
+            Start-Sleep 2
+            $de = ById $bw 'BtRestoreDrillResult' 1
+            $dout = if($de){ [string]$de.Current.Name } else { '' }
+          }while(-not ((L451Norm $dout).Contains((L451Norm 'فشل التمرين'))) -and (Get-Date) -lt $dend)
+          L451Read 'drill' $bw 'فشل التمرين: النسخة لا تفتح أو غير سليمة' @('SQLite', 'not a database', 'Exception', 'file is not')
+          $script:l451Cases++
+          $py = L451Python
+          $arow = ''
+          if($py){
+            $dbp = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\pharmacy.db'
+            $arow = & $py $script:l451Force --db $dbp --sql "SELECT action, reference FROM audit WHERE action='RESTORE_DRILL_FAIL' ORDER BY rowid DESC LIMIT 1" 2>&1 | Out-String
+          }
+          Say ("L451AUDIT drill: " + ($arow.Trim() -replace '\r?\n',' | '))
+          if(($arow -match 'RESTORE_DRILL_FAIL') -and ($arow -match 'pharmacy-backup-')){
+            $script:l451Pass++
+            Say 'L451VERDICT drill-audit verdict=passed the record still carries RESTORE_DRILL_FAIL with the backup file name as its reference (the screen was cleaned, the audit was not silenced)'
+          } else {
+            $script:l451Fail++
+            Say 'L451VERDICT drill-audit verdict=failed the audit record no longer names the failed drill and the file it was made on'
+          }
+        }
+        if(Get-Command BizCloseWin -ErrorAction SilentlyContinue){ BizCloseWin $bw 'أدوات الأعمال' }
+      }
+    }
+  }catch{ Say "L451CASE drill notexecuted=the drill case threw before it could read anything: $($_.Exception.Message)"; $script:l451Cases++; $script:l451Skip++ }
 
   # ---- 7 and 8. the receipt logo: a file the app refuses, then a removal that cannot be written
   try{
