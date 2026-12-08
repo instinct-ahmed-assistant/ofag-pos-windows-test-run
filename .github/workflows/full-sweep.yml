@@ -15,7 +15,10 @@ jobs:
       fail-fast: false
       matrix:
         scale: ${{ fromJSON(github.event.inputs.scales || '[125]') }}
-    timeout-minutes: 50
+    # l451 (Main, 5:12 AM): raised from 50 to 150. The job now holds the sweep (45), the V7 slice (25), the
+    # forced-failure step (40) and the backup step (20); at 50 the run would be cancelled part way through the
+    # step it exists to run, and the evidence would be lost rather than reported.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - name: Source of record for this run
