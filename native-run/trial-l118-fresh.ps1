@@ -207,8 +207,7 @@ function AuditCallSites(){
   Say 'AUDIT purpose: the point of this audit is not that there is no dead code. It is that the dead code is known, counted and printed with its reason, and that new dead code cannot appear quietly. Anything named in the allowlist is printed on every run with its reason and does not fail the run; anything NOT in it fails by name. The allowlist can only shrink.'
   # Found on 2026-12-07 by the first run of this audit: no code reference anywhere in native-run, with comments and the literal text of quoted strings excluded.
   $allow=@{}
-  foreach($n in @('BizHeaderIndex','CloseStrayDialogs','GridCount','GridRows','L116Residue','L116Rules','L116StkRules','L116StkSnapVerdict','L116Verdict','LayoutProof','MapComboCheck','Maximize','MsgText','NumEq','PressIn2','ProbeText','RefFixtureStep','RevealEl','RowByCell','RowIs','SaveViaWin32','ScrollPanel','Sel','SelectExact','SelectOne','SetBox','ShotAt','Skip','SliceSalesOpening','SnapGate','StatusEl','StkGone','StockShot','ValueOf','XLinkCheck','XRowRealized','XRowsWithCell')){ $allow[$n]='defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it' }
-  $allow['SliceSalesOpening']='defined at trial-l118-fresh.ps1:577 and announced at :638 as never called; Main deferred wiring it into the journey until after the optional-steps run; its 38 checks have never been evaluated'
+  foreach($n in @('BizHeaderIndex','CloseStrayDialogs','GridCount','GridRows','L116Residue','L116Rules','L116StkRules','L116StkSnapVerdict','L116Verdict','LayoutProof','MapComboCheck','Maximize','MsgText','NumEq','PressIn2','ProbeText','RefFixtureStep','RevealEl','RowByCell','RowIs','SaveViaWin32','ScrollPanel','Sel','SelectExact','SelectOne','SetBox','ShotAt','Skip','SnapGate','StatusEl','StkGone','StockShot','ValueOf','XLinkCheck','XRowRealized','XRowsWithCell')){ $allow[$n]='defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it' }
   $allow['Maximize']='named only inside a regular-expression character set in business-steps.ps1; the function itself is never called'
   $allow['MsgText']='named only as a label in a log line; the function itself is never called'
   $files=@(Get-ChildItem -Path $PSScriptRoot -Filter *.ps1 -File)
@@ -666,7 +665,9 @@ function RefuseStep($tag,$modeLabel,$file,$phrase){ $a=Snap "$tag-before"; $s=Im
   $v=DoValidate $tag; Check ($v.refused -eq $true) "$tag validate refused"; if($phrase){ Check (([string]$v.text) -match $phrase) "$tag the refusal text names the reason (pattern [$phrase]; text [$($v.text -replace '\s+',' ')])" } else { Say "INFO $tag validate refusal text (not asserted beyond refused): [$($v.text -replace '\s+',' ')]" }
   $c=DoCommit $tag $false; Check ($c.refused -eq $true) "$tag commit refused"; $d=Snap "$tag-after"; CompareSnap $a $d "$tag refusal" }
 function SliceSalesOpening(){
-  $dir2=$exportDir
+  # l449: $exportDir was never defined anywhere in the harness, so this line would have thrown before the first check. The slice's exports now go into
+  # their own folder under OutDir, which the workflow passes as an absolute path and which is created here before the Save As dialog is typed into.
+  $dir2=Join-Path $OutDir 'v7-exports'; New-Item -ItemType Directory -Force -Path $dir2 | Out-Null
   # baseline drawer cash (seed: opening 10.00 + 8 seeded cash sales of 1620.00 = 1630.00; earlier steps in this run are purchases/products only and do not touch cash)
   $t0=ReadShiftLabel 'V7-base'; Check (XShiftEq $t0 1630) "V7 baseline drawer cash is 1630.00 as the seed defines it (label [$t0])"; $base=XShiftExpected $t0
   # 1 Products
@@ -723,11 +724,10 @@ $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
 $eh=(Get-FileHash -Algorithm SHA256 $exe).Hash.ToLower(); if($eh -ne $ExpectExeSha){ Say "FAIL exe hash $eh"; $script:fails++; WriteVerdict 'preflight-exe'; exit 1 }; Say 'PASS exe sha256 matches expected'
   # l428 (Main, 12:23): the census runs before the app is launched, so the log says what the run cannot reach before it starts reaching for it.
   AuditCallSites
-# l426 (Main, 11:48): announced, not wired and not deleted. SliceSalesOpening at :464 is a whole block of drawer-expectation checks that
-# nothing calls, so it reads like coverage and is not. Wiring it needs the seeded state it expects, and that state is settled after the optional-steps run.
-# l426 (Main, 11:51): a standing fact about the tree, not a step this run was asked for, so it prints and does not move the verdict. Main's
-# distinction: notexecuted means a step the run was asked for did not execute; dead code that exists in the tree is a warning, not a skipped step.
-Say 'NOTEXECUTED the V7 sales and opening-stock drawer slice (SliceSalesOpening, defined at trial-l118-fresh.ps1:577): it is defined and never called, so the 1630.00 and 1680.00 drawer expectations inside it did not run and must not be counted as coverage' $true
+# l449 (Main, 3:13 AM): the V7 slice is wired, so the standing NOTEXECUTED line that used to sit here is gone with the reason it gave. It is selected by
+# POS_SLICE_V7=1 and runs on a fresh launch and a freshly seeded database (see the dispatch below the journeys-only gate), because its first check is that the
+# drawer reads the seed's own 1630.00 and its later ones read 1680.00 after its two cash sales; any step that sells first moves that number.
+# The audit allowlist no longer names it: it has a call site now, so the census finds it and a run prints its checks.
 $FixDir=(Resolve-Path -LiteralPath $FixDir).ProviderPath; if(-not [System.IO.Path]::IsPathRooted($FixDir)){ Say "FAIL fixture dir not absolute: $FixDir"; $script:fails++; WriteVerdict 'preflight-fixture'; exit 1 }; Say "INFO fixture dir resolved to the absolute path $FixDir (v2 kit change: the Open dialog resolves a relative typed path against Documents)"
 $fxSums=Join-Path $FixDir 'FIXTURE-SHA256SUMS.txt'; $fxBad=0; foreach($l in @(Get-Content $fxSums)){ if($l -match '^([0-9a-f]{64})\s+\*?(\S+)$'){ $h=(Get-FileHash -Algorithm SHA256 (Join-Path $FixDir $Matches[2])).Hash.ToLower(); if($h -ne $Matches[1]){ Say "FAIL fixture hash mismatch $($Matches[2])"; $fxBad++ } else { Say "PASS fixture sha256 $($Matches[2]) $h" } } }; if($fxBad -gt 0){ $script:fails+=$fxBad; WriteVerdict 'preflight-fixture-hash'; exit 1 }
 $chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -1366,6 +1366,18 @@ if(Login 'owner' $pwOwner 'owner'){
   # It is additive: nothing else in the script changes, no block is reordered, and the journey itself is untouched. It needs only what the two blocks above it need: the owner login
   # this point already holds, the seeded database from startup, and $pwCash. It creates its own users and, when the roles section did not run, creates cashier1 itself.
   if($env:POS_JOURNEYS_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'journeys-steps.ps1'); [void](JourneySteps); try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; Say "RESULT $(BlockResult $script:fails $script:notexec) journeys-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused)"; WriteVerdict 'journeys-only'; exit (Verdict) } else { GateOff 'POS_JOURNEYS_ONLY' 'the journeys-only single-step run' }
+  # l449 (Main, 3:13 AM): the V7 slice, wired. SliceSalesOpening sat in the tree with no call site since l426, so its 1630.00 and 1680.00 drawer expectations
+  # had never been evaluated by any run. It runs here, on a fresh launch and a freshly seeded database, before print, staff and credit, because it asserts the
+  # seed's own drawer figure before it sells anything and baseline+50 after its two cash sales; any step that sells first moves both numbers. One dispatch,
+  # one RESULT line, and the flow exits at the end of this block.
+  if($env:POS_SLICE_V7 -eq '1'){
+    $sf0=$script:fails; $sn0=$script:notexec
+    try{ SliceSalesOpening }catch{ Say "FAIL V7 slice: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+    $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0
+    Say "RESULT $(BlockResult $sdf $sdn) slice-v7 fails=$sdf notexecuted=$sdn gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"
+    try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
+    WriteVerdict 'slice-v7'; exit (Verdict)
+  } else { GateOff 'POS_SLICE_V7' 'the V7 sales and opening-stock slice' }
   if($env:POS_LAYOUT_DETAIL -eq '1'){ . (Join-Path $PSScriptRoot 'layout-detail.ps1'); $ldr=LayoutDetailRun; # l400: the paper step runs in this flow too. It used to sit later in the script, which the layout-detail flow exits before, so the printed paper was never captured. The app is still running here.
   if($env:OFAG_PRINT -ne '0'){ $pf0=$script:fails; $pn0=$script:notexec; $pap0=@(Get-ChildItem $OutDir -Filter 'paper-*.png' -File -ErrorAction SilentlyContinue).Count; try{ $pr=Join-Path $PSScriptRoot 'print-steps.ps1'; if(Test-Path $pr){ . $pr; PrintSteps; # l435 (Main, 4:06 PM): a print block that passes with no page behind it is the same defect as a check that cannot see its subject, so the pages
     # this block wrote are counted here and a block that wrote none fails by name instead of leaving an upload step to warn about an empty path.
