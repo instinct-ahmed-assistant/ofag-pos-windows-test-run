@@ -132,8 +132,14 @@ while($stack.Count -gt 0){
 }
 return ,($o.ToArray())
 '@
+  # l461: record whether the walk answered, so a reader can tell "nothing on screen" from "the walk did not answer".
+  $script:l451WalkOk = $false
+  $script:l451WalkWhy = 'the window had no handle'
+  if($hwnd -ne 0){ $script:l451WalkWhy = 'the guarded UIA walk returned nothing (timeout or failure, see the L451INFO line above)' }
   $r = L451UiaGuarded $hwnd $body 15000 'L451Texts'
   if($null -eq $r){ return @() }
+  $script:l451WalkOk = $true
+  $script:l451WalkWhy = ''
   return @($r)
 }
 
@@ -154,6 +160,11 @@ function L451Read([string]$tag, $win, [string]$sentence, [string[]]$extraTokens 
   if(-not $win){ Say "L451CASE $tag notexecuted=the window was not open, so nothing could be read"; $script:l451Skip++; return }
   $want = L451Norm $sentence
   $texts = @(L451Texts $win)
+  if(-not $script:l451WalkOk){
+    Say "L451CASE $tag window=[$($win.Current.Name)] texts=0 walk_answered=False"
+    $script:l451Skip++
+    Say "L451VERDICT $tag notexecuted=the window walk did not answer ($($script:l451WalkWhy)), so nothing was read (an empty read is not a pass)"
+    return }
   $hit = $null
   foreach($t in $texts){ if((L451Norm $t).Contains($want)){ $hit = [string]$t; break } }
   Say "L451CASE $tag window=[$($win.Current.Name)] texts=$($texts.Count) sentence_found=$([bool]$hit)"
@@ -222,6 +233,11 @@ function L451ReadElem([string]$tag, $win, [string]$id, [string[]]$sentences, [st
   Say "L451TEXT $tag [$t0]"
   $runs = @(L451Latin $t0)
   $texts = @(L451Texts $win)
+  if((-not $script:l451WalkOk) -or $texts.Count -eq 0){
+    $why = if(-not $script:l451WalkOk){ $script:l451WalkWhy } else { 'the walk answered with zero texts' }
+    $script:l451Skip++
+    Say "L451VERDICT $tag notexecuted=the leak scan read nothing ($why), so leaks=0 would be a false clean; the element's own text was [$t0]"
+    return }
   $tokens = @($script:l451Tokens) + @($extraTokens)
   $leaks = @()
   foreach($t in $texts){ foreach($k in $tokens){ if($t -and $t.Contains($k)){ $leaks += "[$k] in [$t]" } } }
@@ -531,10 +547,26 @@ function SliceForcedFailures(){
           $ct = if($cm){ [string]$cm.Current.Name } else { '' }
           $readerOk = (L451Norm $ct).Contains((L451Norm 'عدد الشريط'))
           Say "L451SELFTEST reader_sees_detail=$readerOk control=[$ct]"
+          # l461 (Main, 11:38): itemcard had no success-path outcome line, so it was counted as not executed on l460 even
+          # though the card opened and the app's own detail was read from it.
+          $script:l451Cases++
+          if($readerOk){
+            $script:l451Pass++
+            Say "L451CASE itemcard window=[$($cw.Current.Name)] card_opened=True handle=$([int]$cw.Current.NativeWindowHandle) detail_read=True"
+            Say 'L451VERDICT itemcard verdict=passed the card window opened on a product row and the app''s own Arabic detail was read from it'
+          } else {
+            $script:l451Skip++
+            Say 'L451CASE itemcard notexecuted=the card opened but the reader did not see the app''s own Arabic detail, so nothing was proven' }
           if(-not $readerOk){ Say 'L451INFO the reader did not see the app''s own Arabic detail, so every later case is reported NOTEXECUTED rather than passed' }
           L451Close $cw
           Start-Sleep 1
           # 3: the card will not open
+          # l461 (in-code reading, PharmacyDb.cs:5510): GetItemCard returns an empty card without reading any column when
+          # the product has no product_card row, and the self-test save above is refused on purpose, so no row exists.
+          # Make sure every product has a row, and print the counts so the precondition is shown and not assumed.
+          if($readerOk){
+            [void](L451Db 'INSERT OR IGNORE INTO product_card(product) SELECT id FROM products' 'card-open-row')
+            [void](L451Db 'SELECT (SELECT count(*) FROM product_card) AS card_rows, (SELECT count(*) FROM products) AS products' 'card-open-rowcount') }
           if($readerOk -and (L451Db 'ALTER TABLE product_card RENAME COLUMN shelf TO shelf_x' 'card-open')){
             try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
             Start-Sleep 3
@@ -543,7 +575,7 @@ function SliceForcedFailures(){
               $h2 = 0; try{ $h2 = [int]$cw2.Current.NativeWindowHandle }catch{}
               $m2 = ''; try{ $me2 = ById $cw2 'CardMessage' 3; if($me2){ $m2 = [string]$me2.Current.Name } }catch{}
               Say "L451INFO card-open: the card window read has handle $h2 and its message element reads [$m2]; an empty message means the card loaded, so the schema change was not visible to the app" }
-            L451Read 'card-open' $cw2 'تعذر فتح البطاقة' @('no such column')
+            L451Read 'card-open' $cw2 'تعذر فتح البطاقة' @('no such column','does not belong to table')
             L451Close $cw2
             [void](L451Db 'ALTER TABLE product_card RENAME COLUMN shelf_x TO shelf' 'card-open-restore')
           } else { $script:l451Cases++; $script:l451Skip++; Say 'L451CASE card-open notexecuted=the reader self-test or the schema change did not hold' }
@@ -791,11 +823,17 @@ function SliceForcedFailures(){
     foreach($ln in @(Get-Content -LiteralPath $script:log -ErrorAction Stop | Select-Object -Skip $script:l451LogLen)){
       if(([string]$ln) -match 'L451(?:CASE|VERDICT)\s+([A-Za-z0-9._-]+)'){ $seen[$Matches[1]] = $true } }
   }catch{ Say "L451INFO forced-failures: this slice's own log could not be read back ($($_.Exception.Message)), so a case that printed nothing cannot be named here" }
+  # l461 (Main, 11:38): a case that printed an outcome but is not in the list used to bump the counter silently, so a run
+  # could print 13 against a 12-name list. Names seen and not expected are printed, and the may-appear list is explicit.
+  $mayAppear = @('image-read-close')
+  $unexpected = @($seen.Keys | Where-Object { ($expected -notcontains $_) } | Sort-Object)
+  $unlisted = @($unexpected | Where-Object { $mayAppear -notcontains $_ })
+  if($unexpected.Count -gt 0){ Say "L451INFO forced-failures: outcome lines were printed for name(s) not in the case list: [$($unexpected -join ',')]; of these, may-appear (counted in cases, outside the list): [$((@($unexpected | Where-Object { $mayAppear -contains $_ })) -join ',')], unexpected: [$($unlisted -join ',')]" }
   $missing = @($expected | Where-Object { -not $seen.ContainsKey($_) })
   foreach($c in $missing){
     Say "L451CASE $c notexecuted=no outcome line was printed for this case, so it is counted here rather than dropped: a case that does not run is not a pass"
     $script:l451Cases++; $script:l451Skip++ }
-  Say "L451INFO forced-failures: the slice's case list has $($expected.Count) name(s), $($expected.Count - $missing.Count) of them printed an outcome line, and $($missing.Count) were named and counted by this check"
+  Say "L451INFO forced-failures: the slice's case list has $($expected.Count) name(s), $($expected.Count - $missing.Count) of them printed an outcome line, and $($missing.Count) were named and counted by this check; the counter reads $($script:l451Cases) against $($expected.Count) listed name(s) plus $($unexpected.Count) extra name(s) seen"
   Say "L451RESULT forced-failures cases=$($script:l451Cases) passed=$($script:l451Pass) failed=$($script:l451Fail) notexecuted=$($script:l451Skip) rule_selftest=$rule halted=$($script:everHalted)"
   L451Fold 'forced-failures'
 }
