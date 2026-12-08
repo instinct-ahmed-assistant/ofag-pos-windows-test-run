@@ -62,7 +62,15 @@ function L451Db([string]$sql, [string]$tag){
   if(-not (Test-Path -LiteralPath $dbp)){ Say "NOTEXECUTED l451 ${tag}: no trial database at $dbp"; return $false }
   $out = & $py $script:l451Force --db $dbp --sql $sql 2>&1 | Out-String
   Say ("L451SQL ${tag}: " + ($out.Trim() -replace '\r?\n',' | '))
-  if($LASTEXITCODE -eq 0){ return $true }
+  if($LASTEXITCODE -eq 0){
+    # l460: prove the change is on the file the app reads, not only that the statement returned 0. A schema change
+    # that reported OK while the app still saw the old columns is one of the two readings of card-open on l459.
+    if($sql -match 'ALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)'){
+      $t = $Matches[1]
+      $probe = & $py $script:l451Force --db $dbp --sql "SELECT group_concat(name,',') FROM pragma_table_info('$t')" 2>&1 | Out-String
+      Say ("L451SCHEMA ${tag}: $t columns now [" + (($probe -replace '\r?\n',' | ').Trim()) + "]")
+    }
+    return $true }
   Say "NOTEXECUTED l451 ${tag}: the database could not be changed for the forced failure, so the case is not a pass"
   return $false
 }
@@ -80,18 +88,53 @@ function L451Latin([string]$t){
   return @([regex]::Matches([string]$t, '[A-Za-z]{4,}') | ForEach-Object { $_.Value })
 }
 
-function L451Texts($win){
-  $o = @()
+# l460: a UIA call that can block runs in a child runspace with a hard budget. On l459 the UIA lookup inside the
+# file dialog blocked for 18 minutes before falling back to Win32, and the step it sat in was killed at 40 minutes,
+# which cost the whole 125 scale its l451 block. A call that overruns is abandoned and the caller is told, so one
+# lookup cannot take a step with it again.
+function L451UiaGuarded([int]$hwnd, [string]$body, [int]$ms = 15000, [string]$tag = 'uia'){
+  if($hwnd -eq 0){ return $null }
+  $ps = [powershell]::Create()
   try{
-    foreach($ct in @([System.Windows.Automation.ControlType]::Text, [System.Windows.Automation.ControlType]::Pane)){
-      $cond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $ct)
-      foreach($t in @($win.FindAll($TS::Descendants, $cond))){
-        $n = [string]$t.Current.Name
-        if($n.Length -gt 0){ $o += $n }
-      }
-    }
+    [void]$ps.AddScript('param($h,$b) Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; $root=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h); if(-not $root){ return $null }; & ([scriptblock]::Create($b)) $root').AddArgument($hwnd).AddArgument($body)
+    $t = $ps.BeginInvoke()
+    if(-not $t.AsyncWaitHandle.WaitOne($ms)){
+      try{ $ps.Stop() }catch{}
+      Say "L451INFO ${tag}: the UIA call did not answer within ${ms} ms and was abandoned (nothing was read from it)"
+      return $null }
+    $out = $ps.EndInvoke($t)
+    return ($out | Select-Object -Last 1)
+  }catch{ Say "L451INFO ${tag}: the guarded UIA call failed: $($_.Exception.Message)"; return $null }
+  finally{ try{ $ps.Dispose() }catch{} }
+}
+
+function L451Texts($win){
+  # l460: never read a common/shell dialog. A file dialog in our own process is class #32770, and on l459 its
+  # address bar put the string [System.] in front of the leak scan, so logo-remove failed on a Windows window and
+  # not on the app's text. The walk prunes that subtree, and it runs under a hard budget.
+  $hwnd = 0; try{ $hwnd = [int]$win.Current.NativeWindowHandle }catch{}
+  $body = @'
+param($root)
+$o = New-Object System.Collections.ArrayList
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+$stack = New-Object System.Collections.Stack
+try{ $c = $walker.GetFirstChild($root); while($c){ [void]$stack.Push($c); $c = $walker.GetNextSibling($c) } }catch{}
+while($stack.Count -gt 0){
+  $e = $stack.Pop()
+  $cls = ''; try{ $cls = [string]$e.Current.ClassName }catch{}
+  if($cls -eq '#32770'){ continue }
+  try{
+    $ct = $e.Current.ControlType
+    if($ct -eq [System.Windows.Automation.ControlType]::Text -or $ct -eq [System.Windows.Automation.ControlType]::Pane){
+      $n = [string]$e.Current.Name; if($n.Length -gt 0){ [void]$o.Add($n) } }
   }catch{}
-  return $o
+  try{ $c = $walker.GetFirstChild($e); while($c){ [void]$stack.Push($c); $c = $walker.GetNextSibling($c) } }catch{}
+}
+return ,($o.ToArray())
+'@
+  $r = L451UiaGuarded $hwnd $body 15000 'L451Texts'
+  if($null -eq $r){ return @() }
+  return @($r)
 }
 
 function L451SelfTest(){
@@ -236,6 +279,21 @@ function L451WinLike($like, $sec){
 
 # The Operations window. Modelled on the harness's own OpenOps, which lives inside a block scope and is not
 # visible here, so it is written out rather than borrowed.
+# l460: reach the Products page with whatever the calling step has loaded. The backup slice does not dot-source
+# business-steps.ps1, so BizNavOpt was absent there and the Operations window never opened ("BizNavOpt is not
+# loaded" at both scales on l459). NavTo is this slice's own navigator; the rail is the last resort.
+function L451GotoProducts(){
+  if(Get-Command NavTo -ErrorAction SilentlyContinue){
+    try{ if(NavTo @('الأصناف والمشتريات','Products & Purchasing') 'l451-ops-page' 'ProductGrid'){ return $true } }catch{ Say "L451INFO ops: NavTo failed: $($_.Exception.Message)" } }
+  if(Get-Command BizNavOpt -ErrorAction SilentlyContinue){
+    try{ if(BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'l451-ops-page' 'ProductGrid'){ return $true } }catch{ Say "L451INFO ops: BizNavOpt failed: $($_.Exception.Message)" } }
+  try{
+    $ri = @(RailItems | Where-Object { try{ $_.Label -like '*الأصناف*' }catch{ $false } })
+    if($ri.Count -eq 1){ $ri[0].El.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep 2; Say 'L451INFO ops: reached the Products page through the rail'; return $true }
+    Say "L451INFO ops: rail items matching the Products page: $($ri.Count)"
+  }catch{ Say "L451INFO ops: rail fallback failed: $($_.Exception.Message)" }
+  return $false }
+
 function L451Ops(){
   foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -like 'العمليات:*'){ return $w } }catch{} }
   # l458: the entry lives in the settings expander, which starts collapsed and is therefore absent from UIA. In the
@@ -253,8 +311,7 @@ function L451Ops(){
   # fresh window that had never been the Products page, which is why its diagnostic found only the rail item.
   if(-not (ById $main 'InvMoreExpander' 1)){
     try{
-      if(Get-Command BizNavOpt -ErrorAction SilentlyContinue){ [void](BizNavOpt @('الأصناف والمشتريات','Products & Purchasing') 'l451-ops-page' 'ProductGrid') }
-      else { Say 'L451INFO ops: BizNavOpt is not loaded, so the Products page was not opened' }
+      if(-not (L451GotoProducts)){ Say 'L451INFO ops: the Products page could not be opened, so the More panel was never in the tree' }
     }catch{ Say "L451INFO ops: could not reach the Products page: $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 800 }
   try{
@@ -301,16 +358,20 @@ function L451TabFor($win, [string]$id){
 
 # Drive a native OpenFileDialog: set the file name, press Open. UIA first, Win32 second, and if neither works the
 # case reports NOTEXECUTED rather than pretending a file was chosen (the l243 lesson: a stuck dialog hangs a run).
-function L451PickFile($procId, [string]$path, [string]$tag, [string]$title = ''){
-  # l458: matched by class or by the dialog's own title, waited 20 s instead of 15, and when it never appears the
-  # process's top-level windows are printed, so the next run says what was on screen and not only what was absent.
+function L451PickFile($procId,[string]$path,[string]$tag,[string]$title = ''){
+  # l460: Win32 first, and the dialog has to be gone before this returns true.
+  # Why: on l459 the UIA branch took the first Edit in the dialog because of its "-not $set" condition. In a
+  # Vista-style file dialog the first Edit is the SEARCH box (AutomationId SearchEditBox), so the path went into
+  # search, the list filtered to "No items match your search.", the file-name field stayed empty, and the Open it
+  # posted had nothing to accept: the app's ReadImage never received a path, its catch never ran, and the case read
+  # an empty message. The same UIA call blocked for 18 minutes on the 125 runner. The file-name control is the
+  # ComboBox/Edit with control id 1148 (or the Edit with 1001); WM_SETTEXT into it plus WM_COMMAND IDOK to the
+  # dialog is the path that completed in 0.8 s there.
   $dlg = $null
   $end = (Get-Date).AddSeconds(20)
   $seen = @()
   do{
     $seen = @()
-    # l459: AllWinsDeep, not TopWins, for the same reason: a dialog owned by another window of this process is
-    # nested in the UIA tree and TopWins never lists it. The diagnostic now names every window it can see.
     foreach($w in @(AllWinsDeep | Where-Object { try{ $_.Current.ProcessId -eq $procId }catch{ $false } })){ try{
       $cn=[string]$w.Current.ClassName; $nm=[string]$w.Current.Name; $seen += "$nm [$cn]"
       if($cn -eq '#32770'){ $dlg = $w }
@@ -319,59 +380,83 @@ function L451PickFile($procId, [string]$path, [string]$tag, [string]$title = '')
     if(-not $dlg){ Start-Sleep -Milliseconds 400 }
   }while(-not $dlg -and (Get-Date) -lt $end)
   if(-not $dlg){ Say "L451INFO ${tag}: no file dialog appeared within 20 s; the process's top-level windows were: $($seen -join ' | ')"; return $false }
-  Say "L451INFO ${tag}: file dialog [$($dlg.Current.Name)] opened"
+  $dh = 0; try{ $dh = [int]$dlg.Current.NativeWindowHandle }catch{}
+  Say "L451INFO ${tag}: file dialog [$($dlg.Current.Name)] opened (handle $dh)"
+
+  # 1. the file-name control, by control id, never by "the first Edit"
   $set = $false
   try{
-    $ec = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
-    foreach($e in @($dlg.FindAll($TS::Descendants, $ec))){
-      $aid = [string]$e.Current.AutomationId
-      if($aid -eq '1148' -or $aid -eq '1001' -or -not $set){
-        try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($path); $set = $true; Say "L451INFO ${tag}: file name set through UIA on edit [$aid]"; break }catch{}
-      }
-    }
-  }catch{}
+    if(-not ('W.S' -as [type])){ throw 'the Win32 helper type is not loaded in this step' }
+    $script:l451PickH = [IntPtr]::Zero
+    $script:l451PickEdit = [IntPtr]::Zero
+    $cb = [W.S+EnumProc]{ param($h, $x)
+      $id = [W.S]::GetDlgCtrlID($h)
+      $cls = New-Object System.Text.StringBuilder 64
+      [void][W.S]::GetClassName($h, $cls, 64)
+      if($id -eq 1148 -or $id -eq 1001){ $script:l451PickH = $h; return $false }
+      if($cls.ToString() -eq 'ComboBox' -and $script:l451PickH -eq [IntPtr]::Zero){ $script:l451PickH = $h }
+      if($cls.ToString() -eq 'Edit' -and $script:l451PickEdit -eq [IntPtr]::Zero){ $script:l451PickEdit = $h }
+      return $true }
+    [void][W.S]::EnumChildWindows([IntPtr]$dh, $cb, [IntPtr]::Zero)
+    if($script:l451PickH -eq [IntPtr]::Zero){ $script:l451PickH = $script:l451PickEdit }
+    if($script:l451PickH -eq [IntPtr]::Zero){ throw 'no file-name control (ids 1148/1001 and no ComboBox) in the dialog' }
+    [void][W.S]::SendMsgStr([IntPtr]$script:l451PickH, 0x000C, [IntPtr]::Zero, $path)
+    $back = ''
+    try{ $sb = New-Object System.Text.StringBuilder 512; [void][W.S]::SendMsgSb([IntPtr]$script:l451PickH, 0x000D, [IntPtr]512, $sb); $back = $sb.ToString() }catch{}
+    Say "L451INFO ${tag}: file name set through Win32 WM_SETTEXT on control id $([W.S]::GetDlgCtrlID($script:l451PickH)); the control reads back [$back]"
+    if($back -ne $path){ Say "L451INFO ${tag}: the control did not take the whole path, so the Open below was posted with [$back]" }
+    $set = $true
+  }catch{ Say "L451INFO ${tag}: Win32 set failed: $($_.Exception.Message)" }
+
+  # 1b. bounded UIA fallback, and only on a control that names itself as the file-name field
   if(-not $set){
-    try{
-      $hwnd = [IntPtr][int]$dlg.Current.NativeWindowHandle
-      $script:l451PickH = [IntPtr]::Zero
-      $script:l451PickEdit = [IntPtr]::Zero
-      # the Win32 helpers in this harness are W.S (EnumChildWindows, GetDlgCtrlID, SendMsgStr, SendMessage)
-      $cb = [W.S+EnumProc]{ param($h, $x)
-        $id = [W.S]::GetDlgCtrlID($h)
-        $cls = New-Object System.Text.StringBuilder 64
-        [void][W.S]::GetClassName($h, $cls, 64)
-        if($id -eq 1148 -or $id -eq 1001){ $script:l451PickH = $h; return $false }
-        if($cls.ToString() -eq 'Edit' -and $script:l451PickEdit -eq [IntPtr]::Zero){ $script:l451PickEdit = $h }
-        return $true }
-      [void][W.S]::EnumChildWindows($hwnd, $cb, [IntPtr]::Zero)
-      if($script:l451PickH -eq [IntPtr]::Zero){ $script:l451PickH = $script:l451PickEdit }
-      if($script:l451PickH -ne [IntPtr]::Zero){
-        [void][W.S]::SendMsgStr([IntPtr]$script:l451PickH, 0x000C, [IntPtr]::Zero, $path)
-        $set = $true; Say "L451INFO ${tag}: file name set through Win32 WM_SETTEXT"
-      } else { Say "L451INFO ${tag}: no file-name control found in the dialog" }
-    }catch{ Say "L451INFO ${tag}: Win32 set failed: $($_.Exception.Message)" }
+    $ub = @'
+param($root)
+$cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+foreach($e in @($root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond))){
+  $aid = ''; try{ $aid = [string]$e.Current.AutomationId }catch{}
+  if($aid -eq '1148' -or $aid -eq '1001'){
+    try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($env:L451PICK_PATH); return "set:$aid" }catch{ return "failed:$aid" } } }
+return 'no-named-edit'
+'@
+    $env:L451PICK_PATH = $path
+    $r = L451UiaGuarded $dh $ub 8000 $tag
+    try{ Remove-Item Env:L451PICK_PATH -ErrorAction SilentlyContinue }catch{}
+    Say "L451INFO ${tag}: UIA fallback answered [$r] (named ids only, so it cannot land in the search box)"
+    if("$r" -like 'set:*'){ $set = $true }
   }
-  if(-not $set){ Say "L451INFO ${tag}: the file name could not be typed into the dialog"; try{ $dlg.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return $false }
+  if(-not $set){ Say "L451INFO ${tag}: the file name could not be put into the dialog; closing it"; try{ $dlg.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}; return $false }
+
+  # 2. press Open: the button with control id 1, else WM_COMMAND IDOK to the dialog
   Start-Sleep -Milliseconds 600
-  $opened = $false
+  $pressed = $false
   try{
-    $bc = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-    foreach($b in @($dlg.FindAll($TS::Descendants, $bc))){
-      $bn = [string]$b.Current.Name
-      if($bn -match '^(Open|فتح|إفتح)$' -or [string]$b.Current.AutomationId -eq '1'){
-        try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $opened = $true; Say "L451INFO ${tag}: pressed [$bn]"; break }catch{}
-      }
-    }
+    $script:l451Ok = [IntPtr]::Zero
+    $cb2 = [W.S+EnumProc]{ param($h, $x)
+      $cls = New-Object System.Text.StringBuilder 64
+      [void][W.S]::GetClassName($h, $cls, 64)
+      if([W.S]::GetDlgCtrlID($h) -eq 1 -and $cls.ToString() -eq 'Button'){ $script:l451Ok = $h; return $false }
+      return $true }
+    [void][W.S]::EnumChildWindows([IntPtr]$dh, $cb2, [IntPtr]::Zero)
+    if($script:l451Ok -ne [IntPtr]::Zero){ [void][W.S]::SendMessage([IntPtr]$script:l451Ok, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); $pressed = $true; Say "L451INFO ${tag}: pressed the Open button (control id 1) with BM_CLICK" }
   }catch{}
-  if(-not $opened){
-    try{
-      $hwnd = [IntPtr][int]$dlg.Current.NativeWindowHandle
-      [void][W.S]::SendMessage($hwnd, 0x0111, [IntPtr]1, [IntPtr]::Zero)
-      $opened = $true; Say "L451INFO ${tag}: posted WM_COMMAND IDOK"
-    }catch{ Say "L451INFO ${tag}: Win32 OK failed: $($_.Exception.Message)" }
-  }
-  Start-Sleep 2
-  return $opened
+  if(-not $pressed){ try{ [void][W.S]::SendMessage([IntPtr]$dh, 0x0111, [IntPtr]1, [IntPtr]::Zero); $pressed = $true; Say "L451INFO ${tag}: posted WM_COMMAND IDOK" }catch{ Say "L451INFO ${tag}: Win32 OK failed: $($_.Exception.Message)" } }
+
+  # 3. the dialog has to be gone, or the app was never given a file
+  $closed = $false
+  $wait = (Get-Date).AddSeconds(15)
+  do{
+    Start-Sleep -Milliseconds 400
+    $still = $false
+    try{ foreach($w in @(AllWinsDeep | Where-Object { try{ $_.Current.ProcessId -eq $procId }catch{ $false } })){ try{ if([int]$w.Current.NativeWindowHandle -eq $dh){ $still = $true; break } }catch{} } }catch{}
+    if(-not $still){ $closed = $true }
+  }while(-not $closed -and (Get-Date) -lt $wait)
+  if(-not $closed){
+    Say "L451INFO ${tag}: the dialog was still open 15 s after Open was pressed, so the app was never given a file; closing it"
+    try{ $dlg.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{}
+    return $false }
+  Say "L451INFO ${tag}: the dialog closed, so the app received a file name"
+  return $true
 }
 
 function SliceForcedFailures(){
@@ -454,6 +539,10 @@ function SliceForcedFailures(){
             try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
             Start-Sleep 3
             $cw2 = & $cardWin
+            if($cw2){
+              $h2 = 0; try{ $h2 = [int]$cw2.Current.NativeWindowHandle }catch{}
+              $m2 = ''; try{ $me2 = ById $cw2 'CardMessage' 3; if($me2){ $m2 = [string]$me2.Current.Name } }catch{}
+              Say "L451INFO card-open: the card window read has handle $h2 and its message element reads [$m2]; an empty message means the card loaded, so the schema change was not visible to the app" }
             L451Read 'card-open' $cw2 'تعذر فتح البطاقة' @('no such column')
             L451Close $cw2
             [void](L451Db 'ALTER TABLE product_card RENAME COLUMN shelf_x TO shelf' 'card-open-restore')
