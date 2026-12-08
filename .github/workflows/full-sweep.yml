@@ -105,12 +105,26 @@ jobs:
           OFAG_CREDIT: '1'
         run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l449-TRIAL-candidate-win-x64-3a0cf107-b79a0416.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 3a0cf107ff51bc5ef4ab8107d43886b53f139cdcc5b93a8066eb7c65b8828331 -ExpectExeSha 42e1f5b405739ad60b2d20ebc2585610c73ac2aedcbaddf3f7317cd952c0bb91 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 slice: sales and opening stock through the Excel import on a freshly seeded database (POS_SLICE_V7), scale 100 only (its checks are data, not layout)'
-        if: matrix.scale == 100
+        if: matrix.scale == 100 && !cancelled()
         shell: pwsh
         timeout-minutes: 25
         env:
           POS_SLICE_V7: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l449-TRIAL-candidate-win-x64-3a0cf107-b79a0416.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 3a0cf107ff51bc5ef4ab8107d43886b53f139cdcc5b93a8066eb7c65b8828331 -ExpectExeSha 42e1f5b405739ad60b2d20ebc2585610c73ac2aedcbaddf3f7317cd952c0bb91 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: |
+          # l449b: the sweep step above leaves a seeded trial database behind, and the seeder refuses a second one (SEEDFAIL a trial database
+          # already exists), which is what failed run 47961906057 at 01:48:57 before the app was ever launched. This step wants a fresh database,
+          # so it clears the trial data directory and any app process still holding it first. The sweep's own evidence is under RUNNER_TEMP and
+          # is not touched. Nothing here changes what the flow asserts.
+          Get-Process -Name 'OneForAllGood*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $trialDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'OneForAllGood-TRIAL'
+          if (Test-Path -LiteralPath $trialDir) {
+            Remove-Item -LiteralPath $trialDir -Recurse -Force -ErrorAction Stop
+            Write-Host "INFO cleared the trial data directory the sweep step left behind: $trialDir"
+          } else {
+            Write-Host "INFO no trial data directory to clear: $trialDir"
+          }
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l449-TRIAL-candidate-win-x64-3a0cf107-b79a0416.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 3a0cf107ff51bc5ef4ab8107d43886b53f139cdcc5b93a8066eb7c65b8828331 -ExpectExeSha 42e1f5b405739ad60b2d20ebc2585610c73ac2aedcbaddf3f7317cd952c0bb91 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh
