@@ -229,15 +229,24 @@ function L451WinLike($like, $sec){
 # The Operations window. Modelled on the harness's own OpenOps, which lives inside a block scope and is not
 # visible here, so it is written out rather than borrowed.
 function L451Ops(){
-  $end = (Get-Date).AddSeconds(2)
   foreach($w in @(AllWinsDeep)){ try{ if([string]$w.Current.Name -like 'العمليات:*'){ return $w } }catch{} }
+  # l458: the entry lives in the settings expander, which starts collapsed and is therefore absent from UIA. In the
+  # backup slice nothing had expanded it, so the window never opened and the last-error line was never read.
+  try{
+    $x=ById $main 'InvMoreExpander' 1
+    if($x){ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+      if([string]$ec.Current.ExpandCollapseState -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 900; Say 'L451INFO ops: InvMoreExpander expanded to look for the operations entry' } }
+  }catch{ Say "L451INFO ops: expander: $($_.Exception.Message)" }
   $ob = $null
   try{ $ob = $main.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'العمليات والنسخ الاحتياطي'))) }catch{}
   if($ob){ try{ $ob.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 3 }catch{ Say "L451INFO ops button invoke: $($_.Exception.Message)" } }
   if(-not $ob){
     $ri = @(RailItems | Where-Object { $_.Label -ceq 'العمليات والنسخ' })
     if($ri.Count -eq 1){ try{ $ri[0].El.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait(' '); Start-Sleep 3 }catch{} }
-    else { Say "L451INFO ops rail items matching: $($ri.Count)" }
+    else { Say "L451INFO ops rail items matching: $($ri.Count)"
+      $names=@(); try{ $bc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+        foreach($b in @($main.FindAll($TS::Descendants,$bc))){ $n=[string]$b.Current.Name; if($n -like '*العمليات*'){ $names+=$n } } }catch{}
+      Say "L451INFO ops: buttons on the main window that name العمليات: [$($names -join ' / ')]" }
   }
   return (L451WinLike 'العمليات:*' 10)
 }
@@ -262,14 +271,22 @@ function L451TabFor($win, [string]$id){
 
 # Drive a native OpenFileDialog: set the file name, press Open. UIA first, Win32 second, and if neither works the
 # case reports NOTEXECUTED rather than pretending a file was chosen (the l243 lesson: a stuck dialog hangs a run).
-function L451PickFile($procId, [string]$path, [string]$tag){
+function L451PickFile($procId, [string]$path, [string]$tag, [string]$title = ''){
+  # l458: matched by class or by the dialog's own title, waited 20 s instead of 15, and when it never appears the
+  # process's top-level windows are printed, so the next run says what was on screen and not only what was absent.
   $dlg = $null
-  $end = (Get-Date).AddSeconds(15)
+  $end = (Get-Date).AddSeconds(20)
+  $seen = @()
   do{
-    foreach($w in (TopWins $procId)){ try{ if($w.Current.ClassName -eq '#32770'){ $dlg = $w } }catch{} }
+    $seen = @()
+    foreach($w in (TopWins $procId)){ try{
+      $cn=[string]$w.Current.ClassName; $nm=[string]$w.Current.Name; $seen += "$nm [$cn]"
+      if($cn -eq '#32770'){ $dlg = $w }
+      elseif($title -and $nm -eq $title){ $dlg = $w }
+    }catch{} }
     if(-not $dlg){ Start-Sleep -Milliseconds 400 }
   }while(-not $dlg -and (Get-Date) -lt $end)
-  if(-not $dlg){ Say "L451INFO ${tag}: no file dialog appeared within 15 s"; return $false }
+  if(-not $dlg){ Say "L451INFO ${tag}: no file dialog appeared within 20 s; the process's top-level windows were: $($seen -join ' | ')"; return $false }
   Say "L451INFO ${tag}: file dialog [$($dlg.Current.Name)] opened"
   $set = $false
   try{
@@ -362,10 +379,20 @@ function SliceForcedFailures(){
       $cb = Pick 'ItemCardButton' 6
       if(-not $cb){ Say 'L451CASE itemcard notexecuted=ItemCardButton was not found'; $script:l451Cases++; $script:l451Skip++ }
       else {
+        # l458: the click handler reads ProductGrid.SelectedItem, and the panel work above can drop that selection, so
+        # the row is selected again immediately before the press; the window is looked for for 10 s rather than 3, and
+        # when it does not appear the app's status line is printed, because that line carries its own refusal.
+        try{ $rows[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{}
+        Start-Sleep -Milliseconds 500
         try{ $cb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}
-        Start-Sleep 3
-        $cw = & $cardWin
-        if(-not $cw){ Say 'L451CASE itemcard notexecuted=the card window did not open'; $script:l451Cases++; $script:l451Skip++ }
+        $cw = $null
+        $cwEnd = (Get-Date).AddSeconds(10)
+        do{ Start-Sleep -Milliseconds 500; $cw = & $cardWin }while(-not $cw -and (Get-Date) -lt $cwEnd)
+        if(-not $cw){
+          $st = ''
+          try{ $sl = ById $main 'StatusLabel' 1; if($sl){ $st = [string]$sl.Current.Name } }catch{}
+          Say "L451CASE itemcard notexecuted=the card window did not open within 10 s of the press; the app's status line read [$st]"
+          $script:l451Cases++; $script:l451Skip++ }
         else {
           $setv = { param($id, $v) $e = ById $cw $id 4; if(-not $e){ return $false }; try{ $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ return $false } }
           # 4a: a card row has to exist before the read can fail on a column, and this save also gives the reader
@@ -420,22 +447,28 @@ function SliceForcedFailures(){
       $dw = L451WinLike '*مسودة استلام*' 10
       if(-not $dw){ Say 'L451CASE image-read notexecuted=the draft window did not open'; $script:l451Cases++; $script:l451Skip++ }
       else {
+        # l458: DraftPickImage opens a real OpenFileDialog (DraftReceiveWindow.ReadImage); the hook file
+        # test-ocr-image2.txt belongs to DraftAddPhotoPage, the next-page button, not to this one. That is why this
+        # case never executed on l455 or l457: it wrote a hook nothing reads, a real dialog opened instead, and the
+        # harness waited 45 s for a sentence that could not arrive. The dialog is driven here, by its own title.
         try{
         $dir = Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
         $bad = Join-Path $dir 'l451-not-an-image.png'
         Set-Content -LiteralPath $bad -Value 'this is not an image, and the decode must fail on it' -Encoding ascii
-        Set-Content -LiteralPath (Join-Path $dir 'test-ocr-image2.txt') -Value $bad -Encoding ascii
-        Say "L451INFO image-read: hook test-ocr-image2.txt points at $bad ($((Get-Item -LiteralPath $bad).Length) bytes of text)"
         $pk = ById $dw 'DraftPickImage' 5
         if($pk){ try{ $pk.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{} }
-        $msg = ''
-        $end = (Get-Date).AddSeconds(45)
-        do{
-          Start-Sleep 2
-          $me = ById $dw 'DraftMessage' 1
-          $msg = if($me){ [string]$me.Current.Name } else { '' }
-        }while(-not ((L451Norm $msg).Contains((L451Norm 'تعذرت قراءة الصورة'))) -and (Get-Date) -lt $end)
-        L451Read 'image-read' $dw 'تعذرت قراءة الصورة على هذا الجهاز' @('not valid', 'Unknown image', 'Exception')
+        $picked = L451PickFile $p.Id $bad 'image-read' 'صورة الفاتورة'
+        if(-not $picked){ Say 'L451CASE image-read notexecuted=the file dialog for the invoice image could not be driven, so no image was chosen (a stuck dialog is not a pass)'; $script:l451Cases++; $script:l451Skip++ }
+        else {
+          $msg = ''
+          $end = (Get-Date).AddSeconds(45)
+          do{
+            Start-Sleep 2
+            $me = ById $dw 'DraftMessage' 1
+            $msg = if($me){ [string]$me.Current.Name } else { '' }
+          }while(-not ((L451Norm $msg).Contains((L451Norm 'تعذرت قراءة الصورة'))) -and (Get-Date) -lt $end)
+          L451Read 'image-read' $dw 'تعذرت قراءة الصورة على هذا الجهاز' @('not valid', 'Unknown image', 'Exception')
+        }
         } finally {
           # l456: whatever happened above, this case leaves no window behind, and it says so when it cannot.
           Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\test-ocr-image2.txt') -Force -ErrorAction SilentlyContinue

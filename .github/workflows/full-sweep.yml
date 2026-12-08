@@ -136,8 +136,8 @@ jobs:
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
           ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l457-TRIAL-candidate-win-x64-19163ccc-0812dbc0.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 19163ccc6853ead7ff057d18222a71b7269eb7ccb507262d429edc579247d5cd -ExpectExeSha 9f9e452a34288f1dc1e3034cca1a2a8cb2c2a175a0128e56a59ce943f4307888 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
-      - name: 'l451 forced failures: the eight sentences a cashier actually sees (POS_SLICE_L451), scale 100 only'
-        if: matrix.scale == 100 && !cancelled()
+      - name: 'l451 forced failures: the eight sentences a cashier actually sees (POS_SLICE_L451), both scales'
+        if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 40
         env:
@@ -162,8 +162,8 @@ jobs:
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
           ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l457-TRIAL-candidate-win-x64-19163ccc-0812dbc0.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 19163ccc6853ead7ff057d18222a71b7269eb7ccb507262d429edc579247d5cd -ExpectExeSha 9f9e452a34288f1dc1e3034cca1a2a8cb2c2a175a0128e56a59ce943f4307888 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
-      - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), scale 100 only'
-        if: matrix.scale == 100 && !cancelled()
+      - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), both scales'
+        if: ${{ !cancelled() }}
         shell: pwsh
         timeout-minutes: 20
         env:
@@ -195,24 +195,42 @@ jobs:
             ${{ runner.temp }}/evidence-l451-backup
           if-no-files-found: warn
           retention-days: 5
-      - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
+      - name: Verdict from every block's evidence directory into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh
         run: |
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-dpi'
-          $vf=Join-Path $ev 'VERDICT.txt'
           $sum=$env:GITHUB_STEP_SUMMARY
           "VERDICT-SUMMARY: run $env:GITHUB_RUN_ID on $env:GITHUB_SHA, harness commit of this checkout" | Out-File -FilePath $sum -Append -Encoding utf8
-          if(Test-Path $vf){
-            $v=(Get-Content $vf -Raw).Trim()
-            "VERDICT: $v" | Out-File -FilePath $sum -Append -Encoding utf8
-            "VERDICT-FILE: present at $vf" | Out-File -FilePath $sum -Append -Encoding utf8
-            "VERDICT-SUMMARY: $v"
-          } else {
-            "VERDICT: MISSING fails=n/a notexecuted=n/a gates_closed=n/a - the harness wrote no VERDICT.txt, so the state and the three numbers are not in the evidence; the last RESULT line in the log is the only statement this run made" | Out-File -FilePath $sum -Append -Encoding utf8
-            "VERDICT-FILE: MISSING at $vf" | Out-File -FilePath $sum -Append -Encoding utf8
-            "VERDICT-SUMMARY: MISSING fails=n/a notexecuted=n/a gates_closed=n/a"
+          # l458 (Main, 7:56 AM): the summary reads every block's VERDICT.txt, not only the main flow's. On l455 and
+          # l457 a block that read PARTIAL still left a VERDICT PASSED line behind, because this step only ever read
+          # evidence-dpi. The combined state is the worst block state and the counts are the sums, and this step exits
+          # non-zero when any block is not PASSED, so a soft block cannot hide behind a green summary.
+          $blocks=@(Get-ChildItem -Path $env:RUNNER_TEMP -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'VERDICT.txt') } | ForEach-Object { Get-Item (Join-Path $_.FullName 'VERDICT.txt') } | Sort-Object FullName)
+          $rank=@{'PASSED'=0;'PARTIAL'=1;'FAILED'=2;'MISSING'=3}
+          $worst='PASSED'; $tf=0; $tn=0; $notpassed=@()
+          foreach($f in $blocks){
+            $v=(Get-Content $f.FullName -Raw).Trim()
+            $st='MISSING'; if($v -match 'VERDICT\s+(PASSED|PARTIAL|FAILED)'){ $st=$Matches[1] }
+            $fm=[regex]::Match($v,'fails=(\d+)'); $nm=[regex]::Match($v,'notexecuted=(\d+)')
+            $fi=0; if($fm.Success){ $fi=[int]$fm.Groups[1].Value }
+            $ni=0; if($nm.Success){ $ni=[int]$nm.Groups[1].Value }
+            $tf=$tf+$fi; $tn=$tn+$ni
+            $rel=$f.Directory.Name
+            if($rank[$st] -gt $rank[$worst]){ $worst=$st }
+            if($st -ne 'PASSED'){ $notpassed+="$rel=$st" }
+            $bl="VERDICT-BLOCK: $rel VERDICT $st fails=$fi notexecuted=$ni"
+            $bl | Out-File -FilePath $sum -Append -Encoding utf8
+            $bl
           }
+          if($blocks.Count -eq 0){
+            $line="VERDICT-SUMMARY: VERDICT MISSING fails=n/a notexecuted=n/a blocks=0 - no block wrote a VERDICT.txt under $env:RUNNER_TEMP, so nothing in this job was measured"
+          } else {
+            $line="VERDICT-SUMMARY: VERDICT $worst fails=$tf notexecuted=$tn blocks=$($blocks.Count) not_passed=[$($notpassed -join ', ')]"
+          }
+          $line | Out-File -FilePath $sum -Append -Encoding utf8
+          $line
+          if($blocks.Count -eq 0 -or $worst -ne 'PASSED'){ exit 1 }
       - name: Evidence listing (every file, every XPS with its pass number and time, run id and commit in the header)
         if: always()
         shell: pwsh
