@@ -21,6 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:fails = 0
 $script:cleanupCalls = 0
+$script:windowReadFailed = $false
 function Say($m) { Write-Host $m }
 
 # l472: what the app's own process has open right now. A dialog nobody closed is the one thing a blocked run cannot report
@@ -146,16 +147,20 @@ try {
         try { $proc.Refresh() } catch { }
         if ($proc.HasExited) { break }
         Win32CloseDialogs 'while-waiting'
+        # l475: an empty result and a failed read are different things, and PowerShell hands both back as $null when a
+        # function outputs nothing. The failure is read from the flag AppWindows sets, never from the return value, and
+        # @() makes "no window yet" an empty list so the loop can keep waiting.
         $w = AppWindows $proc.Id
-        if ($null -eq $w) { $readFailed = $true; break }
-        $wins = $w
+        if ($script:windowReadFailed) { $readFailed = $true; break }
+        $wins = @($w)
         if (RealMainWindow $wins) { $stable++; if ($stable -ge 2) { break } } else { $stable = 0 }
     }
     if ($readFailed) {
         Say "L471 FAIL report-shots: the driver cannot read the app's windows at all, so this run says nothing about whether the app is up"
         exit 1
     }
-    Say "L471 INFO report-shots: the app's windows: $($wins -join ' / ')"
+    $shown = if ($wins.Count -eq 0) { '(none)' } else { $wins -join ' / ' }
+    Say "L471 INFO report-shots: the app's windows: $shown"
     if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited before it showed a main window (exit $($proc.ExitCode))"; exit 1 }
     $mainWin = RealMainWindow $wins
     if (-not $mainWin) { Say "L471 FAIL report-shots: the app showed no real main window in 120 s (a dialog is not one)"; exit 1 }
