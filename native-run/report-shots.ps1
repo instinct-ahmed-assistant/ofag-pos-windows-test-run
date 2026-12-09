@@ -171,17 +171,28 @@ try {
 
     Set-Content -Path "$state.cmd" -Value ("l470:" + $Out) -Encoding UTF8
     $json = $null
+    $last = $null
     $end = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $end) {
         Start-Sleep -Milliseconds 700
         if (Test-Path "$state.l470.json") {
             try { $json = Get-Content "$state.l470.json" -Raw | ConvertFrom-Json } catch { $json = $null }
-            if ($json) { break }
+            # l476: the app rewrites this file after every step, so the first time it parses is not the end of the run.
+            # It is over only when the app says so: phase "finished", which ReportShots.cs writes after the last step.
+            if ($json) {
+                $last = $json
+                if ($json.phase -eq 'finished') { break }
+            }
         }
         try { $proc.Refresh() } catch { }
         if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited while the pictures were being taken"; break }
     }
-    if (-not $json) { Say "L471 FAIL report-shots: no result from the app in $TimeoutSeconds s (looked for $state.l470.json)"; $script:fails++ }
+    if ($json -and $json.phase -ne 'finished') { $json = $null }
+    if (-not $json) {
+        $where = if ($last) { "the last trace the app wrote reached phase [$($last.phase)] with $($last.l471.Count) step(s) and never said finished" } else { "no trace file was ever written" }
+        Say "L471 FAIL report-shots: no finished result from the app in $TimeoutSeconds s ($where; looked for $state.l470.json)"
+        $script:fails++
+    }
     else {
         foreach ($s in $json.l471) {
             if ($s.ok) { Say ("L471 PASS report-shots: {0} - {1}" -f $s.step, $s.detail) }
