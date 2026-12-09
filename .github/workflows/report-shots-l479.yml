@@ -1,0 +1,69 @@
+name: "POS l479 report shots: the list pictures readable and whole, every Excel sheet's row count printed, the customer statement line in the sheet, and the audit headers in Arabic (manual run, synthetic data only)"
+on:
+  workflow_dispatch:
+    inputs:
+      scales:
+        description: 'JSON list of display scales, one job per entry, so one run is still one Windows runner: [100] or [125]'
+        required: false
+        default: '[125]'
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: ${{ fromJSON(github.event.inputs.scales || '[125]') }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the released candidate (public release asset, sha256 pinned below)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l479-candidate/POS-l479-TRIAL-candidate-win-x64-5a29ac8d-2aa4265d.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-l479-TRIAL-candidate-win-x64-5a29ac8d-2aa4265d.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-l479-TRIAL-candidate-win-x64-5a29ac8d-2aa4265d.zip).Length) bytes)"
+      - name: 'Install the package and verify both sha256 values before anything launches (blocking)'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip='./POS-l479-TRIAL-candidate-win-x64-5a29ac8d-2aa4265d.zip'
+          $zipSha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "L479 INFO zip $zip is $((Get-Item $zip).Length) bytes, sha256 $zipSha"
+          if($zipSha -ne '5a29ac8dc036bc25412cb4bd7978067c4d90ab05bc5bee39aa79d5303103e58f'){ "L479 FAIL the zip sha256 is $zipSha and not the pinned one"; exit 1 }
+          $dir=Join-Path $env:RUNNER_TEMP 'l479-candidate'
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
+          if(-not (Test-Path $exe)){ "L479 FAIL no OneForAllGood.Pharmacy.TRIAL.exe under $dir; the package unpacked these files: " + ((Get-ChildItem $dir -Recurse -File | ForEach-Object { $_.FullName.Substring($dir.Length+1) }) -join ', '); exit 1 }
+          $exeSha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "L479 INFO exe $exe is $((Get-Item $exe).Length) bytes, sha256 $exeSha"
+          if($exeSha -ne 'ce4d085516ded54a15eb6c541806cfa67875e10bd894c0cece47ea47acd12909'){ "L479 FAIL the exe sha256 is $exeSha and not the pinned one"; exit 1 }
+          "L479_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: 'Parse gate (blocking, before any app launch)'
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files (Get-ChildItem ./native-run -Filter *.ps1 -File | ForEach-Object { './native-run/' + $_.Name })
+      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
+      - name: 'Report shots: the app writes its own pictures and both export files through the l470 command verb on a temporary synthetic database'
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP ('l479-shots-' + '${{ matrix.scale }}')
+          "L479 INFO report-shots writing to $out"
+          pwsh -NoProfile -File native-run/report-shots.ps1 -Exe $env:L479_EXE -Out $out -TimeoutSeconds 300
+          if($LASTEXITCODE -ne 0){ "L479 FAIL report-shots exited $LASTEXITCODE"; exit $LASTEXITCODE }
+          "L479 INFO report-shots exited 0"
+      - name: Evidence listing (every file the run produced, with its size)
+        if: always()
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP ('l479-shots-' + '${{ matrix.scale }}')
+          if(Test-Path $out){ Get-ChildItem $out -File | ForEach-Object { "EVIDENCE: {0} {1} bytes" -f $_.Name, $_.Length } } else { "EVIDENCE: FAIL the output directory $out does not exist" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pos-l479-report-shots-${{ matrix.scale }}
+          path: ${{ runner.temp }}/l479-shots-${{ matrix.scale }}
+          if-no-files-found: warn
