@@ -1,4 +1,4 @@
-name: "POS l476 report shots: the report centre takes its own pictures - the list as Owner and as Manager, the party picker, the month box, the product switch, and both exports read back (manual run, synthetic data only)"
+name: "POS l477 report shots: the report centre takes its own pictures - the list as Owner and as Manager, the party picker, the month box, the product switch, and both exports read back (manual run, synthetic data only)"
 on:
   workflow_dispatch:
     inputs:
@@ -31,16 +31,16 @@ jobs:
           $ErrorActionPreference='Stop'
           $zip='./POS-l473-TRIAL-candidate-win-x64-088beeda-a414b63e.zip'
           $zipSha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "L476 INFO zip $zip is $((Get-Item $zip).Length) bytes, sha256 $zipSha"
-          if($zipSha -ne '088beedad4df37d67f7d37ad50d0d26122ece6114df504948f29c958c61cef16'){ "L476 FAIL the zip sha256 is $zipSha and not the pinned one"; exit 1 }
-          $dir=Join-Path $env:RUNNER_TEMP 'l476-candidate'
+          "L477 INFO zip $zip is $((Get-Item $zip).Length) bytes, sha256 $zipSha"
+          if($zipSha -ne '088beedad4df37d67f7d37ad50d0d26122ece6114df504948f29c958c61cef16'){ "L477 FAIL the zip sha256 is $zipSha and not the pinned one"; exit 1 }
+          $dir=Join-Path $env:RUNNER_TEMP 'l477-candidate'
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
-          if(-not (Test-Path $exe)){ "L476 FAIL no OneForAllGood.Pharmacy.TRIAL.exe under $dir; the package unpacked these files: " + ((Get-ChildItem $dir -Recurse -File | ForEach-Object { $_.FullName.Substring($dir.Length+1) }) -join ', '); exit 1 }
+          if(-not (Test-Path $exe)){ "L477 FAIL no OneForAllGood.Pharmacy.TRIAL.exe under $dir; the package unpacked these files: " + ((Get-ChildItem $dir -Recurse -File | ForEach-Object { $_.FullName.Substring($dir.Length+1) }) -join ', '); exit 1 }
           $exeSha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
-          "L476 INFO exe $exe is $((Get-Item $exe).Length) bytes, sha256 $exeSha"
-          if($exeSha -ne '5aeb43758e2b6247ca96b5e7a143515f248cb6e7008f4862b8154d0e4f2a92c0'){ "L476 FAIL the exe sha256 is $exeSha and not the pinned one"; exit 1 }
-          "L476_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "L477 INFO exe $exe is $((Get-Item $exe).Length) bytes, sha256 $exeSha"
+          if($exeSha -ne '5aeb43758e2b6247ca96b5e7a143515f248cb6e7008f4862b8154d0e4f2a92c0'){ "L477 FAIL the exe sha256 is $exeSha and not the pinned one"; exit 1 }
+          "L477_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: 'Parse gate (blocking, before any app launch)'
         shell: pwsh
         run: ./native-run/parse-gate.ps1 -Files (Get-ChildItem ./native-run -Filter *.ps1 -File | ForEach-Object { './native-run/' + $_.Name })
@@ -50,20 +50,20 @@ jobs:
       - name: 'Report shots: the app writes its own four pictures and both export files through the l470 command verb on a temporary synthetic database'
         shell: pwsh
         run: |
-          $out = Join-Path $env:RUNNER_TEMP ('l476-shots-' + '${{ matrix.scale }}')
-          "L476 INFO report-shots writing to $out"
-          pwsh -NoProfile -File native-run/report-shots.ps1 -Exe $env:L476_EXE -Out $out -TimeoutSeconds 300
-          if($LASTEXITCODE -ne 0){ "L476 FAIL report-shots exited $LASTEXITCODE"; exit $LASTEXITCODE }
-          "L476 INFO report-shots exited 0"
+          $out = Join-Path $env:RUNNER_TEMP ('l477-shots-' + '${{ matrix.scale }}')
+          "L477 INFO report-shots writing to $out"
+          pwsh -NoProfile -File native-run/report-shots.ps1 -Exe $env:L477_EXE -Out $out -TimeoutSeconds 300
+          if($LASTEXITCODE -ne 0){ "L477 FAIL report-shots exited $LASTEXITCODE"; exit $LASTEXITCODE }
+          "L477 INFO report-shots exited 0"
       - name: Evidence listing (every file the run produced, with its size)
         if: always()
         shell: pwsh
         run: |
-          $out = Join-Path $env:RUNNER_TEMP ('l476-shots-' + '${{ matrix.scale }}')
+          $out = Join-Path $env:RUNNER_TEMP ('l477-shots-' + '${{ matrix.scale }}')
           if(Test-Path $out){ Get-ChildItem $out -File | ForEach-Object { "EVIDENCE: {0} {1} bytes" -f $_.Name, $_.Length } } else { "EVIDENCE: FAIL the output directory $out does not exist" }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pos-l476-report-shots-${{ matrix.scale }}
-          path: ${{ runner.temp }}/l476-shots-${{ matrix.scale }}
+          name: pos-l477-report-shots-${{ matrix.scale }}
+          path: ${{ runner.temp }}/l477-shots-${{ matrix.scale }}
           if-no-files-found: warn

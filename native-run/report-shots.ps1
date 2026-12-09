@@ -178,19 +178,22 @@ try {
         if (Test-Path "$state.l470.json") {
             try { $json = Get-Content "$state.l470.json" -Raw | ConvertFrom-Json } catch { $json = $null }
             # l476: the app rewrites this file after every step, so the first time it parses is not the end of the run.
-            # It is over only when the app says so: phase "finished", which ReportShots.cs writes after the last step.
+            # l477 (the app owner's contract, 12:40 AM): phase "finished" is written first and then one more row, "the run
+            # ended", is flushed; stopping at phase would read a file that is missing its last row. And a run that failed
+            # inside the app still reaches phase "finished" with a fault, so the phase is not a verdict either.
             if ($json) {
                 $last = $json
-                if ($json.phase -eq 'finished') { break }
+                if (@($json.l471 | Where-Object { $_.step -eq 'the run ended' }).Count -gt 0) { break }
             }
         }
         try { $proc.Refresh() } catch { }
         if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited while the pictures were being taken"; break }
     }
-    if ($json -and $json.phase -ne 'finished') { $json = $null }
+    if ($json -and -not (@($json.l471 | Where-Object { $_.step -eq 'the run ended' }).Count -gt 0)) { $json = $null }
     if (-not $json) {
-        $where = if ($last) { "the last trace the app wrote reached phase [$($last.phase)] with $($last.l471.Count) step(s) and never said finished" } else { "no trace file was ever written" }
+        $where = if ($last) { "the last trace reached phase [$($last.phase)] with $($last.l471.Count) step(s) and no 'the run ended' row" } else { "no trace file was ever written" }
         Say "L471 FAIL report-shots: no finished result from the app in $TimeoutSeconds s ($where; looked for $state.l470.json)"
+        if (Test-Path "$state.l470.json") { Say "L471 INFO report-shots: the last trace the app wrote, as it stands on disk: $(Get-Content "$state.l470.json" -Raw)" }
         $script:fails++
     }
     else {
@@ -200,6 +203,12 @@ try {
         }
         if ($json.fault) { Say "L471 FAIL report-shots: the app recorded a fault: $($json.fault)" }
         if ($json.phase) { Say "L471 INFO report-shots: the run reached phase [$($json.phase)]" }
+        # l477: the verdict is the rows and the fault, never the phase: no step may report ok=false and the fault must be empty
+        # the summary row "the run ended" is itself ok=false whenever anything failed, so it is not counted as a step
+        $anyBad = @($json.l471 | Where-Object { -not $_.ok }).Count
+        $bad = @($json.l471 | Where-Object { (-not $_.ok) -and ($_.step -ne 'the run ended') }).Count
+        $faulted = [bool]$json.fault
+        Say ("L471 INFO report-shots: verdict {0} - steps={1} failed={2} fault={3}" -f $(if (($anyBad -eq 0) -and (-not $faulted)) { 'passed' } else { 'failed' }), $json.l471.Count, $bad, $(if ($faulted) { 'yes' } else { 'none' }))
     }
 
     # l472: the trace is printed whatever the outcome. A silent failure was the whole problem: the driver now shows whether
