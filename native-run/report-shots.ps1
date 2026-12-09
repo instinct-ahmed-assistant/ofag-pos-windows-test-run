@@ -20,12 +20,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:fails = 0
+$script:cleanupCalls = 0
 function Say($m) { Write-Host $m }
 
 # l472: what the app's own process has open right now. A dialog nobody closed is the one thing a blocked run cannot report
 # about itself, so the driver asks the window system directly.
-function Show-AppWindows($procId) {
-    $sig = @'
+# l474 (Main, 12:35 AM): the class is registered here, at load time, before anything asks for a window list. Until l473 it was
+# registered only inside Show-AppWindows, which the readiness loop never reached: every read threw, the catch answered with an
+# empty list, and a run that could not read a window was reported as an app that had none.
+$sig = @'
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -65,23 +68,37 @@ public static class L472Win {
     }
 }
 '@
-    try {
-        Add-Type -TypeDefinition $sig -ErrorAction Stop
-        return [L472Win]::Titles([uint32]$procId)
-    }
+Add-Type -TypeDefinition $sig -ErrorAction Stop
+if (-not ('L472Win' -as [type])) {
+    Say "L471 FAIL report-shots: the window class L472Win did not register, so the app's windows cannot be read at all"
+    exit 1
+}
+
+function Show-AppWindows($procId) {
+    try { return [L472Win]::Titles([uint32]$procId) }
     catch { return "(could not list the app's windows: $($_.Exception.Message))" }
 }
 
 # "class|title" rows for the app's visible windows, and the one condition that means the app is actually up
+# l474: a failed read is never an empty list. It says so once, counts as a failure, and returns $null so the caller stops
+# instead of reporting an app with no window.
 function AppWindows($procId) {
-    try { return @([L472Win]::Windows([uint32]$procId)) } catch { return @() }
+    if (-not ('L472Win' -as [type])) {
+        if (-not $script:windowReadFailed) { $script:windowReadFailed = $true; Say "L471 FAIL report-shots: the window class is not registered, so the app's windows cannot be read at all"; $script:fails++ }
+        return $null
+    }
+    try { return @([L472Win]::Windows([uint32]$procId)) }
+    catch {
+        if (-not $script:windowReadFailed) { $script:windowReadFailed = $true; Say "L471 FAIL report-shots: the app's windows could not be read at all: $($_.Exception.Message)"; $script:fails++ }
+        return $null
+    }
 }
 
 # l473 (Main, 12:26 AM): the process's main-window handle being non-zero was the wrong readiness condition. The TRIAL start banner is a #32770
 # dialog, it is the process's main window handle while it is open, and the app has no main window or command timer
 # behind it. Ready means a real application window: a WPF class (HwndWrapper*), a title of its own, and not the dialog.
-function RealMainWindow($procId) {
-    foreach ($w in AppWindows $procId) {
+function RealMainWindow($windows) {
+    foreach ($w in $windows) {
         $parts = $w -split '\|', 2
         $cls = $parts[0]
         $title = if ($parts.Count -gt 1) { $parts[1] } else { '' }
@@ -94,8 +111,8 @@ function RealMainWindow($procId) {
 # Automation), then verify by enumerating again. $script:p is the app process.
 Add-Type -Namespace W32 -Name D -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindowEx(System.IntPtr p,System.IntPtr a,string cls,string title); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h,out uint pid); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h,uint m,System.IntPtr w,System.IntPtr l); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
 function Win32Dialogs(){ $o=@(); $h=[System.IntPtr]::Zero; for($i=0;$i -lt 30;$i++){ $h=[W32.D]::FindWindowEx([System.IntPtr]::Zero,$h,'#32770',$null); if($h -eq [System.IntPtr]::Zero){ break }; $pid2=[uint32]0; [void][W32.D]::GetWindowThreadProcessId($h,[ref]$pid2); if($pid2 -eq [uint32]$script:p.Id -and [W32.D]::IsWindowVisible($h)){ $o+=$h } }; return $o }
-function Win32CloseDialogs($tag){ try{ $n0=@(Win32Dialogs).Count; for($k=0;$k -lt 5;$k++){ $d=@(Win32Dialogs); if($d.Count -eq 0){ break }; foreach($h in $d){ [void][W32.D]::PostMessage($h,0x0010,[System.IntPtr]::Zero,[System.IntPtr]::Zero) }; Start-Sleep -Milliseconds 700 }
-    $left=@(Win32Dialogs).Count; if($left -gt 0){ Say "L471 FAIL report-shots: a dialog is still open after WM_CLOSE ($tag; before=$n0 after=$left)"; $script:fails++ } else { Say "L471 INFO report-shots: dialog cleanup ($tag): dialogs before=$n0, none left" } }catch{ Say "L471 INFO report-shots: dialog cleanup ${tag}: $($_.Exception.Message)" } }
+function Win32CloseDialogs($tag){ $script:cleanupCalls++; $loud = (($script:cleanupCalls % 10) -eq 1); try{ $n0=@(Win32Dialogs).Count; for($k=0;$k -lt 5;$k++){ $d=@(Win32Dialogs); if($d.Count -eq 0){ break }; foreach($h in $d){ [void][W32.D]::PostMessage($h,0x0010,[System.IntPtr]::Zero,[System.IntPtr]::Zero) }; Start-Sleep -Milliseconds 700 }
+    $left=@(Win32Dialogs).Count; if($left -gt 0){ Say "L471 FAIL report-shots: a dialog is still open after WM_CLOSE ($tag; before=$n0 after=$left)"; $script:fails++ } elseif($loud){ Say "L471 INFO report-shots: dialog cleanup ($tag): dialogs before=$n0, none left (check $($script:cleanupCalls))" } }catch{ if($loud){ Say "L471 INFO report-shots: dialog cleanup ${tag}: $($_.Exception.Message)" } } }
 
 if (-not $Exe) {
     $hit = Get-ChildItem -Path (Get-Location) -Filter 'OneForAllGood.Pharmacy.TRIAL.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -121,16 +138,26 @@ try {
     Say "L471 INFO report-shots: started pid $($proc.Id), waiting for a real main window (a dialog is not one)"
     $end = (Get-Date).AddSeconds(120)
     $stable = 0
+    $wins = @()
+    $readFailed = $false
     while ((Get-Date) -lt $end) {
+        # l474: never faster than one check every 500 ms, and the cleanup line is printed once every ten checks
         Start-Sleep -Milliseconds 500
         try { $proc.Refresh() } catch { }
         if ($proc.HasExited) { break }
         Win32CloseDialogs 'while-waiting'
-        if (RealMainWindow $proc.Id) { $stable++; if ($stable -ge 2) { break } } else { $stable = 0 }
+        $w = AppWindows $proc.Id
+        if ($null -eq $w) { $readFailed = $true; break }
+        $wins = $w
+        if (RealMainWindow $wins) { $stable++; if ($stable -ge 2) { break } } else { $stable = 0 }
     }
-    Say "L471 INFO report-shots: the app's windows: $((AppWindows $proc.Id) -join ' / ')"
+    if ($readFailed) {
+        Say "L471 FAIL report-shots: the driver cannot read the app's windows at all, so this run says nothing about whether the app is up"
+        exit 1
+    }
+    Say "L471 INFO report-shots: the app's windows: $($wins -join ' / ')"
     if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited before it showed a main window (exit $($proc.ExitCode))"; exit 1 }
-    $mainWin = RealMainWindow $proc.Id
+    $mainWin = RealMainWindow $wins
     if (-not $mainWin) { Say "L471 FAIL report-shots: the app showed no real main window in 120 s (a dialog is not one)"; exit 1 }
     Say "L471 INFO report-shots: main window is up: $mainWin"
     # l473: and no dialog is left open before the command is written, so nothing can swallow it
