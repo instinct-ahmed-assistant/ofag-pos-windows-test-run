@@ -22,24 +22,24 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l473-candidate/POS-l473-TRIAL-candidate-win-x64-088beeda-a414b63e.zip'
-          Invoke-WebRequest -Uri $url -OutFile ./POS-l473-TRIAL-candidate-win-x64-088beeda-a414b63e.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-l473-TRIAL-candidate-win-x64-088beeda-a414b63e.zip).Length) bytes)"
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l477-candidate/POS-l477-TRIAL-candidate-win-x64-30637634-56f1d929.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-l477-TRIAL-candidate-win-x64-30637634-56f1d929.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-l477-TRIAL-candidate-win-x64-30637634-56f1d929.zip).Length) bytes)"
       - name: 'Install the package and verify both sha256 values before anything launches (blocking)'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $zip='./POS-l473-TRIAL-candidate-win-x64-088beeda-a414b63e.zip'
+          $zip='./POS-l477-TRIAL-candidate-win-x64-30637634-56f1d929.zip'
           $zipSha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "L477 INFO zip $zip is $((Get-Item $zip).Length) bytes, sha256 $zipSha"
-          if($zipSha -ne '088beedad4df37d67f7d37ad50d0d26122ece6114df504948f29c958c61cef16'){ "L477 FAIL the zip sha256 is $zipSha and not the pinned one"; exit 1 }
+          if($zipSha -ne '30637634d70cb0c9eb3581aebe8b77f31e30ad3b499de461e023f76be168c37a'){ "L477 FAIL the zip sha256 is $zipSha and not the pinned one"; exit 1 }
           $dir=Join-Path $env:RUNNER_TEMP 'l477-candidate'
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $exe=Join-Path $dir 'OneForAllGood.Pharmacy.TRIAL.exe'
           if(-not (Test-Path $exe)){ "L477 FAIL no OneForAllGood.Pharmacy.TRIAL.exe under $dir; the package unpacked these files: " + ((Get-ChildItem $dir -Recurse -File | ForEach-Object { $_.FullName.Substring($dir.Length+1) }) -join ', '); exit 1 }
           $exeSha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           "L477 INFO exe $exe is $((Get-Item $exe).Length) bytes, sha256 $exeSha"
-          if($exeSha -ne '5aeb43758e2b6247ca96b5e7a143515f248cb6e7008f4862b8154d0e4f2a92c0'){ "L477 FAIL the exe sha256 is $exeSha and not the pinned one"; exit 1 }
+          if($exeSha -ne 'b69e6b880ef035fba3e412afd9b3d7dbaaba0cfbae45335a5b82481dabc2cda8'){ "L477 FAIL the exe sha256 is $exeSha and not the pinned one"; exit 1 }
           "L477_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: 'Parse gate (blocking, before any app launch)'
         shell: pwsh

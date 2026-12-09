@@ -120,7 +120,10 @@ if (-not $Exe) {
     if ($hit) { $Exe = $hit.FullName }
 }
 if (-not $Exe -or -not (Test-Path $Exe)) { Say "L471 FAIL report-shots: no TRIAL exe given and none found under $(Get-Location)"; exit 1 }
-if ($Exe -notmatch 'TRIAL') { Say "L471 FAIL report-shots: [$Exe] is not the TRIAL build, and the command channel exists only in TRIAL"; exit 1 }
+# l478 (Main, 12:48 AM): the build name is the file's own name, not the path it sits in. A production exe inside a folder
+# called trial used to pass this check because the whole path was matched.
+$exeName = Split-Path -Leaf $Exe
+if ($exeName -notmatch 'TRIAL') { Say "L471 FAIL report-shots: the file [$exeName] is not the TRIAL build, and the command channel exists only in TRIAL (the folder is not checked)"; exit 1 }
 if (-not $Out) { $Out = Join-Path (Get-Location) 'l471-shots' }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
