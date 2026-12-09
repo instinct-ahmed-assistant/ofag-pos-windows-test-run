@@ -22,6 +22,43 @@ $ErrorActionPreference = 'Stop'
 $script:fails = 0
 function Say($m) { Write-Host $m }
 
+# l472: what the app's own process has open right now. A dialog nobody closed is the one thing a blocked run cannot report
+# about itself, so the driver asks the window system directly.
+function Show-AppWindows($procId) {
+    $sig = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class L472Win {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    public static string Titles(uint me) {
+        List<string> found = new List<string>();
+        EnumWindows(delegate(IntPtr h, IntPtr l) {
+            uint pid;
+            GetWindowThreadProcessId(h, out pid);
+            if (pid == me && IsWindowVisible(h)) {
+                StringBuilder sb = new StringBuilder(512);
+                GetWindowTextW(h, sb, sb.Capacity);
+                found.Add(sb.ToString());
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found.Count == 0 ? "(no visible window)" : string.Join(" / ", found.ToArray());
+    }
+}
+'@
+    try {
+        Add-Type -TypeDefinition $sig -ErrorAction Stop
+        return [L472Win]::Titles([uint32]$procId)
+    }
+    catch { return "(could not list the app's windows: $($_.Exception.Message))" }
+}
+
 if (-not $Exe) {
     $hit = Get-ChildItem -Path (Get-Location) -Filter 'OneForAllGood.Pharmacy.TRIAL.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($hit) { $Exe = $hit.FullName }
@@ -73,7 +110,26 @@ try {
             if ($s.ok) { Say ("L471 PASS report-shots: {0} - {1}" -f $s.step, $s.detail) }
             else { Say ("L471 FAIL report-shots: {0} - {1}" -f $s.step, $s.detail); $script:fails++ }
         }
+        if ($json.fault) { Say "L471 FAIL report-shots: the app recorded a fault: $($json.fault)" }
+        if ($json.phase) { Say "L471 INFO report-shots: the run reached phase [$($json.phase)]" }
     }
+
+    # l472: the trace is printed whatever the outcome. A silent failure was the whole problem: the driver now shows whether
+    # the app read the command file, what the app itself wrote back, and which windows it had open at that moment.
+    Say "L471 INFO report-shots: the app's visible windows now: $(Show-AppWindows $proc.Id)"
+    if (Test-Path "$state.cmd") {
+        Say "L471 FAIL report-shots: the app never read the command file - it is still on disk at $state.cmd"
+        $script:fails++
+    }
+    else { Say "L471 INFO report-shots: the app read the command file" }
+    if (Test-Path "$state.cmdresult") {
+        Say "L471 INFO report-shots: the app wrote back: $((Get-Content "$state.cmdresult" -Raw).Trim())"
+    }
+    else { Say "L471 FAIL report-shots: the app wrote no cmdresult, so the command never reached a verb"; $script:fails++ }
+    if (Test-Path "$state.l470.json") {
+        Say "L471 INFO report-shots: the app's result file: $((Get-Content "$state.l470.json" -Raw).Trim())"
+    }
+    else { Say "L471 INFO report-shots: the app wrote no result file at all" }
 }
 finally {
     if ($proc -and -not $proc.HasExited) { try { Stop-Process -Id $proc.Id -Force } catch { } }
