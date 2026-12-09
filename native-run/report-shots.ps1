@@ -35,19 +35,32 @@ public static class L472Win {
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-    public static string Titles(uint me) {
+    // "class|title" for every visible top-level window of that process: a readiness check needs the class, because a
+    // dialog is also a visible top-level window and was mistaken for the main window once already.
+    public static string[] Windows(uint me) {
         List<string> found = new List<string>();
         EnumWindows(delegate(IntPtr h, IntPtr l) {
             uint pid;
             GetWindowThreadProcessId(h, out pid);
             if (pid == me && IsWindowVisible(h)) {
-                StringBuilder sb = new StringBuilder(512);
-                GetWindowTextW(h, sb, sb.Capacity);
-                found.Add(sb.ToString());
+                StringBuilder t = new StringBuilder(512);
+                GetWindowTextW(h, t, t.Capacity);
+                StringBuilder c = new StringBuilder(256);
+                GetClassNameW(h, c, c.Capacity);
+                found.Add(c.ToString() + "|" + t.ToString());
             }
             return true;
         }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    public static string Titles(uint me) {
+        List<string> found = new List<string>();
+        foreach (string w in Windows(me)) {
+            string[] parts = w.Split(new char[] { '|' }, 2);
+            found.Add(parts.Length > 1 && parts[1].Length > 0 ? parts[1] : "(" + parts[0] + ")");
+        }
         return found.Count == 0 ? "(no visible window)" : string.Join(" / ", found.ToArray());
     }
 }
@@ -58,6 +71,31 @@ public static class L472Win {
     }
     catch { return "(could not list the app's windows: $($_.Exception.Message))" }
 }
+
+# "class|title" rows for the app's visible windows, and the one condition that means the app is actually up
+function AppWindows($procId) {
+    try { return @([L472Win]::Windows([uint32]$procId)) } catch { return @() }
+}
+
+# l473 (Main, 12:26 AM): the process's main-window handle being non-zero was the wrong readiness condition. The TRIAL start banner is a #32770
+# dialog, it is the process's main window handle while it is open, and the app has no main window or command timer
+# behind it. Ready means a real application window: a WPF class (HwndWrapper*), a title of its own, and not the dialog.
+function RealMainWindow($procId) {
+    foreach ($w in AppWindows $procId) {
+        $parts = $w -split '\|', 2
+        $cls = $parts[0]
+        $title = if ($parts.Count -gt 1) { $parts[1] } else { '' }
+        if ($cls -like 'HwndWrapper*' -and $title -and $title -ne 'TRIAL') { return $w }
+    }
+    return $null
+}
+
+# l244 pattern, taken from native-run/trial-l118-fresh.ps1 unchanged: close stray native dialogs with Win32 only (no UI
+# Automation), then verify by enumerating again. $script:p is the app process.
+Add-Type -Namespace W32 -Name D -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern System.IntPtr FindWindowEx(System.IntPtr p,System.IntPtr a,string cls,string title); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h,out uint pid); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h,uint m,System.IntPtr w,System.IntPtr l); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);'
+function Win32Dialogs(){ $o=@(); $h=[System.IntPtr]::Zero; for($i=0;$i -lt 30;$i++){ $h=[W32.D]::FindWindowEx([System.IntPtr]::Zero,$h,'#32770',$null); if($h -eq [System.IntPtr]::Zero){ break }; $pid2=[uint32]0; [void][W32.D]::GetWindowThreadProcessId($h,[ref]$pid2); if($pid2 -eq [uint32]$script:p.Id -and [W32.D]::IsWindowVisible($h)){ $o+=$h } }; return $o }
+function Win32CloseDialogs($tag){ try{ $n0=@(Win32Dialogs).Count; for($k=0;$k -lt 5;$k++){ $d=@(Win32Dialogs); if($d.Count -eq 0){ break }; foreach($h in $d){ [void][W32.D]::PostMessage($h,0x0010,[System.IntPtr]::Zero,[System.IntPtr]::Zero) }; Start-Sleep -Milliseconds 700 }
+    $left=@(Win32Dialogs).Count; if($left -gt 0){ Say "L471 FAIL report-shots: a dialog is still open after WM_CLOSE ($tag; before=$n0 after=$left)"; $script:fails++ } else { Say "L471 INFO report-shots: dialog cleanup ($tag): dialogs before=$n0, none left" } }catch{ Say "L471 INFO report-shots: dialog cleanup ${tag}: $($_.Exception.Message)" } }
 
 if (-not $Exe) {
     $hit = Get-ChildItem -Path (Get-Location) -Filter 'OneForAllGood.Pharmacy.TRIAL.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -78,18 +116,25 @@ Say "L471 INFO report-shots: command channel $state.cmd"
 
 $proc = $null
 try {
-    $proc = Start-Process -FilePath $Exe -PassThru
-    Say "L471 INFO report-shots: started pid $($proc.Id), waiting for its window"
+    $script:p = Start-Process -FilePath $Exe -PassThru
+    $proc = $script:p
+    Say "L471 INFO report-shots: started pid $($proc.Id), waiting for a real main window (a dialog is not one)"
     $end = (Get-Date).AddSeconds(120)
+    $stable = 0
     while ((Get-Date) -lt $end) {
         Start-Sleep -Milliseconds 500
         try { $proc.Refresh() } catch { }
         if ($proc.HasExited) { break }
-        if ($proc.MainWindowHandle -ne 0) { break }
+        Win32CloseDialogs 'while-waiting'
+        if (RealMainWindow $proc.Id) { $stable++; if ($stable -ge 2) { break } } else { $stable = 0 }
     }
-    if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited before it showed a window (exit $($proc.ExitCode))"; exit 1 }
-    if ($proc.MainWindowHandle -eq 0) { Say "L471 FAIL report-shots: the app showed no window in 120 s"; exit 1 }
-    Say "L471 INFO report-shots: window is up, asking for the pictures"
+    Say "L471 INFO report-shots: the app's windows: $((AppWindows $proc.Id) -join ' / ')"
+    if ($proc.HasExited) { Say "L471 FAIL report-shots: the app exited before it showed a main window (exit $($proc.ExitCode))"; exit 1 }
+    $mainWin = RealMainWindow $proc.Id
+    if (-not $mainWin) { Say "L471 FAIL report-shots: the app showed no real main window in 120 s (a dialog is not one)"; exit 1 }
+    Say "L471 INFO report-shots: main window is up: $mainWin"
+    # l473: and no dialog is left open before the command is written, so nothing can swallow it
+    Win32CloseDialogs 'before-the-command'
     Start-Sleep -Seconds 3
 
     Set-Content -Path "$state.cmd" -Value ("l470:" + $Out) -Encoding UTF8
