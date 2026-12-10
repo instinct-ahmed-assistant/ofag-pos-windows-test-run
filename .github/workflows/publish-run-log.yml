@@ -212,9 +212,10 @@ jobs:
           echo "artifacts published=$ok already=$have refused=$refused skipped=$skipped"
   retention:
     # l488 (Main, 11:12): 41 assets and 117 MB after a day of publishing, because a layout artifact is 25 MB per run. Keep two
-    # buckets of ten run ids and delete the assets of every other run: the ten newest runs, so the log of a recent run stays
-    # readable, and the ten newest runs that left artifacts behind, because the newest ten overall are the publisher and the
-    # guard, which leave none, and a single bucket would delete the sweep run whose evidence is being read.
+    # buckets and delete the assets of every other run: the ten newest runs, so the log of a recent run stays readable, and the
+    # three newest runs that left artifacts behind, because the newest ten overall are the publisher and the guard, which leave
+    # none, and a single bucket would delete the sweep run whose evidence is being read. Three runs of artifacts covers the run
+    # being read plus one on each side; ten runs of logs costs almost nothing and keeps an older run traceable.
     #
     # A cleanup that cannot finish must not paint the whole run red and bury a real failure underneath, so this step never exits
     # non-zero: every number and every reason lands in the job summary instead, and a link that does not answer is a warning.
@@ -246,10 +247,10 @@ jobs:
                   continue
               by_run.setdefault(int(m.group(1)), []).append((name, aid, name.endswith('-logs.txt')))
           newest = sorted(by_run, reverse=True)[:10]
-          with_art = sorted([r for r, v in by_run.items() if any(not log for _, _, log in v)], reverse=True)[:10]
+          with_art = sorted([r for r, v in by_run.items() if any(not log for _, _, log in v)], reverse=True)[:3]
           keep = set(newest) | set(with_art)
           print(f'kept runs (newest ten): {sorted(newest, reverse=True)}', file=sys.stderr)
-          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}', file=sys.stderr)
+          print(f'kept runs (newest three with artifacts): {sorted(with_art, reverse=True)}', file=sys.stderr)
           print(f'protect: {newest[0] if newest else 0} {newest[1] if len(newest) > 1 else 0}', file=sys.stderr)
           for run in sorted(by_run):
               if run in keep:
@@ -279,7 +280,7 @@ jobs:
             grep -q "run-$id-" /tmp/after.tsv || lost="$lost $id"
           done
           if [ -n "$lost" ]; then
-            note "::warning::retention removed a run it had to keep:$lost"
+            note "::error::retention removed a run it had to keep:$lost"
           else
             note "kept the newest run and the one before it: $protect"
           fi
