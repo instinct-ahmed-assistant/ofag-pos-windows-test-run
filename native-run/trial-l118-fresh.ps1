@@ -655,6 +655,21 @@ function RefFixtureStep($tag,$file,$kind){
   else { Say "INFO $tag validate refusal text (not asserted beyond refused): [$($v.text -replace '\s+',' ')]" }
   $c=DoCommit $tag $false; Check ($c.refused -eq $true) "$tag commit refused"; $d=Snap "$tag-after"; CompareSnap $a $d "$tag $kind purchase_ref fixture"
 }
+# ---- l488 (Main, 5:39 AM): the header of every sheet the Excel export writes, in the order the file writes it, read back from the
+# files the app produced at l488 (the app's own FeatureTests now fails naming any column the shared title map leaves untranslated).
+# The checks below read the header by title, so these lists ARE the contract: a title change is a one-line edit here, not a hunt.
+$script:XH_OpeningStock = @('الاسم','الباركود','التشغيلة','الصلاحية','الكمية','التكلفة ج.م','السعر ج.م')
+$script:XH_Sales = @('رقم الفاتورة','وقت الإنشاء','الكاشير','الباركود','الاسم','التشغيلة','الكمية','السعر ج.م','إجمالي البند ج.م','المرتجع')
+# the other five sheets the same export writes, beside them so the next check that reads one starts from the real header
+$script:XH_Products = @('رقم الصنف','الاسم','الباركود','الوحدة','السعر ج.م','أقرب انتهاء متوفر','إصدار مخطط الملف','رابط الصورة','مسار الصورة المحلي','الوصف','المواد الفعالة','الجرعة','طريقة الاستخدام','التحذيرات','مصدر المعلومة','رابط المصدر','حالة المراجعة','راجعها','وقت المراجعة','مراجعة الملف','متوقف','غير دوائي','الرف')
+$script:XH_ProductsBatches = @('رقم الصنف','الباركود','رقم التشغيلة','التشغيلة','الصلاحية','الكمية','التكلفة ج.م')
+$script:XH_ProductsStock = @('الاسم','الباركود','السعر ج.م','الرصيد بالوحدات','أقرب صلاحية')
+$script:XH_ProductsStockBatches = @('الاسم','الباركود','التشغيلة','الصلاحية','الكمية')
+$script:XH_Purchases = @('مرجع الشراء','وقت الإنشاء','الاسم','الباركود','التشغيلة','الصلاحية','الكمية','التكلفة ج.م','المورد','رقم الشراء','مرجع المصدر')
+# the titles the row checks address: XCol matches a header cell by title, so a check names the column and XSpec turns it into the
+# title the file carries. One map, both sheets the slice reads, and the Arabic stays in this block.
+$script:XC = @{ name='الاسم'; barcode='الباركود'; lot='التشغيلة'; expiry='الصلاحية'; quantity='الكمية'; cost='التكلفة ج.م'; price='السعر ج.م'; line='إجمالي البند ج.م'; refunded='المرتجع' }
+function XSpec($h){ $o=@{}; foreach($k in @($h.Keys)){ $t=$k; if($script:XC.ContainsKey($k)){ $t=$script:XC[$k] }; $o[$t]=$h[$k] }; return $o }
 # l488 (Main, 5:30 AM): a failing export check printed its own name and nothing else, so a run could report that the header was not
 # the seven expected columns and never say what the file actually carried. These two helpers print the row that was read; every
 # export check below prints them when it fails, and the exported workbooks are uploaded with the run so the file itself survives.
@@ -684,15 +699,15 @@ function SliceSalesOpening(){
   if($s){ $v=DoValidate 'V7-2'; Check ($v.refused -eq $false) 'V7-2 opening stock preview accepted'; $c=DoCommit 'V7-2' $true; Check (($c.refused -eq $false) -and $c.confirmed) 'V7-2 opening stock committed'; $d=Snap 'V7-2-after'
     Check ((Rc $d 'batches') -eq ((Rc $a 'batches')+2)) 'V7-2 batches +2'; foreach($t in 'products','sales','sale_lines','purchases'){ Check ((Rc $d $t) -eq (Rc $a $t)) "V7-2 table $t unchanged" }
     $xf=PassName (Join-Path $dir2 'v7-opening-export-1.xlsx'); if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-2-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok "V7-2 Stock sheet readable ($($x.why))"
-      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $hok=XHeaderIs $hd @('name','barcode','lot','expiry','quantity','CostEGP','PriceEGP')
-        if(-not $hok){ Say "DIAG V7-2 header as exported: found=$(XDumpRow $hd) expected=[name | barcode | lot | expiry | quantity | CostEGP | PriceEGP] columns=$(@($hd).Count)" }
+      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $hok=XHeaderIs $hd $XH_OpeningStock
+        if(-not $hok){ Say "DIAG V7-2 header as exported: found=$(XDumpRow $hd) expected=[$($XH_OpeningStock -join ' | ')] columns=$(@($hd).Count)" }
         Check $hok 'V7-2 OpeningStock export header is the 7 expected columns'
-        $r1=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=50;CostEGP=7;PriceEGP=10}; $r2=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=20;CostEGP=7.5;PriceEGP=10}
+        $r1=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O1'}) (XSpec @{quantity=50;cost=7;price=10}); $r2=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O2'}) (XSpec @{quantity=20;cost=7.5;price=10})
         if(-not ($hok -and $r1 -eq 1 -and $r2 -eq 1)){ Say "DIAG V7-2 rows as exported (first 12 data rows, header=$(XDumpRow $hd)): $(XDumpRows $rows 1 12)" }
         Check ($r1 -eq 1) 'V7-2 export: ZZ-OS1 lot O1 quantity 50 cost 7.00 price 10.00, exactly one row'
         Check ($r2 -eq 1) 'V7-2 export: ZZ-OS1 lot O2 quantity 20 cost 7.50 price 10.00, exactly one row'
-        Check ((XRowCount $rows $hd @{barcode='ZZ-OS1'} @{}) -eq 2) 'V7-2 export: exactly two ZZ-OS1 batches'; Check ((XRowCount $rows $hd @{barcode='ZZ-OS2'} @{}) -eq 0) 'V7-2 export: ZZ-OS2 has no batch'
-        $ex=@($rows | Select-Object -Skip 1 | Where-Object { (XCell $_ (XCol $hd 'barcode')) -ceq 'ZZ-OS1' } | ForEach-Object { 'lot='+(XCell $_ (XCol $hd 'lot'))+' expiryCell=['+(XCell $_ (XCol $hd 'expiry'))+']' }); Say "INFO V7-2 expiry cells as exported (format not asserted): $($ex -join '; ')" } } } else { return }
+        Check ((XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1'}) @{}) -eq 2) 'V7-2 export: exactly two ZZ-OS1 batches'; Check ((XRowCount $rows $hd (XSpec @{barcode='ZZ-OS2'}) @{}) -eq 0) 'V7-2 export: ZZ-OS2 has no batch'
+        $ex=@($rows | Select-Object -Skip 1 | Where-Object { (XCell $_ (XCol $hd $XC.barcode)) -ceq 'ZZ-OS1' } | ForEach-Object { 'lot='+(XCell $_ (XCol $hd $XC.lot))+' expiryCell=['+(XCell $_ (XCol $hd $XC.expiry))+']' }); Say "INFO V7-2 expiry cells as exported (format not asserted): $($ex -join '; ')" } } } else { return }
   $t1=ReadShiftLabel 'V7-2-shift'; Check (XShiftEq $t1 $base) "V7-2 opening stock does not change drawer cash (label [$t1])"
   # 3 to 5 refusals
   RefuseStep 'V7-3' 'رصيد افتتاحي فقط' 'h2-opening-ok.xlsx' 'مسجل من قبل'
@@ -704,18 +719,18 @@ function SliceSalesOpening(){
     $c=DoCommit 'V7-6' $true; Check (($c.refused -eq $false) -and $c.confirmed) 'V7-6 sales committed'; $d=Snap 'V7-6-after'
     Check ((Rc $d 'sales') -eq ((Rc $a 'sales')+2)) "V7-6 sales +2 ($((Rc $a 'sales')) -> $((Rc $d 'sales')))"; Check ((Rc $d 'sale_lines') -eq ((Rc $a 'sale_lines')+2)) 'V7-6 sale_lines +2'; Check ((Rc $d 'batches') -eq (Rc $a 'batches')) 'V7-6 batches row count unchanged (quantities change inside rows)'; Check ((Rc $d 'products') -eq (Rc $a 'products')) 'V7-6 products unchanged'
     $xf=PassName (Join-Path $dir2 'v7-opening-export-2.xlsx'); if(ExportMode 'رصيد افتتاحي فقط' $xf 'V7-6-stock-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-opening-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Stock'; Check $x.ok 'V7-6 Stock sheet readable'
-      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $s1=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=47;CostEGP=7}; $s2=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=18;CostEGP=7.5}
+      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $s1=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O1'}) (XSpec @{quantity=47;cost=7}); $s2=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O2'}) (XSpec @{quantity=18;cost=7.5})
         if(-not ($s1 -eq 1 -and $s2 -eq 1)){ Say "DIAG V7-6 stock rows as exported (first 12 data rows, header=$(XDumpRow $hd)): $(XDumpRows $rows 1 12)" }
         Check ($s1 -eq 1) 'V7-6 stock export: lot O1 is now exactly 47 (50 - 3), cost unchanged 7.00'; Check ($s2 -eq 1) 'V7-6 stock export: lot O2 is now exactly 18 (20 - 2), cost unchanged 7.50' } }
     $xf=PassName (Join-Path $dir2 'v7-sales-export-1.xlsx'); if(ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-6-sales-export'){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-1.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; Check $x.ok 'V7-6 Sales sheet readable'
-      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $hok=XHeaderIs $hd @('sale_id','createdUTC','cashier','barcode','name','lot','quantity','PriceEGP','LineTotalEGP','refunded')
-        if(-not $hok){ Say "DIAG V7-6 sales header as exported: found=$(XDumpRow $hd) expected=[sale_id | createdUTC | cashier | barcode | name | lot | quantity | PriceEGP | LineTotalEGP | refunded] columns=$(@($hd).Count)" }
+      if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); $hok=XHeaderIs $hd $XH_Sales
+        if(-not $hok){ Say "DIAG V7-6 sales header as exported: found=$(XDumpRow $hd) expected=[$($XH_Sales -join ' | ')] columns=$(@($hd).Count)" }
         Check $hok 'V7-6 Sales export header is the 10 expected columns'
-        $q1=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O1'} @{quantity=3;PriceEGP=10;LineTotalEGP=30;refunded=0}; $q2=XRowCount $rows $hd @{barcode='ZZ-OS1';lot='O2'} @{quantity=2;PriceEGP=10;LineTotalEGP=20;refunded=0}
+        $q1=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O1'}) (XSpec @{quantity=3;price=10;line=30;refunded=0}); $q2=XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1';lot='O2'}) (XSpec @{quantity=2;price=10;line=20;refunded=0})
         if(-not ($hok -and $q1 -eq 1 -and $q2 -eq 1)){ Say "DIAG V7-6 sales rows as exported (first 12 data rows, header=$(XDumpRow $hd)): $(XDumpRows $rows 1 12)" }
         Check ($q1 -eq 1) 'V7-6 sales export: one line ZZ-OS1 lot O1 quantity 3 at 10.00, line total 30.00, not refunded'
         Check ($q2 -eq 1) 'V7-6 sales export: one line ZZ-OS1 lot O2 quantity 2 at 10.00, line total 20.00, not refunded'
-        Check ((XRowCount $rows $hd @{barcode='ZZ-OS1'} @{}) -eq 2) 'V7-6 sales export: exactly two ZZ-OS1 lines'; Check (($rows.Count-1) -eq (Rc $d 'sale_lines')) "V7-6 sales export data rows $($rows.Count-1) equal the sale_lines table rows $(Rc $d 'sale_lines')" } } } else { return }
+        Check ((XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1'}) @{}) -eq 2) 'V7-6 sales export: exactly two ZZ-OS1 lines'; Check (($rows.Count-1) -eq (Rc $d 'sale_lines')) "V7-6 sales export data rows $($rows.Count-1) equal the sale_lines table rows $(Rc $d 'sale_lines')" } } } else { return }
   $t2=ReadShiftLabel 'V7-6-shift'; Check (XShiftEq $t2 ($base+50)) "V7-6 drawer cash is exactly baseline + 50.00 = $($base+50) (30.00 + 20.00 cash sales; label [$t2])"; Check (XShiftEq $t2 1680) 'V7-6 drawer cash is exactly 1680.00 (Core-settled expectation)'
   # 7 refusals
   RefuseStep 'V7-7a' 'ترحيل مبيعات نقدية الآن' 'h5-sales-ok.xlsx' 'مسجل من قبل'
@@ -728,7 +743,7 @@ function SliceSalesOpening(){
   if($s){ $v=DoValidate 'V7-8'; Check ($v.refused -eq $false) 'V7-8 valid new invoice preview accepted'; $b=Snap 'V7-8-after'; CompareSnap $a $b 'V7-8 preview only (not committed)' }
   # 9 final
   $t3=ReadShiftLabel 'V7-9-shift'; Check (XShiftEq $t3 1680) "V7-9 after all refusals and the preview the drawer cash is still exactly 1680.00 (label [$t3])"
-  $xf=PassName (Join-Path $dir2 'v7-sales-export-2.xlsx'); if((GoExcelTab) -and (ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-9-sales-export')){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check ((XRowCount $rows $hd @{barcode='ZZ-OS1'} @{}) -eq 2) 'V7-9 final sales export still has exactly two ZZ-OS1 lines'; Check ((XRowCount $rows $hd @{} @{refunded=1}) -eq 0) 'V7-9 no refunded line exists' } else { Say 'FAIL V7-9 final Sales sheet unreadable'; $script:fails++ } }
+  $xf=PassName (Join-Path $dir2 'v7-sales-export-2.xlsx'); if((GoExcelTab) -and (ExportMode 'ترحيل مبيعات نقدية الآن' $xf 'V7-9-sales-export')){ Copy-Item $xf (Join-Path $OutDir 'v7-sales-export-2.xlsx') -Force; $x=ReadXlsxSheet $xf 'Sales'; if($x.ok){ $rows=@($x.rows); $hd=@($rows[0]); Check ((XRowCount $rows $hd (XSpec @{barcode='ZZ-OS1'}) @{}) -eq 2) 'V7-9 final sales export still has exactly two ZZ-OS1 lines'; Check ((XRowCount $rows $hd @{} (XSpec @{refunded=1})) -eq 0) 'V7-9 no refunded line exists' } else { Say 'FAIL V7-9 final Sales sheet unreadable'; $script:fails++ } }
   Excl 'Sales import without an open shift natively' 'EXCLUDED-SCOPE: the seeded database always has an open shift; the no-shift refusal (Open your shift before selling) was observed offline only, in the Core log'
 }
 # ---- startup: hashes, seed (pinned SeedSr: 7 synthetic products incl. SR-FAST, used only as a stocked product for Purchases) ----
