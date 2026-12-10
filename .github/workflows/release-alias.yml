@@ -1,4 +1,11 @@
 name: "Release alias: every published candidate also carries the stable asset name the download link uses"
+# l493 (Main, 12:26): the order matters and it is the other way round from how l493 was promoted. Attaching the stable name to a
+# release that is already latest leaves the fixed URL answering 404 until the asset lands and the CDN drops its cached miss: on
+# the l493 promotion that window was about 70 seconds, and a pharmacy machine that presses the link inside it sees a broken
+# download. The order that has no window: create the release as a draft, upload the hashed candidate AND the stable name, fetch
+# the stable name back and check it answers 200 with the right sha, and only then publish the release (draft=false) so it can
+# become latest. A release that is latest without a hashed candidate zip now fails here instead of skipping quietly.
+#
 # l488 (Main, 6:30 AM): the download link Ahmed has is a fixed URL,
 #   https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/latest/download/POS-TRIAL-win-x64.zip
 # It resolves the asset whose name is exactly POS-TRIAL-win-x64.zip inside whatever release GitHub calls latest. From l441 the
@@ -45,6 +52,13 @@ jobs:
                            | select(contains("TRIAL-candidate-win-x64"))
                            | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
           if [ -z "$hashed" ]; then
+            # An empty name must never pass as success on the release the fixed link resolves to: that is a broken download for
+            # whoever presses it, and it is exactly what happened when l493 became latest before its stable name was attached.
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
+            if [ "$latest" = "$tag" ]; then
+              echo "::error::$tag is the latest release and carries no hashed candidate zip, so the fixed download URL has nothing to serve"
+              exit 1
+            fi
             echo "$tag carries no hashed candidate zip, so there is nothing to attach under the stable name"
             echo "skip=1" >> "$GITHUB_OUTPUT"
             exit 0
