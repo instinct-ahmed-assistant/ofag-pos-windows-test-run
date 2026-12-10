@@ -171,7 +171,8 @@ jobs:
                 gh release delete-asset "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --yes > /dev/null
                 echo "replaced the earlier $asset"
               fi
-              gh release upload "$TAG" "/tmp/art.zip#$asset" --repo "$GITHUB_REPOSITORY"
+              cp /tmp/art.zip "/tmp/$asset"
+              gh release upload "$TAG" "/tmp/$asset" --repo "$GITHUB_REPOSITORY" --clobber
               url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset"
               size=$(wc -c < /tmp/art.zip)
               code=$(curl -s -o /tmp/adl.zip -w '%{http_code}' -L "$url")
