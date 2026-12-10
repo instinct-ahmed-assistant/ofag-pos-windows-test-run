@@ -10,7 +10,30 @@ $script:MinWinOnly=($env:POS_WINDOW_FLOOR -eq 'measure-under-floor')
 # POS_BELOW_MIN_MEASURE and writes expected_below_min into its record; the record and the flag have to agree, and a run that
 # claims to be under the floor must actually land under it. Both are checked here, and either one counts as a fail of this block.
 $script:BelowMin=($env:POS_BELOW_MIN_MEASURE -eq '1')
+$script:HasWindowAssert=$false
+# l496 (Main, 1:44 PM): the app writes its own window_assert into the record: the floor it declares, the floor it enforces at
+# run time, the window it actually got, the work area it got it in, whether it says it honoured the floor, and whether it was
+# told to expect to be under it. That field is the authority here, not a recomputation from the window_scroll entries, so it is
+# read first and printed as one line. The window_scroll path below stays for a record that does not carry it.
+function LD_WindowAssert($tag,$js){
+  $wa=$null; try{ if($js.PSObject.Properties['window_assert']){ $wa=$js.window_assert } }catch{}
+  if(-not $wa){ return }
+  $script:HasWindowAssert=$true
+  $dw=0;$dh=0;$rw=0;$rh=0;$aw=0;$ah=0;$ww=0;$wh=0;$ok=$false;$ebm=$false;$why=''
+  try{ $dw=[int]$wa.declared.w; $dh=[int]$wa.declared.h }catch{}
+  try{ $rw=[int]$wa.runtime_min.w; $rh=[int]$wa.runtime_min.h }catch{}
+  try{ $ww=[int]$wa.actual.w; $wh=[int]$wa.actual.h }catch{}
+  try{ $aw=[int]$wa.work_area.w; $ah=[int]$wa.work_area.h }catch{}
+  try{ $ok=[bool]$wa.ok }catch{}
+  try{ $ebm=[bool]$wa.expected_below_min }catch{}
+  try{ $why=[string]$wa.why }catch{}
+  $sw=[math]::Max(0,($script:MinWinW-$ww)); $sh=[math]::Max(0,($script:MinWinH-$wh))
+  $hm='honours_min=True'; if(-not $ok){ $hm='honours_min=False' }
+  Say "WINDOWASSERT ${tag} source=record scale=$($js.scale_percent) declared=${dw}x${dh} runtime_min=${rw}x${rh} actual=${ww}x${wh} work_area=${aw}x${ah} shortfall=${sw}x${sh} $hm expected_below_min=$ebm why=[$why]"
+  if(-not $ok -and -not $script:MinWinOnly){ Say "FAIL windowmin ${tag}: the app's own window_assert reads ok=False - actual=${ww}x${wh} against declared ${dw}x${dh}, work area ${aw}x${ah}"; $script:fails++ }
+}
 function LD_MinWindow($tag,$w,$where){
+  if($script:HasWindowAssert){ return }
   $ww=0;$wh=0;$aw=0;$ah=0;$sc=0
   try{ $ww=[int]$w.window_size.w; $wh=[int]$w.window_size.h }catch{}
   try{ $aw=[int]$w.work_area.w; $ah=[int]$w.work_area.h }catch{}
@@ -78,6 +101,7 @@ function LD_Collect($tag){
   if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } 
   $bmHas=$false; $bmRec=$false
   try{ if($js.PSObject.Properties['expected_below_min']){ $bmHas=$true; $bmRec=[bool]$js.expected_below_min } }catch{}
+  if(-not $bmHas){ try{ if($js.PSObject.Properties['window_assert'] -and $js.window_assert.PSObject.Properties['expected_below_min']){ $bmHas=$true; $bmRec=[bool]$js.window_assert.expected_below_min } }catch{} }
   if($script:BelowMin){
     if(-not $bmHas){ Say "FAIL belowmin ${tag}: POS_BELOW_MIN_MEASURE=1 was passed to the app and the record carries no expected_below_min field, so this run cannot show it was told to run under the floor"; $script:fails++ }
     elseif(-not $bmRec){ Say "FAIL belowmin ${tag}: POS_BELOW_MIN_MEASURE=1 was passed and the record says expected_below_min=$bmRec - the flag and the record disagree"; $script:fails++ }
@@ -85,7 +109,14 @@ function LD_Collect($tag){
   else {
     if($bmHas -and $bmRec){ Say "FAIL belowmin ${tag}: the record says expected_below_min=True and no POS_BELOW_MIN_MEASURE was passed - the flag and the record disagree"; $script:fails++ }
     else { Say "BELOWMIN ${tag}: flag not set; the record carries expected_below_min=$bmHas value=$bmRec" } } 
-  LD_DetailProof $tag $js$worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+  LD_WindowAssert $tag $js
+  LD_DetailProof $tag $js
+  $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+  # l496 (Main, 1:44 PM): the line above used to be glued to the $worst assignment with no separator, so $worst was never set
+  # and the copy died on "Cannot bind argument to parameter 'Path' because it is null" with no word about which path. The four
+  # paths are now named before they are used, and a missing one says its own name instead of the binder's sentence.
+  $missing=@(); foreach($pr in @(@('dest',$dest),@('worst-pages',$worst),@('all-pages',$allp),@('dashboard-pages',$dashp))){ if(-not $pr[1]){ $missing+=$pr[0] } }
+  if($missing.Count -gt 0){ Say "FAIL layout-detail ${tag}: the evidence paths are empty before the copy: $($missing -join ', ') (dest=[$dest] worst=[$worst] all=[$allp] dash=[$dashp]); this is a harness fault, not the app's"; $script:fails++; return $null }
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }
