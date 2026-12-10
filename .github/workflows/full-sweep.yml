@@ -133,6 +133,9 @@ jobs:
           # harness then only notes what the record says. Set it when a candidate is pinned that writes build_sha, and a
           # record naming a different commit fails the block: a version number is not proof that the exe is the code.
           POS_EXPECT_BUILD_SHA: ''
+          # the release whose description is the second place the build's commit must be written, and the token to read it.
+          POS_CANDIDATE_TAG: 'l496-candidate'
+          GITHUB_TOKEN: ${{ github.token }}
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'

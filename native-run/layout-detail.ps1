@@ -61,14 +61,38 @@ function LD_MinWindow($tag,$w,$where){
 # not a mismatch of the sha it names.
 function LD_BuildSha($tag,$js){
   $has=$false; $sha=''; $dirty='?'
-  try{ if($js.PSObject.Properties['build_sha']){ $has=$true; $sha=[string]$js.build_sha } }catch{}
+  try{ if($js.PSObject.Properties['build_sha']){ $has=$true; $sha=([string]$js.build_sha).Trim() } }catch{}
   try{ if($js.PSObject.Properties['build_dirty']){ $dirty=[string]$js.build_dirty } }catch{}
   $want=([string]$env:POS_EXPECT_BUILD_SHA).Trim()
   if(-not $has){ Say "BUILDSHA ${tag}: build_sha=absent build_dirty=$dirty - this build does not write its commit into the record, so the exe cannot be tied to a commit from the record"; return }
-  if($want -eq ''){ Say "BUILDSHA ${tag}: build_sha=$sha build_dirty=$dirty expected=not declared - no commit was declared for this run, so there is nothing to compare"; }
-  elseif($sha.Trim().ToLower() -eq $want.ToLower()){ Say "BUILDSHA ${tag}: build_sha=$sha build_dirty=$dirty expected=$want MATCH" }
-  else { Say "FAIL buildsha ${tag}: the record says build_sha=$sha and this run declares $want - the published exe is not the build this run claims, so nothing it measured can be attributed to that commit"; $script:fails++ }
-  if($dirty -match '(?i)^true$'){ Say "BUILDDIRTY ${tag}: the build says build_dirty=True - it was built from a tree with uncommitted changes, so its bytes are not the commit it names" }
+  $cmp=''; $src=''
+  if($want -ne ''){ $cmp=$want; $src='this run' }
+  else {
+    # l496 (Main, 1:47 PM): the claim has to be written in two places, not one. With no commit declared for the run, the
+    # release's own description is the second place: a record that names a commit beside a release that names none is a
+    # failure, not a pass, and a release that cannot be read is reported as what it is.
+    $ctag=([string]$env:POS_CANDIDATE_TAG).Trim(); $repo=([string]$env:GITHUB_REPOSITORY).Trim(); $tok=([string]$env:GITHUB_TOKEN).Trim()
+    if($ctag -eq '' -or $repo -eq ''){
+      Say "FAIL buildsha ${tag}: build_sha=$sha is present, no commit is declared for this run and no candidate tag is configured, so the claim cannot be checked in a second place"; $script:fails++ }
+    else {
+      try{
+        $hd=@{ 'Authorization'="Bearer $tok"; 'Accept'='application/vnd.github+json'; 'User-Agent'='ofag-harness' }
+        $rel=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$ctag" -Headers $hd -TimeoutSec 30
+        $body=[string]$rel.body
+        $cands=@([regex]::Matches($body,'(?<![0-9a-fA-F])[0-9a-fA-F]{7,40}(?![0-9a-fA-F])') | ForEach-Object { $_.Value })
+        if($cands.Count -eq 0){ Say "FAIL buildsha ${tag}: build_sha=$sha is present but no commit is declared in the release $ctag - the claim has to be written in two places, not one"; $script:fails++ }
+        else { $cmp=[string]$cands[0]; $src="release $ctag" }
+      } catch { Say "FAIL buildsha ${tag}: build_sha=$sha is present and the release $ctag could not be read, so the claim cannot be checked: $($_.Exception.Message)"; $script:fails++ }
+    }
+  }
+  if($cmp -ne ''){
+    $a=$sha.ToLower(); $b=$cmp.ToLower()
+    if($a -eq $b -or $a.StartsWith($b) -or $b.StartsWith($a)){ Say "BUILDSHA ${tag}: build_sha=$sha build_dirty=$dirty declared=$cmp from=$src MATCH" }
+    else { Say "FAIL buildsha ${tag}: the record says build_sha=$sha and $src declares $cmp - the published exe is not the build this run claims, so nothing it measured can be attributed to that commit"; $script:fails++ }
+  }
+  if($dirty -match '(?i)^true$'){
+    Say "BUILDDIRTY ${tag}: the build says build_dirty=True - it was built from a tree with uncommitted changes, so its bytes are not the commit it names"
+    Say "FAIL builddirty ${tag}: a dirty build cannot match any commit, so this run's numbers cannot be attributed to code"; $script:fails++ }
 }
 function LD_DetailProofRead($dp){
   $o=[ordered]@{table='?';rows_seen='?';hidden='?';found='?';missing='?'}
