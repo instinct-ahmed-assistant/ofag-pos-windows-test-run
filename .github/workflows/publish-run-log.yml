@@ -153,9 +153,16 @@ jobs:
             [ -n "$id" ] || continue
             curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" > /tmp/arts.json
+            dupes=$(jq -r '.artifacts[] | select(.expired==false) | .name' /tmp/arts.json | sort | uniq -d)
             while IFS=$'\t' read -r aid aname asize; do
               [ -n "${aid:-}" ] || continue
-              asset="run-$id-$aname.zip"
+              # a matrix run can leave two artifacts with the same name (one per scale); those keep their artifact id so
+              # neither overwrites the other and the byte check cannot compare one job's file with the other's
+              if printf '%s\n' "$dupes" | grep -qx "$aname"; then
+                asset="run-$id-$aname-$aid.zip"
+              else
+                asset="run-$id-$aname.zip"
+              fi
               if [ -z "$one" ] && grep -qx "$asset" /tmp/have.txt; then have=$((have+1)); continue; fi
               if ! curl -sSLf -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
                    "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" -o /tmp/art.zip; then
