@@ -1,4 +1,4 @@
-name: "POS FULL SWEEP on the l485 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the child-cut detector (report-only), the forced-failure step (report-only) and the Pane reader in the harness (manual run, synthetic data only)"
+name: "POS FULL SWEEP on the l487 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the child-cut detector (report-only), the forced-failure step (report-only) and the Pane reader in the harness (manual run, synthetic data only)"
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +42,7 @@ jobs:
           "CORRECTION, 7 December 2026, and it is written here rather than edited away: the first run of this workflow, run 47770559093, and the l413 run before it did NOT run the staff steps at all. The layout-detail flow exits before the staff block in trial-l118-fresh.ps1, so no staff line was in that log, and its RESULT line's notexecuted=0 said nothing about the staff steps because a block that is never reached prints nothing. The paragraph above claimed those two cashiers and their buttons were read off that run. That claim was wrong for those runs. From commit 039b681 the driver calls the staff steps from inside the layout-detail flow, after the print step and before the flow exits, in the same process where the owner is still signed in, and the run prints its own RESULT line for the staff step with a per-step count: an unexecuted or partly executed staff step now counts as a failure instead of a silence. A run whose log carries no 'RESULT ... staff fails=N notexecuted=N' line did not read the staff accounts, whatever else its RESULT lines say."
           "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
           "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
-          "This run tests the l485 CANDIDATE bytes (not a release): zip 51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31, 5,255,167 bytes, TRIAL exe 9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9, 15,936,706 bytes. It is cumulative on l456, l455, l454, l453, l452 and l451; its own change is the backup health line, which drops the backup's file name and the verifier's English text, and a case that reads it. The zip carries the exe and no pdb files. It is cumulative on l454, l453, l452 and l451; its own change is the child-cut instrument rebuilt, which measures every page, keeps scrollable entries in their own budget, and records how many pages it actually walked and how many hit a cap. The zip carries the exe and two pdb files. Both pins were computed from the bytes by the validation agent that built them, recomputed from the attached bytes by the coordinator, and recomputed again out of the published asset after upload; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
+          "This run tests the l487 CANDIDATE bytes (not a release): zip 96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251, 5,278,093 bytes, TRIAL exe 402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab, 15,937,218 bytes. It is cumulative on l456, l455, l454, l453, l452 and l451; its own change is the backup health line, which drops the backup's file name and the verifier's English text, and a case that reads it. The zip carries the exe and no pdb files. It is cumulative on l454, l453, l452 and l451; its own change is the child-cut instrument rebuilt, which measures every page, keeps scrollable entries in their own budget, and records how many pages it actually walked and how many hit a cap. The zip carries the exe and two pdb files. Both pins were computed from the bytes by the validation agent that built them, recomputed from the attached bytes by the coordinator, and recomputed again out of the published asset after upload; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees."
           "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
           "WHAT l445 ADDS, and it is the item table's alignment. One helper, ReceiptDoc.RightEdgeCell, is used by both papers' row builders and by the A4 batch columns: the item cell keeps its right-to-left paragraph, every other cell takes its direction from its own text, and the header row goes through the same call, so الصنف, الوحدة, الكمية, السعر and الإجمالي all start at their column's right edge. Cell geometry is untouched. The pages l443 and l444 drew put every cell at the left of its column, and this harness measured it rather than describing it: the item name ended 58.25, 58.42 and 56.73 mm inside the table's right edge on A4, and 14.51, 14.64 and 13.26 mm inside it on 80 mm, with the header row at 70.44 and 24.77 mm. The check that reads those numbers gates them at 3.0 mm, so it fails by name on those bytes and should pass on these. l445 carries the item sub-line work l444 added as well, so this run reads that text on these bytes instead of assuming it."
           "WHAT l450 ADDS, and it is report-only: the cut-text walk reads table cells and compares them with the page window, so a label drawn past the edge of the card that holds it is never a cell and is never visited. That is what happened on the till credit tick, which read \u00ab\u0628\u064a\u0639 \u0622\u062c\u00bb with its last letter gone while clipped_entries and pages_with_cut_text both said 0 and only the picture caught it. l450 asks the same question one level down: a text element measured against the content box of the nearest ancestor that clips it, inside when it lies within that box on every edge, scrollable when it sticks out on an edge that ancestor can move, cut only when it sticks out of an edge that ancestor cannot move, and unmeasured when that ancestor reported no content box at all, which is never counted as a defect. It writes its own fields, child_cut_rule, pages_with_child_cut, child_cut and child_cut_selftest, and its own page count, capped at 40 entries; it never touches pages_with_cut_text, so no verdict moves, and elements inside a DataGridCell are left to the cell walk. Nothing in the drawing code moved in this build: no layout, no column width, no paper."
@@ -63,20 +63,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l485-candidate/POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip'
-          Invoke-WebRequest -Uri $url -OutFile ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip).Length) bytes)"
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l487-candidate/POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip'
+          $zip='./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip'
           # A run reported a download success and never compared a hash, because this line named a file the fetch step
           # had not written and PowerShell's own path error stood in for the pin. A missing file is now a named refusal:
           # the two steps disagreeing about a name is a fault in the harness, not a fact about the candidate.
           if(-not (Test-Path $zip)){ throw "PIN NOT COMPARED: the pin check was told to hash '$zip' and no such file exists in the workspace, so the fetch step and this step disagree about the file name and no hash was compared" }
-          $pinZip='51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31'
+          $pinZip='96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -87,7 +87,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z2=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $en=$z2.Entries|Where-Object{$_.FullName -eq 'OneForAllGood.Pharmacy.TRIAL.exe'}; $ms=New-Object System.IO.MemoryStream; $en.Open().CopyTo($ms); $z2.Dispose()
           $tmpExe=Join-Path $env:RUNNER_TEMP 'pin-check.exe'; [System.IO.File]::WriteAllBytes($tmpExe,$ms.ToArray())
-          $exePin='9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9'
+          $exePin='402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab'
           $gotExe=(Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
           if($gotExe -ne $exePin){ throw "exe sha256 mismatch inside the zip: got $gotExe expected $exePin" }
           "PASS exe inside the zip matches the pin ($gotExe, $((Get-Item $tmpExe).Length) bytes)"
@@ -114,7 +114,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31 -ExpectExeSha 9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251 -ExpectExeSha 402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 slice: sales and opening stock through the Excel import on a freshly seeded database (POS_SLICE_V7), scale 100 only (its checks are data, not layout)'
         if: matrix.scale == 100 && !cancelled()
         shell: pwsh
@@ -135,7 +135,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31 -ExpectExeSha 9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251 -ExpectExeSha 402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'l451 forced failures: the eight sentences a cashier actually sees (POS_SLICE_L451), both scales'
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -161,7 +161,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31 -ExpectExeSha 9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251 -ExpectExeSha 402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), both scales'
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -185,7 +185,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l485-TRIAL-candidate-win-x64-9af85f7c-20a528fd.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha 51aafcf7f4818f5356a89772abd92f54a797f5399122cb85f6b6d6cf0cf9ea31 -ExpectExeSha 9af85f7c02087e4677dcce38579329369672790c159f90cfd8eb691a6ed682c9 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l487-TRIAL-candidate-win-x64-402cd9c8-dee8ea5f.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha 96495a3d13616201c3d03a7d6454fc21d1b0f3de381914c20d459d0b90bc5251 -ExpectExeSha 402cd9c8e0454c39a4ce566f486f0cce74b917621e0a08a73f5f326b9b16a9ab -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
