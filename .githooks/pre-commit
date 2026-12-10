@@ -1,0 +1,7 @@
+#!/bin/sh
+# Refuse a commit that would put a blocked value or a forbidden path into the tree, before it is written rather than
+# after it is pushed. Same blocklist and same normalisation as tools/identity-guard/scan.py, which stays the net in CI.
+# Enable once per clone: git config core.hooksPath .githooks
+set -e
+root=$(git rev-parse --show-toplevel)
+exec python3 "$root/tools/identity-guard/staged-check.py" "$root"
