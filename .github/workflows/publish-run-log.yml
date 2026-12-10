@@ -146,17 +146,21 @@ jobs:
             # the three most recent completed runs that actually left artifacts behind: the last three runs overall are
             # usually the guard and the publisher itself, which leave none, so a sweep run would never be reached
             curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?per_page=20&status=completed" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs?per_page=100&status=completed" \
               | jq -r --arg self "Run log published" '.workflow_runs[] | select(.name != $self) | .id' > /tmp/cand.txt
             : > /tmp/runs.txt
+            scanned=0
             while read -r id; do
               [ -n "$id" ] || continue
               [ "$(wc -l < /tmp/runs.txt)" -ge 3 ] && break
+              [ "$scanned" -ge 100 ] && break
+              scanned=$((scanned+1))
               n=$(curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
                     "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" \
                     | jq '[.artifacts[] | select(.expired==false)] | length')
               [ "$n" -gt 0 ] && echo "$id" >> /tmp/runs.txt
             done < /tmp/cand.txt
+            echo "scanned $scanned completed runs for one that left artifacts"
           fi
           echo "runs this cycle: $(tr '\n' ' ' < /tmp/runs.txt)"
           ok=0; have=0; refused=0; skipped=0
