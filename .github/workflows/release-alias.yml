@@ -68,7 +68,10 @@ jobs:
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'POS-TRIAL-win-x64.zip'; then
             echo "the release already carries POS-TRIAL-win-x64.zip; nothing uploaded"
           else
-            gh release upload "$tag" "/tmp/a/${{ steps.pick.outputs.hashed }}#POS-TRIAL-win-x64.zip" --repo "$GITHUB_REPOSITORY"
+            # gh has no name#path form: it read the whole string as a path and refused with "asset under the same name already
+            # exists", so this step failed on every release that did not already carry the stable name. Copy it instead.
+            cp "/tmp/a/${{ steps.pick.outputs.hashed }}" /tmp/POS-TRIAL-win-x64.zip
+            gh release upload "$tag" /tmp/POS-TRIAL-win-x64.zip --repo "$GITHUB_REPOSITORY"
             echo "uploaded the same bytes again as POS-TRIAL-win-x64.zip"
           fi
       - name: The stable name on this release serves the hashed asset's bytes
