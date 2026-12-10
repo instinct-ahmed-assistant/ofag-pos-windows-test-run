@@ -67,8 +67,14 @@ $wa=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $so=& pwsh -NoProfile -Command $screenChild 2>&1; $sline=([string]($so | Select-Object -Last 1)).Trim()
 Write-Host "INFO screen: new-process screen workarea = $sline"
 $scrW=0;$scrH=0;$dipW=0;$dipH=0
-try{ $sp=($sline -split '\s+'); $sb=($sp[0] -split 'x'); $wb=($sp[1] -split 'x'); $scrW=[int]$sb[0]; $scrH=[int]$sb[1]; $dipW=[int][math]::Floor([int]$wb[0]*100/$Scale); $dipH=[int][math]::Floor([int]$wb[1]*100/$Scale) }catch{ Write-Host "WARN screen: could not read the new-process screen line [$sline]" }
-Write-Host "INFO screen: at $Scale% the work area is $dipW x $dipH DIP against the app's floor of $minDipW x $minDipH DIP"
+try{ $sp=($sline -split '\s+'); $sb=($sp[0] -split 'x'); $wb=($sp[1] -split 'x'); $scrW=[int]$sb[0]; $scrH=[int]$sb[1]; $dipW=[int]$wb[0]; $dipH=[int]$wb[1] }catch{ Write-Host "WARN screen: could not read the new-process screen line [$sline]" }
+# l496 (Main, 1:14 PM): the readback is ALREADY DIP, and dividing it again was my bug. The child is a plain pwsh + WinForms
+# process, so it is DPI-unaware and Windows virtualises the screen for it: on the 1920x1080 screen at 120 DPI it reported
+# 1536x864, which is 1920/1.25. The first version of this check then multiplied by 100/125 a second time (1536 -> 1228,
+# 824 -> 659) and refused run 48531418508 whose screen was in fact big enough. The readback is now compared to the floor as
+# it comes, and the physical size is printed beside it so the conversion is visible in the log rather than hidden in code.
+$physW=[int][math]::Floor($dipW*$Scale/100); $physH=[int][math]::Floor($dipH*$Scale/100)
+Write-Host "INFO screen: at $Scale% the work area is $dipW x $dipH DIP (about $physW x $physH physical) against the app's floor of $minDipW x $minDipH DIP"
 $screenOk=($dipW -ge $minDipW -and $dipH -ge $minDipH)
 if($screenOk){ Write-Host "PASS screen: the work area at $Scale% holds the compact window ($dipW x $dipH DIP >= $minDipW x $minDipH DIP)" }
 elseif($floorMode -eq 'measure'){
