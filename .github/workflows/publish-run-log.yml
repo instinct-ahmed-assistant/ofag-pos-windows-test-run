@@ -269,7 +269,8 @@ jobs:
           while IFS=$'\t' read -r name aid size; do
             [ -n "${name:-}" ] || continue
             n=$((n+1))
-            code=$(curl -sI -o /dev/null -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name")
+            # the release URL answers 302 to the objects host, so the check follows it: a bare HEAD reads the redirect, not the file
+            code=$(curl -sIL -o /dev/null -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name")
             [ "$code" = "200" ] || { echo "::error::$name answers $code without a token after retention"; bad=$((bad+1)); }
           done < /tmp/after.tsv
           echo "checked $n remaining assets without a token, non-200: $bad"
