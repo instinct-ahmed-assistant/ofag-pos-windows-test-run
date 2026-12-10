@@ -112,14 +112,91 @@ function LD_DetailProofSelfTest($tag){
   Say "DETAILSPROOF-SELFTEST ${tag}: reader_ok=$ok grids_with_hidden_columns=$($r.grids_with_hidden_columns) missing=$($r.missing) duplicate_grids=$($r.duplicate_grids) - a synthetic record of 6 hidden, 0 missing, 3 repeated read back as those numbers"
   if(-not $ok){ Say "FAIL detailsproof ${tag}: the reader did not read a synthetic record, so its numbers on the real one are not trusted"; $script:fails++ }
 }
+# l500 (Main, 3:19 PM): a grid that hides a column and does not draw the details line hides that value from the cashier for good.
+# The l499 below-minimum record showed it twice: CustomersGrid hid حد الائتمان = 1000 and DraftGrid hid its review note, and neither drew a
+# line to carry them. The record already names every measured grid under hidden_columns, so the rule is checked on every grid the record
+# names and not on the two that happened to be missing in one run. Three states per grid, because a grid with no realised row cannot show
+# whether it draws a line: readable, unreadable (a value that exists is not on any line), unproven (no row, so the rule could not be observed).
+function LD_HiddenEntries($js){
+  $h=@(); try{ if($js.PSObject.Properties['hidden_columns']){ $h=@($js.hidden_columns) } }catch{}
+  $out=@()
+  foreach($e in $h){
+    if(-not $e){ continue }
+    $win=''; $grid=''; $dl='?'; $hid=@(); $rs='?'; $fd='?'; $mi='?'; $nv='?'
+    try{ $win=[string]$e.window }catch{}
+    try{ $grid=[string]$e.grid }catch{}
+    try{ $dl=[string]$e.details_line }catch{}
+    try{ if($e.PSObject.Properties['hidden']){ $hid=@($e.hidden) } }catch{}
+    try{ $p=$e.details_proof; if($p){ $rs=[string]$p.rows_seen; $fd=[string]$p.found; $mi=[string]$p.missing; $nv=[string]$p.no_value } }catch{}
+    $out+=[pscustomobject]@{window=$win;grid=$grid;hidden=$hid;details_line=$dl;rows_seen=$rs;found=$fd;missing=$mi;no_value=$nv} }
+  return $out
+}
+function LD_HiddenVerdict($entries){
+  # one row per distinct table: a table measured twice is counted once, and the pass whose details line was drawn is the one taken.
+  $by=@{}
+  foreach($e in $entries){ $k="$($e.window)|$($e.grid)"; if(-not $by.ContainsKey($k)){ $by[$k]=@() }; $by[$k]+=$e }
+  $rows=@(); $unreadable=@(); $unproven=@()
+  foreach($k in @($by.Keys)){
+    $g=@($by[$k])
+    $take=$g[0]
+    foreach($x in $g){ if([string]$x.details_line -match '(?i)^true$'){ $take=$x; break } }
+    $hid=@($take.hidden)
+    $mi=0; [void][int]::TryParse([string]$take.missing,[ref]$mi)
+    $rs=0; [void][int]::TryParse([string]$take.rows_seen,[ref]$rs)
+    $drawn=([string]$take.details_line -match '(?i)^true$')
+    $v='readable'
+    if($mi -gt 0){ $v='unreadable'; $unreadable+=[string]$take.grid }
+    elseif($hid.Count -gt 0 -and -not $drawn){
+      if($rs -gt 0){ $v='unreadable'; $unreadable+=[string]$take.grid } else { $v='unproven'; $unproven+=[string]$take.grid } }
+    $rows+=[pscustomobject]@{grid=[string]$take.grid;passes=$g.Count;hidden=($hid -join '|');details_line=[string]$take.details_line;rows_seen=[string]$take.rows_seen;found=[string]$take.found;missing=[string]$take.missing;no_value=[string]$take.no_value;verdict=$v} }
+  return [pscustomobject]@{distinct=$by.Count;unreadable=@($unreadable);unproven=@($unproven);rows=$rows}
+}
+function LD_HiddenLine($tag,$js){
+  $entries=LD_HiddenEntries $js
+  if($entries.Count -eq 0){ return $null }
+  $v=LD_HiddenVerdict $entries
+  foreach($r in $v.rows){
+    Say "HIDDENLINE ${tag} grid=$($r.grid) passes=$($r.passes) hidden=[$($r.hidden)] details_line=$($r.details_line) rows_seen=$($r.rows_seen) found=$($r.found) missing=$($r.missing) no_value=$($r.no_value) verdict=$($r.verdict)" }
+  $u=if($v.unreadable.Count -gt 0){ $v.unreadable -join ',' } else { 'none' }
+  $n=if($v.unproven.Count -gt 0){ $v.unproven -join ',' } else { 'none' }
+  $w=if($v.unreadable.Count -gt 0){ 'FAIL' } elseif($v.unproven.Count -gt 0){ 'PASS-WITH-NOT-APPLICABLE' } else { 'PASS' }
+  Say "HIDDENLINE ${tag} SUMMARY distinct_grids=$($v.distinct) readable=$($v.distinct - $v.unreadable.Count - $v.unproven.Count) unreadable=$($v.unreadable.Count) [$u] not_applicable_no_row=$($v.unproven.Count) [$n] -> $w"
+  return $v
+}
+function LD_HiddenLineControl($tag,$js,$live){
+  # the negative control: take the details line off a grid that draws it, with the numbers that grid would then carry, and the same
+  # reader must name that grid as unreadable. A reader that does not flip on that copy is not trusted to say PASS on the real record.
+  if(-not $live){ return }
+  $subj=''
+  foreach($r in $live.rows){ if(([string]$r.details_line -match '(?i)^true$') -and ([string]$r.verdict -eq 'readable')){ $subj=[string]$r.grid; break } }
+  if($subj -eq ''){
+    if($live.unreadable.Count -eq 0 -and $live.unproven.Count -eq 0){ Say "FAIL hiddenline ${tag}: the reader returned a pass and no grid in the record draws a details line, so the control could not be run and the pass is not trusted"; $script:fails++ }
+    else { Say "HIDDENLINE-SELFTEST ${tag} NOTEXECUTED: no grid in this record draws a details line, so there was nothing to take off for the control; the gate above is already not a pass" }
+    return }
+  $copy=@(); try{ $copy=@($js.hidden_columns | ConvertTo-Json -Depth 8 | ConvertFrom-Json) }catch{ $copy=@() }
+  if($copy.Count -eq 0){ Say "FAIL hiddenline ${tag}: the record could not be copied for the control"; $script:fails++; return }
+  $flipped=0
+  foreach($e in $copy){ if(([string]$e.grid) -eq $subj){ $e.details_line=$false; try{ $e.details_proof.found=0; $e.details_proof.missing=@($e.hidden).Count; $e.details_proof.no_value=0 }catch{}; $flipped++ } }
+  if($flipped -eq 0){ Say "FAIL hiddenline ${tag}: the control subject [$subj] is not in the copied list"; $script:fails++; return }
+  $v=LD_HiddenVerdict (LD_HiddenEntries ([pscustomobject]@{hidden_columns=$copy}))
+  $named=@($v.unreadable | Where-Object { $_ -eq $subj }).Count
+  $ok=(($named -ge 1) -and ($v.unreadable.Count -eq ($live.unreadable.Count + 1)))
+  Say "HIDDENLINE-SELFTEST ${tag}: control=removed_details_line_from=[$subj] entries_flipped=$flipped unreadable_before=$($live.unreadable.Count) unreadable_after=$($v.unreadable.Count) named_in_failing_list=$named control_ok=$ok"
+  if(-not $ok){ Say "FAIL hiddenline ${tag}: the reader did not name [$subj] unreadable when its details line was taken off, so its verdict on the real record is not trusted"; $script:fails++ }
+}
 function LD_DetailProof($tag,$js){
   LD_DetailProofSelfTest $tag
+  $hlist=LD_HiddenEntries $js
   $dp=$null
   try{ if($js.PSObject.Properties['details_proof']){ $dp=$js.details_proof } }catch{}
   if($dp -is [string]){ try{ if(([string]$dp).Trim()){ $dp=$dp | ConvertFrom-Json } }catch{} }
-  if(-not $dp){ Say "DETAILSPROOF ${tag} NOTMEASURED: the record carries no details_proof field, so the items table's row proof was not read and its absence is not a pass"; return }
-  $items=@($dp)
-  try{ if($dp.PSObject.Properties['tables']){ $items=@($dp.tables) } }catch{}
+  $items=@()
+  if(-not $dp){
+    # the hidden-column gate below still runs: a record that carries no details_proof at all must not also skip the rule.
+    Say "DETAILSPROOF ${tag} NOTMEASURED: the record carries no details_proof field, so the items table's row proof was not read and its absence is not a pass" }
+  else {
+    $items=@($dp)
+    try{ if($dp.PSObject.Properties['tables']){ $items=@($dp.tables) } }catch{} }
   $i=0
   foreach($d in $items){
     $i++
@@ -127,12 +204,43 @@ function LD_DetailProof($tag,$js){
     # every scalar the record carries is printed as it is named there, so a renamed field is visible instead of silently '?'
     $parts=@(); try{ foreach($pp in @($d.PSObject.Properties)){ if($pp.Name -eq 'rule'){ continue }; if($pp.Value -is [System.Array]){ continue }; $parts+="$($pp.Name)=$($pp.Value)" } }catch{}
     Say "DETAILSPROOF ${tag} SUMMARY entry $i $($parts -join ' ')"
-    Say "DETAILSPROOF ${tag} DUPCOUNTS entry $i duplicate_grids=$($r.duplicate_grids) grids_measured_more_than_once=$($r.grids_measured_more_than_once)"
+    $moreTxt=[string]$r.grids_measured_more_than_once
+    $dupNames=@(); $dupFrom=''
+    try{ if($d.PSObject.Properties['duplicate_tables']){ $dupNames=@($d.duplicate_tables); $dupFrom='details_proof.duplicate_tables' } }catch{}
+    if($hlist.Count -gt 0){
+      $hk=@{}; foreach($he in $hlist){ $hk["$($he.window)|$($he.grid)"]=1 }
+      $more=$hlist.Count - $hk.Count
+      if($moreTxt -eq '?' -or $moreTxt -eq ''){ $moreTxt="$more computed_from=hidden_columns entries=$($hlist.Count) distinct=$($hk.Count)" }
+      if($dupNames.Count -eq 0){
+        $derived=@()
+        foreach($he in $hlist){ $k="$($he.window)|$($he.grid)"; $c=0; foreach($hx in $hlist){ if("$($hx.window)|$($hx.grid)" -eq $k){ $c++ } }; if($c -gt 1 -and ($derived -notcontains [string]$he.grid)){ $derived+=[string]$he.grid } }
+        $dupNames=@($derived); $dupFrom='hidden_columns' } }
+    elseif($moreTxt -eq '?' -or $moreTxt -eq ''){ $moreTxt='? why=the record carries no per-table list to count it from' }
+    $dupTxt=if($dupNames.Count -gt 0){ $dupNames -join ',' } else { 'none' }
+    $dupSrc=if($dupFrom -ne ''){ $dupFrom } else { 'none' }
+    Say "DETAILSPROOF ${tag} DUPCOUNTS entry $i duplicate_grids=$($r.duplicate_grids) grids_measured_more_than_once=$moreTxt duplicate_tables=[$dupTxt] duplicate_tables_from=$dupSrc"
     $keys=''; try{ $keys=(@($d.PSObject.Properties.Name) -join ',') }catch{}
     Say "DETAILSPROOF ${tag} FULL entry $i keys=[$keys] rule=[$($r.rule)] full=$($d | ConvertTo-Json -Compress -Depth 6)"
     $list=$null
-    foreach($nk in @('duplicates','duplicate_list','duplicate_tables','repeated','repeated_grids','grids','tables')){
-      try{ if($d.PSObject.Properties[$nk] -and ($d.$nk -isnot [string])){ $list=@($d.$nk); break } }catch{} }
+    if($hlist.Count -gt 0){
+      $groups=@{}
+      foreach($he in $hlist){ $k="$($he.window)|$($he.grid)"; if(-not $groups.ContainsKey($k)){ $groups[$k]=@() }; $groups[$k]+=$he }
+      $any=$false
+      foreach($k in @($groups.Keys)){
+        $g=@($groups[$k])
+        $named=@($dupNames | Where-Object { [string]$_ -eq [string]$g[0].grid }).Count
+        if($g.Count -lt 2 -and $named -eq 0){ continue }
+        $any=$true
+        $take=$g[0]
+        foreach($x in $g){ if([string]$x.details_line -match '(?i)^true$'){ $take=$x; break } }
+        $passes=@(); foreach($x in $g){ $passes+=("{0}:details_line={1},rows_seen={2},found={3},missing={4}" -f $x.grid,$x.details_line,$x.rows_seen,$x.found,$x.missing) }
+        Say "HIDDENDUP ${tag} table=[$($take.grid)] passes=$($g.Count) columns_hidden=[$(@($take.hidden) -join ',')] details_line=[$($take.details_line)] taken=[the pass whose details line was drawn] source=$dupSrc passes_detail=[$($passes -join ' | ')]" }
+      $dupN=[string]$r.duplicate_grids
+      if(-not $any -and ($dupN -match '^[0-9]+$') -and ([int]$dupN -gt 0)){
+        Say "HIDDENDUP ${tag} MISMATCH: the summary counts duplicate_grids=$dupN and the hidden_columns list of $($hlist.Count) entries holds no repeated table - the two parts of the record disagree" }
+      if(-not $any -and ($dupN -match '^[0-9]+$') -and ([int]$dupN -eq 0)){ Say "HIDDENDUP ${tag}: duplicate_grids=0 and no table in the hidden_columns list is repeated, so there is nothing to name" } }
+    else { foreach($nk in @('duplicates','duplicate_list','duplicate_tables','repeated','repeated_grids','grids','tables')){
+      try{ if($d.PSObject.Properties[$nk] -and ($d.$nk -isnot [string])){ $list=@($d.$nk); break } }catch{} } }
     if($list -and $list.Count -gt 0){
       foreach($e in $list){
         $g=''; $ps=''; $ch=''; $dl=''; $tk=''
@@ -142,9 +250,18 @@ function LD_DetailProof($tag,$js){
         try{ $dl=[string]$e.details_line }catch{}
         try{ $tk=[string]$e.taken }catch{}
         Say "HIDDENDUP ${tag} table=[$g] passes=[$ps] columns_hidden=[$ch] details_line=[$dl] taken=[$tk] full=$($e | ConvertTo-Json -Compress -Depth 4)" } }
-    elseif($r.duplicate_grids -match '^[0-9]+$' -and [int]$r.duplicate_grids -gt 0){
-      Say "HIDDENDUP ${tag} NOTMEASURED: duplicate_grids=$($r.duplicate_grids) and the record carries no per-table list of repeated grids, so which tables repeated is not readable from the record" }
+    elseif($hlist.Count -eq 0 -and ($r.duplicate_grids -match '^[0-9]+$') -and ([int]$r.duplicate_grids -gt 0)){
+      Say "HIDDENDUP ${tag} NOTMEASURED: duplicate_grids=$($r.duplicate_grids) and the record carries neither a hidden_columns list nor any other per-table list, so which tables repeated is not readable from the record" }
   }
+  $hl=LD_HiddenLine $tag $js
+  if(-not $hl){
+    Say "FAIL hiddenline ${tag}: the record carries no hidden_columns list, so the rule that a grid hiding a column must draw the details line was not checked, and an unchecked rule is not a pass"; $script:fails++ }
+  else {
+    if($hl.unreadable.Count -gt 0){
+      Say "FAIL hiddenline ${tag}: $($hl.unreadable.Count) grid(s) hide a column whose value is not on any details line [$($hl.unreadable -join ',')] - a cashier on this window cannot read that value at all"; $script:fails++ }
+    if($hl.unproven.Count -gt 0){
+      Say "HIDDENLINE ${tag} NOTAPPLICABLE: $($hl.unproven.Count) grid(s) hide a column and had no realised row [$($hl.unproven -join ',')], so the rule does not apply to them - not a failure and not a missing value (Main, 3:21 PM)" }
+    LD_HiddenLineControl $tag $js $hl }
 }
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
