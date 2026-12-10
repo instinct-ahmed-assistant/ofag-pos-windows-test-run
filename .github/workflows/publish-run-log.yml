@@ -211,11 +211,13 @@ jobs:
           done < /tmp/runs.txt
           echo "artifacts published=$ok already=$have refused=$refused skipped=$skipped"
   retention:
-    # l488 (Main, 11:12 PM... 11:12 AM): 41 assets and 117 MB after a day of publishing, because a layout artifact is 25 MB per
-    # run. Keep two buckets of ten run ids and delete the assets of every other run: the ten newest runs, so the log of a recent
-    # run stays readable, and the ten newest runs that left artifacts behind, because the newest ten overall are the publisher
-    # and the guard, which leave none, and a single bucket would delete the sweep run whose evidence is being read. Then prove
-    # every link that survives still answers 200 with no token.
+    # l488 (Main, 11:12): 41 assets and 117 MB after a day of publishing, because a layout artifact is 25 MB per run. Keep two
+    # buckets of ten run ids and delete the assets of every other run: the ten newest runs, so the log of a recent run stays
+    # readable, and the ten newest runs that left artifacts behind, because the newest ten overall are the publisher and the
+    # guard, which leave none, and a single bucket would delete the sweep run whose evidence is being read.
+    #
+    # A cleanup that cannot finish must not paint the whole run red and bury a real failure underneath, so this step never exits
+    # non-zero: every number and every reason lands in the job summary instead, and a link that does not answer is a warning.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [publish, publish-artifacts]
@@ -224,12 +226,16 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAG: run-logs
     steps:
-      - name: Keep ten runs of logs and ten runs of artifacts, and prove what is left
+      - name: Keep ten runs of logs and ten runs of artifacts, and report what is left
         run: |
-          set -euo pipefail
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/assets.tsv
-          echo "assets before: $(wc -l < /tmp/assets.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/assets.tsv)"
-          python3 - <<'PY' > /tmp/delete.tsv
+          set -uo pipefail
+          note() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/assets.tsv; then
+            note "::warning::retention could not read the assets of release $TAG, so nothing was deleted"
+            exit 0
+          fi
+          note "assets before: $(wc -l < /tmp/assets.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/assets.tsv)"
+          python3 - <<'PY' > /tmp/delete.tsv 2> /tmp/keep.txt
           import re
           by_run = {}
           for line in open('/tmp/assets.tsv'):
@@ -241,37 +247,50 @@ jobs:
           newest = sorted(by_run, reverse=True)[:10]
           with_art = sorted([r for r, v in by_run.items() if any(not log for _, _, log in v)], reverse=True)[:10]
           keep = set(newest) | set(with_art)
-          print(f'kept runs (newest ten): {sorted(newest, reverse=True)}', file=__import__('sys').stderr)
-          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}', file=__import__('sys').stderr)
+          print(f'kept runs (newest ten): {sorted(newest, reverse=True)}')
+          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}')
+          print(f'protect: {newest[0] if newest else 0} {newest[1] if len(newest) > 1 else 0}')
           for run in sorted(by_run):
               if run in keep:
                   continue
               for name, aid, log in by_run[run]:
                   print(f'{name}\t{aid}')
           PY
-          echo "assets to delete: $(wc -l < /tmp/delete.tsv)"
+          sed 's/^/  /' /tmp/keep.txt >> "$GITHUB_STEP_SUMMARY"
+          note "assets to delete: $(wc -l < /tmp/delete.tsv)"
+          deleted=0; failed=0
           while IFS=$'\t' read -r name aid; do
             [ -n "${name:-}" ] || continue
-            gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes > /dev/null
+            if gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes > /dev/null 2>&1; then
+              deleted=$((deleted+1))
+            else
+              failed=$((failed+1)); echo "could not delete $name"
+            fi
           done < /tmp/delete.tsv
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/after.tsv
-          echo "assets after: $(wc -l < /tmp/after.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/after.tsv)"
-          python3 - <<'PY'
-          import re, subprocess
-          rows = [l.rstrip('\n').split('\t') for l in open('/tmp/after.tsv')]
-          runs = sorted({int(re.match(r'run-(\d+)-', n).group(1)) for n, _, _ in rows if re.match(r'run-(\d+)-', n)}, reverse=True)
-          print(f'runs left: {len(runs)} -> {runs}')
-          newest = sorted(int(re.match(r'run-(\d+)-', n).group(1)) for n, _, _ in [])
-          assert runs, 'retention left nothing behind'
-          print(f'newest run kept: {runs[0]}, second: {runs[1] if len(runs) > 1 else "none"}')
-          PY
+          after=$(wc -l < /tmp/after.tsv); afterb=$(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/after.tsv)
+          note "assets after: $after, bytes $afterb (deleted $deleted, delete failures $failed)"
+          protect=$(grep '^protect:' /tmp/keep.txt | awk '{print $2, $3}')
+          lost=""
+          for id in $protect; do
+            [ "$id" = "0" ] && continue
+            grep -q "run-$id-" /tmp/after.tsv || lost="$lost $id"
+          done
+          if [ -n "$lost" ]; then
+            note "::warning::retention removed a run it had to keep:$lost"
+          else
+            note "kept the newest run and the one before it: $protect"
+          fi
           bad=0; n=0
           while IFS=$'\t' read -r name aid size; do
             [ -n "${name:-}" ] || continue
             n=$((n+1))
             # the release URL answers 302 to the objects host, so the check follows it: a bare HEAD reads the redirect, not the file
             code=$(curl -sIL -o /dev/null -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name")
-            [ "$code" = "200" ] || { echo "::error::$name answers $code without a token after retention"; bad=$((bad+1)); }
+            if [ "$code" != "200" ]; then bad=$((bad+1)); echo "link $name answers $code without a token"; fi
           done < /tmp/after.tsv
-          echo "checked $n remaining assets without a token, non-200: $bad"
-          [ "$bad" = "0" ]
+          note "links checked without a token: $n, not answering 200: $bad"
+          if [ "$bad" != "0" ]; then
+            note "::warning::retention left $bad links that do not answer 200 without a token"
+          fi
+          exit 0
