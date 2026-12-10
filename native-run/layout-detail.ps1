@@ -193,11 +193,55 @@ function LD_HiddenLineControl($tag,$js,$live){
   Say "HIDDENLINE-SELFTEST ${tag}: control=removed_details_line_from=[$subj] entries_flipped=$flipped unreadable_before=$($live.unreadable.Count) unreadable_after=$($v.unreadable.Count) named_in_failing_list=$named control_ok=$ok"
   if(-not $ok){ Say "FAIL hiddenline ${tag}: the reader did not name [$subj] unreadable when its details line was taken off, so its verdict on the real record is not trusted"; $script:fails++ }
 }
+function LD_ProvedRule($tag,$js,$names){
+  # l503b (Main, 5:05 PM): the record's own two numbers are checked here, and this rule fires even when the app's gate says PASS and even when
+  # the two implementations agree: a hidden column's value that was found and not proved is not guaranteed to be readable on that window.
+  # proved counts tables and found counts values, so they are never compared to each other (Main, 5:06 PM): the rule is proved=0 with found>0,
+  # the one case where nothing on the window was proved. The table that carries the unproven value is named from hidden_columns, and every line
+  # says where the name came from, because the gate's numbers are totals with no names beside them.
+  $lines=@(); $applied=0; $failed=0; $nm=@(); $notread=0
+  $dpe=@()
+  try{ if($js.PSObject.Properties['details_proof']){ $d0=$js.details_proof
+      if($d0 -is [string]){ try{ if(([string]$d0).Trim()){ $d0=$d0 | ConvertFrom-Json } }catch{} }
+      if($d0){ try{ if($d0.PSObject.Properties['tables']){ $dpe=@($d0.tables) } else { $dpe=@($d0) } }catch{ $dpe=@() } } } }catch{}
+  $pn=if($names.Count -gt 0){ $names -join ',' } else { 'unnamed' }
+  $pi=0
+  foreach($e in $dpe){
+    $pi++
+    $pv=$null; $fv=$null
+    try{ if($e.PSObject.Properties['proved']){ $t=0; if([int]::TryParse([string]$e.proved,[ref]$t)){ $pv=$t } } }catch{}
+    try{ if($e.PSObject.Properties['found']){ $t=0; if([int]::TryParse([string]$e.found,[ref]$t)){ $fv=$t } } }catch{}
+    if(($null -eq $pv) -or ($null -eq $fv)){ $notread++
+      $lines+="PROVEDCHECK ${tag} entry $pi NOTREAD: the record carries no numeric proved/found pair on this entry, so the proved rule was not applied to it - this is not a pass"; continue }
+    $applied++
+    $uv='no'; if(($pv -eq 0) -and ($fv -gt 0)){ $uv='yes' }
+    $lines+="PROVEDCHECK ${tag} entry $pi proved=$pv found=$fv unproved=$uv fail_tables=[$pn] named_from=hidden_columns"
+    if(($pv -eq 0) -and ($fv -gt 0)){ $failed++
+      $lines+="FAIL dpgate ${tag}: PROVED-0 proved=0 found=$fv - the record found a hidden column's value and proved none of them, so no value on this window is guaranteed to be readable; the gate's own numbers say not-proved, and a value that is not proved does not pass [tables=$pn from hidden_columns]"
+      foreach($x in @($names)){ $nm+=[string]$x } }
+  }
+  return [pscustomobject]@{lines=$lines;applied=$applied;failed=$failed;names=$nm;notread=$notread}
+}
+function LD_ProvedSelftest($tag){
+  # l503c (Main, 5:07 PM): a green run does not prove this rule. If the app is fixed and the real record comes back with proved>0, the rule never
+  # fires and its silence would read as agreement. So the same rule is run here on a synthetic record that carries proved=0 and found=1 with one
+  # grid whose details line was not drawn, and the control is met only when it fires and names that grid. A control that does not fire counts as
+  # not executed, never as a pass.
+  $synHc=@([pscustomobject]@{grid='SyntheticGrid';details_line=$false;rows_seen='1';hidden=@('synthetic');details_proof=[pscustomobject]@{found='0';missing='0';no_value='1'}})
+  $hv=LD_HiddenVerdict (LD_HiddenEntries ([pscustomobject]@{hidden_columns=$synHc}))
+  $syn=[pscustomobject]@{details_proof=[pscustomobject]@{grids_with_hidden_columns='1';proved='0';found='1';missing='0';no_row='0'};hidden_columns=$synHc}
+  $r=LD_ProvedRule 'SELFTEST' $syn @($hv.unreadable)
+  $named=0; foreach($x in @($r.names)){ if([string]$x -eq 'SyntheticGrid'){ $named++ } }
+  $ok=(($r.applied -ge 1) -and ($r.failed -ge 1) -and ($named -ge 1))
+  Say "PROVEDCHECK-SELFTEST ${tag}: synthetic_record grids_with_hidden_columns=1 proved=0 found=1 unreadable_from_hidden_columns=[$(@($hv.unreadable) -join ',')] -> applied=$($r.applied) failed=$($r.failed) named=[$(@($r.names) -join ',')] named_the_grid=$named selftest_ok=$ok"
+  if(-not $ok){ Say "PROVEDCHECK-SELFTEST ${tag} NOTEXECUTED: the proved rule did not fire on a synthetic record carrying proved=0 and found=1 [applied=$($r.applied) failed=$($r.failed) named_the_grid=$named], so the rule is not proven by this run and its silence on the real record is not a pass"; $script:notexec++ }
+}
 function LD_DetailProofGate($tag,$js,$hl){
   # l501 (Main, 3:30 PM): the rule now lives in the app (DetailsProof.Gate) and the record carries its verdict. That verdict is the source of
   # truth and a FAIL fails the run. The HIDDENLINE reader above stays as a cross-check on the same rule and is not a second judge: two
   # implementations of one rule that disagree is a fault in itself, so a disagreement fails the run and says so instead of one side being
   # taken and the other absorbed. A record that carries no gate at all is reported as gate_absent and is not a pass.
+  LD_ProvedSelftest $tag
   $g=$null; $src='details_proof_gate'
   try{ if($js.PSObject.Properties['details_proof_gate']){ $g=$js.details_proof_gate } }catch{}
   if($g -is [string]){ try{ if(([string]$g).Trim()){ $g=$g | ConvertFrom-Json } }catch{} }
@@ -228,28 +272,16 @@ function LD_DetailProofGate($tag,$js,$hl){
   $dap='?'; $dps='?'
   if($hl){ $dap=[string]([int]$hl.distinct - [int]$hl.unproven.Count); $dps=[string]([int]$hl.distinct - [int]$hl.unreadable.Count - [int]$hl.unproven.Count) }
   Say "DPGATE ${tag}: derived_verdict=$dv derived_applicable=$dap derived_passed=$dps derived_failed=$myN derived_unreadable=$myN derived_not_applicable_no_row=$myNa derived_distinct=$myDistinct derived_unlabeled_total=$myUl derived_fail_tables=[$($myNames -join ',')] derived_from=hidden_columns"
-  # l503 (Main, 5:05 PM): a value the record says it found and did not prove is not a pass. On the l500 run the app's gate returned PASS on
-  # an entry that carried proved=0 and found=1 - a hidden column's value had been seen somewhere and no value on that window was proved to be
-  # drawn, and the run still read green. So the record's own two numbers are checked here, and this rule fires even when the gate says PASS and
-  # even when the two implementations agree: a value that is found and not proved does not pass. The table that carries it is named from
-  # hidden_columns, because the gate's numbers are totals with no names beside them, and the line says so instead of implying the gate named it.
-  $dpe=@()
-  try{ if($js.PSObject.Properties['details_proof']){ $d0=$js.details_proof
-      if($d0 -is [string]){ try{ if(([string]$d0).Trim()){ $d0=$d0 | ConvertFrom-Json } }catch{} }
-      if($d0){ try{ if($d0.PSObject.Properties['tables']){ $dpe=@($d0.tables) } else { $dpe=@($d0) } }catch{ $dpe=@() } } } }catch{}
-  $pi=0
-  foreach($e in $dpe){
-    $pi++
-    $pv=$null; $fv=$null
-    try{ if($e.PSObject.Properties['proved']){ $t=0; if([int]::TryParse([string]$e.proved,[ref]$t)){ $pv=$t } } }catch{}
-    try{ if($e.PSObject.Properties['found']){ $t=0; if([int]::TryParse([string]$e.found,[ref]$t)){ $fv=$t } } }catch{}
-    if(($null -eq $pv) -or ($null -eq $fv)){ Say "PROVEDCHECK ${tag} entry $pi NOTREAD: the record carries no numeric proved/found pair on this entry, so the proved rule was not applied to it - this is not a pass"; $script:notexec++; continue }
-    $pn=if($myNames.Count -gt 0){ $myNames -join ',' } else { 'unnamed' }
-    $uv='no'; if(($pv -eq 0) -and ($fv -gt 0)){ $uv='yes' }
-    Say "PROVEDCHECK ${tag} entry $pi proved=$pv found=$fv unproved=$uv fail_tables=[$pn] named_from=hidden_columns"
-    if(($pv -eq 0) -and ($fv -gt 0)){
-      Say "FAIL dpgate ${tag}: PROVED-0 proved=0 found=$fv - the record found a hidden column's value and proved none of them, so no value on this window is guaranteed to be readable; the app's gate returned verdict=$v [$ftTxt] and that verdict does not pass this record [tables=$pn from hidden_columns]"; $script:fails++ }
-  }
+  # l503b/c (Main, 5:05-5:07 PM): a value the record says it found and did not prove is not a pass. On the l500 run the app's gate returned
+  # PASS on an entry carrying proved=0 and found=1, so no value on that window was proved to be drawn and the run still read green. The rule
+  # itself is LD_ProvedRule above, and the selftest at the top of this function runs the same rule on a synthetic record, so this run proves the
+  # rule fired whether the real record turns out red or green.
+  $pr=LD_ProvedRule $tag $js $myNames
+  foreach($pl in @($pr.lines)){ Say $pl }
+  for($pk=0; $pk -lt [int]$pr.failed; $pk++){ $script:fails++ }
+  if([int]$pr.notread -gt 0){ $script:notexec++ }
+  if([int]$pr.applied -eq 0){ Say "PROVEDCHECK ${tag} NOTAPPLIED: no details_proof entry in this record carries a numeric proved/found pair, so the proved rule was not applied to this record - this is not a pass"; $script:notexec++ }
+
   $a=@($ft | ForEach-Object { [string]$_ } | Sort-Object)
   $b=@($myNames | ForEach-Object { [string]$_ } | Sort-Object)
   $namesAgree=(($a -join ',') -eq ($b -join ','))
