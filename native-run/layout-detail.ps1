@@ -80,6 +80,10 @@ function LD_BuildSha($tag,$js){
         $rel=Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$ctag" -Headers $hd -TimeoutSec 30
         $body=[string]$rel.body
         $cands=@([regex]::Matches($body,'(?<![0-9a-fA-F])[0-9a-fA-F]{7,40}(?![0-9a-fA-F])') | ForEach-Object { $_.Value })
+        # the asset name carries 8 hex of the exe hash and the hashes themselves are 64, so the full 40-hex commit is preferred
+        # over whichever token happens to come first in the text.
+        $full=@($cands | Where-Object { $_.Length -eq 40 })
+        if($full.Count -gt 0){ $cands=$full }
         if($cands.Count -eq 0){ Say "FAIL buildsha ${tag}: build_sha=$sha is present but no commit is declared in the release $ctag - the claim has to be written in two places, not one"; $script:fails++ }
         else { $cmp=[string]$cands[0]; $src="release $ctag" }
       } catch { Say "FAIL buildsha ${tag}: build_sha=$sha is present and the release $ctag could not be read, so the claim cannot be checked: $($_.Exception.Message)"; $script:fails++ }

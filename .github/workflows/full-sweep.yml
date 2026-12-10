@@ -2,7 +2,7 @@ name: "POS FULL SWEEP"
 # l493 (Main, 12:51 PM): the name has to say which run this is, because a below-minimum measurement and a gate run look the same in
 # a list. The workflow's own name stays "POS FULL SWEEP" and must not move: the publisher's workflow_run trigger matches that name,
 # not this line. This line only labels the run.
-run-name: "${{ (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l496 CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
+run-name: "${{ (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l497 CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
 on:
   workflow_dispatch:
     inputs:
@@ -55,7 +55,7 @@ jobs:
           "CORRECTION, 7 December 2026, and it is written here rather than edited away: the first run of this workflow, run 47770559093, and the l413 run before it did NOT run the staff steps at all. The layout-detail flow exits before the staff block in trial-l118-fresh.ps1, so no staff line was in that log, and its RESULT line's notexecuted=0 said nothing about the staff steps because a block that is never reached prints nothing. The paragraph above claimed those two cashiers and their buttons were read off that run. That claim was wrong for those runs. From commit 039b681 the driver calls the staff steps from inside the layout-detail flow, after the print step and before the flow exits, in the same process where the owner is still signed in, and the run prints its own RESULT line for the staff step with a per-step count: an unexecuted or partly executed staff step now counts as a failure instead of a silence. A run whose log carries no 'RESULT ... staff fails=N notexecuted=N' line did not read the staff accounts, whatever else its RESULT lines say."
           "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
           "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
-          "This run tests the l496 CANDIDATE bytes (not a release): zip 19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349, 5,260,557 bytes, TRIAL exe afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d, 15,953,602 bytes. Both were computed here from the bytes attached to the handover, and recomputed again out of the published asset after the l493-candidate release was created; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees. This pin moves to the l496 candidate built after the l493 sweep, and the harness expectations are carried over from the l488 pin unchanged: nothing in this handover named a change to a header, a page or a control, so this pin moves the bytes and not the expectations, and a mismatch on the run is a finding to report rather than a number to adjust."
+          "This run tests the l497 CANDIDATE bytes (not a release): zip bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c, 5,261,715 bytes, TRIAL exe 53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476, 15,956,162 bytes. Both were computed here from the bytes attached to the handover, and recomputed again out of the published asset after the l493-candidate release was created; the pre-flight recomputes both from the fetched asset and stops the run if either disagrees. This pin moves to the l497 candidate, the first build that writes build_sha, build_dirty and details_proof into its record, and the harness expectations are carried over from the l488 pin unchanged: nothing in this handover named a change to a header, a page or a control, so this pin moves the bytes and not the expectations, and a mismatch on the run is a finding to report rather than a number to adjust."
           "The candidate is not in the repository tree: public history carries no app binaries, so the run fetches the published asset and verifies its sha256 before anything launches."
           "WHAT l445 ADDS, and it is the item table's alignment. One helper, ReceiptDoc.RightEdgeCell, is used by both papers' row builders and by the A4 batch columns: the item cell keeps its right-to-left paragraph, every other cell takes its direction from its own text, and the header row goes through the same call, so الصنف, الوحدة, الكمية, السعر and الإجمالي all start at their column's right edge. Cell geometry is untouched. The pages l443 and l444 drew put every cell at the left of its column, and this harness measured it rather than describing it: the item name ended 58.25, 58.42 and 56.73 mm inside the table's right edge on A4, and 14.51, 14.64 and 13.26 mm inside it on 80 mm, with the header row at 70.44 and 24.77 mm. The check that reads those numbers gates them at 3.0 mm, so it fails by name on those bytes and should pass on these. l445 carries the item sub-line work l444 added as well, so this run reads that text on these bytes instead of assuming it."
           "WHAT l450 ADDS, and it is report-only: the cut-text walk reads table cells and compares them with the page window, so a label drawn past the edge of the card that holds it is never a cell and is never visited. That is what happened on the till credit tick, which read \u00ab\u0628\u064a\u0639 \u0622\u062c\u00bb with its last letter gone while clipped_entries and pages_with_cut_text both said 0 and only the picture caught it. l450 asks the same question one level down: a text element measured against the content box of the nearest ancestor that clips it, inside when it lies within that box on every edge, scrollable when it sticks out on an edge that ancestor can move, cut only when it sticks out of an edge that ancestor cannot move, and unmeasured when that ancestor reported no content box at all, which is never counted as a defect. It writes its own fields, child_cut_rule, pages_with_child_cut, child_cut and child_cut_selftest, and its own page count, capped at 40 entries; it never touches pages_with_cut_text, so no verdict moves, and elements inside a DataGridCell are left to the cell walk. Nothing in the drawing code moved in this build: no layout, no column width, no paper."
@@ -76,20 +76,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l496-candidate/POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip'
-          Invoke-WebRequest -Uri $url -OutFile ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip).Length) bytes)"
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l497-candidate/POS-l497-TRIAL-candidate-win-x64-53791c51.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip'
+          $zip='./POS-l497-TRIAL-candidate-win-x64-53791c51.zip'
           # A run reported a download success and never compared a hash, because this line named a file the fetch step
           # had not written and PowerShell's own path error stood in for the pin. A missing file is now a named refusal:
           # the two steps disagreeing about a name is a fault in the harness, not a fact about the candidate.
           if(-not (Test-Path $zip)){ throw "PIN NOT COMPARED: the pin check was told to hash '$zip' and no such file exists in the workspace, so the fetch step and this step disagree about the file name and no hash was compared" }
-          $pinZip='19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349'
+          $pinZip='bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c'
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
           "PASS zip sha256 matches the pin ($got)"
@@ -100,7 +100,7 @@ jobs:
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z2=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $en=$z2.Entries|Where-Object{$_.FullName -eq 'OneForAllGood.Pharmacy.TRIAL.exe'}; $ms=New-Object System.IO.MemoryStream; $en.Open().CopyTo($ms); $z2.Dispose()
           $tmpExe=Join-Path $env:RUNNER_TEMP 'pin-check.exe'; [System.IO.File]::WriteAllBytes($tmpExe,$ms.ToArray())
-          $exePin='afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d'
+          $exePin='53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476'
           $gotExe=(Get-FileHash $tmpExe -Algorithm SHA256).Hash.ToLower()
           if($gotExe -ne $exePin){ throw "exe sha256 mismatch inside the zip: got $gotExe expected $exePin" }
           "PASS exe inside the zip matches the pin ($gotExe, $((Get-Item $tmpExe).Length) bytes)"
@@ -132,14 +132,14 @@ jobs:
           # l496 (Main, 1:46 PM): the commit this run claims the published exe was built from. Empty means no claim, and the
           # harness then only notes what the record says. Set it when a candidate is pinned that writes build_sha, and a
           # record naming a different commit fails the block: a version number is not proof that the exe is the code.
-          POS_EXPECT_BUILD_SHA: ''
+          POS_EXPECT_BUILD_SHA: '8f633c577905324883cdb93b0dbc2e1ea2661eac'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
-          POS_CANDIDATE_TAG: 'l496-candidate'
+          POS_CANDIDATE_TAG: 'l497-candidate'
           GITHUB_TOKEN: ${{ github.token }}
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349 -ExpectExeSha afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c -ExpectExeSha 53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 slice: sales and opening stock through the Excel import on a freshly seeded database (POS_SLICE_V7), scale 100 only (its checks are data, not layout)'
         if: matrix.scale == 100 && !cancelled()
         shell: pwsh
@@ -160,7 +160,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349 -ExpectExeSha afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c -ExpectExeSha 53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 exports: the workbooks this run read row 1 from, uploaded so a header that does not match is a file to open and not a sentence'
         if: always()
         uses: actions/upload-artifact@v4
@@ -197,7 +197,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349 -ExpectExeSha afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c -ExpectExeSha 53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), both scales'
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -221,7 +221,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l496-TRIAL-candidate-win-x64-afb5b5f3.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha 19bdac88a79204a11f98a209f4b41602db4199a738375f2d8497ff87f41b6349 -ExpectExeSha afb5b5f3f29aee657ddf5fe157e14eaad702e25bf987353b14b727e857a1333d -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l497-TRIAL-candidate-win-x64-53791c51.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha bcdc745a9182f11101a8547f001d84eec05ce16ea1ee42941f17307b27560a3c -ExpectExeSha 53791c519a3b783c1cfa339e36aedefad15f4e82c4dca273b572258e07456476 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
