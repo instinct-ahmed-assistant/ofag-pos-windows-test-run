@@ -330,6 +330,11 @@ function RO_RailActions(){
     $o+=[pscustomobject]@{ El=$b; Label=(RailLabel $t); Off=$b.Current.IsOffscreen } }
   return $o }
 function RailOnlyRun(){
+  # l503 (Main, 4:17 PM): this block printed the process-wide counters, so a fail another block had already counted was reported here as
+  # "rail-only fails=1" while every rail line said PASS. Run 48555904773 showed it: the fail at 13:28:31.493 was the hidden-column gate's
+  # own line, and this RESULT repeated it at 13:40:09 under the rail's name. The block now reports its own delta, the way staff, credit and
+  # print do, and prints the run-wide total beside it so nothing is hidden either.
+  $rf0=$script:fails; $rn0=$script:notexec
   Say 'DIAG rail-only: starting; no layout sweep runs before these assertions (main, 5 Dec)'
   $t0=Get-Date
   $js=RO_State
@@ -463,6 +468,7 @@ function RailOnlyRun(){
     Check ([double]$uAfter.rail_nav_checked -gt 0) "rail-only: rail_nav_checked is above zero, so the Checked path a screen reader uses was exercised ($($uAfter.rail_nav_checked) of $($uAfter.rail_nav_total))"
     Check ([double]$uAfter.rail_sync_blocked -gt 0) "rail-only: rail_sync_blocked is above zero after the refresh, so the guard held at least one programmatic check off ($($uAfter.rail_sync_blocked))" }
   Say ("RAILTIME total_ms={0}" -f [int]((Get-Date)-$t0).TotalMilliseconds)
-  Say "RESULT $(BlockResult $script:fails $script:notexec) rail-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
+  $rdf=$script:fails-$rf0; $rdn=$script:notexec-$rn0
+  Say "RESULT $(BlockResult $rdf $rdn) rail-only fails=$rdf notexecuted=$rdn (own delta: this block's own counters, so a fail printed by another block in the same process is not reported as the rail's; run_total_fails=$($script:fails)) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
   Say 'RESULT PASSED rail-only'
   return 0 }
