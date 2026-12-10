@@ -1,0 +1,106 @@
+name: "Release alias: every published candidate also carries the stable asset name the download link uses"
+# l488 (Main, 6:30 AM): the download link Ahmed has is a fixed URL,
+#   https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/latest/download/POS-TRIAL-win-x64.zip
+# It resolves the asset whose name is exactly POS-TRIAL-win-x64.zip inside whatever release GitHub calls latest. From l441 the
+# candidates started carrying only a name with the version and the hashes in it, so that fixed URL has served nothing since
+# l457-candidate became latest: it answered 404 while the release page itself was fine, and nothing failed anywhere, because a
+# release that is published without the stable name still looks published. l488 carries both names by hand. This workflow makes
+# the second name automatic: when a release is published, it takes the hashed candidate zip that release already carries and
+# attaches the same bytes again under the stable name, then downloads the stable URL back and compares the sha256 with the
+# hashed asset. A release whose stable name is missing the bytes, or which is latest while the fixed URL serves something else,
+# fails here instead of sitting quietly broken.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to check (leave empty to use the latest release)'
+        required: false
+permissions:
+  contents: write
+jobs:
+  alias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Resolve the release and name the hashed candidate zip it carries
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.release.tag_name || inputs.tag || '' }}"
+          if [ -z "$tag" ]; then tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/rel.json
+          echo "assets on $tag:"
+          jq -r '.assets[] | "  \(.name) \(.size) bytes"' /tmp/rel.json
+          hashed=$(jq -r '[.assets[].name
+                           | select(startswith("POS-") and endswith(".zip"))
+                           | select(contains("TRIAL-candidate-win-x64"))
+                           | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
+          if [ -z "$hashed" ]; then
+            echo "::error::no hashed candidate zip on $tag, so there is nothing to attach under the stable name"
+            exit 1
+          fi
+          echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
+      - name: Download the hashed asset and hash it here, not from any line of text
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/a
+          gh release download "${{ steps.pick.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern "${{ steps.pick.outputs.hashed }}" --dir /tmp/a
+          sha256sum /tmp/a/*.zip | tee /tmp/hashed.sha
+      - name: Put the stable name beside it when the release does not already carry it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pick.outputs.tag }}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'POS-TRIAL-win-x64.zip'; then
+            echo "the release already carries POS-TRIAL-win-x64.zip; nothing uploaded"
+          else
+            gh release upload "$tag" "/tmp/a/${{ steps.pick.outputs.hashed }}#POS-TRIAL-win-x64.zip" --repo "$GITHUB_REPOSITORY"
+            echo "uploaded the same bytes again as POS-TRIAL-win-x64.zip"
+          fi
+      - name: The stable name on this release serves the hashed asset's bytes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pick.outputs.tag }}"
+          want=$(cut -d' ' -f1 /tmp/hashed.sha)
+          curl -sSL -o /tmp/by-tag.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          got=$(sha256sum /tmp/by-tag.zip | cut -d' ' -f1)
+          echo "hashed asset       $want"
+          echo "stable name, tag   $got"
+          [ "$want" = "$got" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag does not serve the hashed asset's bytes"; exit 1; }
+      - name: When this release is the latest one, the fixed download URL serves it too
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pick.outputs.tag }}"
+          want=$(cut -d' ' -f1 /tmp/hashed.sha)
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "latest release is $latest"
+          if [ "$latest" != "$tag" ]; then
+            echo "$tag is not the latest release, so the fixed URL is not expected to serve it"
+            exit 0
+          fi
+          # GitHub's asset CDN can hold the 404 it answered before the asset existed, for a few minutes after a publish. That is
+          # why this retries instead of reporting the first miss: a miss here is a stale answer, a run of them is a real break.
+          for attempt in 1 2 3 4 5 6; do
+            curl -sSL -o /tmp/latest.zip "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/POS-TRIAL-win-x64.zip" || true
+            now=$(sha256sum /tmp/latest.zip | cut -d' ' -f1)
+            echo "attempt $attempt: latest/download $now"
+            if [ "$want" = "$now" ]; then
+              echo "PASS the fixed download URL serves the latest candidate ($now)"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::the fixed download URL did not serve the latest candidate's bytes in six attempts; the link in Ahmed's hands is broken"
+          exit 1
