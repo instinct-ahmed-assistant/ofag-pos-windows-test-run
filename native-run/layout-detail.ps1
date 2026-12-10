@@ -206,19 +206,28 @@ function LD_DetailProofGate($tag,$js,$hl){
   try{ if($g.PSObject.Properties['fail_tables']){ $ft=@($g.fail_tables) } }catch{}
   $keys=''; try{ $keys=(@($g.PSObject.Properties.Name) -join ',') }catch{}
   $ftTxt=if($ft.Count -gt 0){ ($ft -join ',') } else { 'none' }
-  Say "DPGATE ${tag}: verdict=$v applicable=$ap passed=$ps failed=$fa fail_tables=[$ftTxt] source=$src keys=[$keys]"
+  Say "DPGATE ${tag}: record_verdict=$v record_applicable=$ap record_passed=$ps record_failed=$fa record_fail_tables=[$ftTxt] source=$src keys=[$keys]"
   $appFail=($v -match '(?i)^fail$')
   if($appFail){ Say "FAIL dpgate ${tag}: the app's own gate says FAIL for the hidden-column rule [$ftTxt] - a column the cashier cannot read on this window"; $script:fails++ }
-  $myFail=$false; $myN=0; $myNames=@()
-  if($hl){ $myN=$hl.unreadable.Count; $myNames=@($hl.unreadable); if($myN -gt 0){ $myFail=$true } }
+  # l501b (Main, 3:36 PM): the record's numbers and the numbers this reader derives are printed on separate lines under separate names, so a
+  # difference between the two implementations is readable straight from the log without opening the record.
+  $myFail=$false; $myN=0; $myNames=@(); $myDistinct='?'; $myNa=0
+  if($hl){ $myN=$hl.unreadable.Count; $myNames=@($hl.unreadable); $myNa=$hl.unproven.Count; $myDistinct=[string]$hl.distinct; if($myN -gt 0){ $myFail=$true } }
+  $dv=if($myFail){'FAIL'}else{'PASS'}
+  $dap='?'; $dps='?'
+  if($hl){ $dap=[string]([int]$hl.distinct - [int]$hl.unproven.Count); $dps=[string]([int]$hl.distinct - [int]$hl.unreadable.Count - [int]$hl.unproven.Count) }
+  Say "DPGATE ${tag}: derived_verdict=$dv derived_applicable=$dap derived_passed=$dps derived_unreadable=$myN derived_not_applicable_no_row=$myNa derived_distinct=$myDistinct derived_fail_tables=[$($myNames -join ',')] derived_from=hidden_columns"
   $a=@($ft | ForEach-Object { [string]$_ } | Sort-Object)
   $b=@($myNames | ForEach-Object { [string]$_ } | Sort-Object)
   $namesAgree=(($a -join ',') -eq ($b -join ','))
-  $countsAgree=$true
-  if(($fa -match '^[0-9]+$') -and $hl){ if([int]$fa -ne $myN){ $countsAgree=$false } }
+  $countsAgree=$true; $why=@()
+  if(($fa -match '^[0-9]+$') -and $hl){ if([int]$fa -ne $myN){ $countsAgree=$false; $why+="failed $fa vs unreadable $myN" } }
+  if(($ap -match '^[0-9]+$') -and $hl){ if([int]$ap -ne [int]$dap){ $countsAgree=$false; $why+="applicable $ap vs derived $dap" } }
+  if(($ps -match '^[0-9]+$') -and $hl){ if([int]$ps -ne [int]$dps){ $countsAgree=$false; $why+="passed $ps vs derived $dps" } }
   if(($appFail -ne $myFail) -or (-not $namesAgree) -or (-not $countsAgree)){
-    Say "FAIL dpgate ${tag}: the app's gate and the harness reader disagree on the same rule - app verdict=$v failed=$fa [$ftTxt] vs harness unreadable=$myN [$($myNames -join ',')]; two implementations of one rule that disagree is a fault, not a tie to be broken silently"; $script:fails++ }
-  else { Say "DPGATE ${tag} AGREE: app verdict=$v failed=$fa [$ftTxt] and the harness reader unreadable=$myN [$($myNames -join ',')] name the same tables" }
+    $whyTxt=if($why.Count -gt 0){ $why -join '; ' } else { 'the two disagree on the verdict or on the tables named' }
+    Say "FAIL dpgate ${tag}: DISAGREE record_verdict=$v record_failed=$fa [$ftTxt] derived_verdict=$dv derived_unreadable=$myN [$($myNames -join ',')] why=[$whyTxt] - two implementations of one rule that disagree is a fault, not a tie to be broken silently"; $script:fails++ }
+  else { Say "DPGATE ${tag} AGREE: record_verdict=$v [$ftTxt] and derived_verdict=$dv [$($myNames -join ',')] name the same tables and the same counts" }
 }
 function LD_DetailProof($tag,$js){
   LD_DetailProofSelfTest $tag
