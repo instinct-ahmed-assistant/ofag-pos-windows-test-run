@@ -6,6 +6,10 @@ function LD_Trunc($t,$n){ $s=[string]$t; $s=($s -replace '[\r\n\t]+',' ').Trim()
 # run that is deliberately the «تحت الحد الأدنى» measurement and decides nothing.
 $script:MinWinW=1024; $script:MinWinH=700
 $script:MinWinOnly=($env:POS_WINDOW_FLOOR -eq 'measure-under-floor')
+# l493 (Main, 12:51 PM): a below-minimum measurement is a run that says out loud it is under the floor. The app reads
+# POS_BELOW_MIN_MEASURE and writes expected_below_min into its record; the record and the flag have to agree, and a run that
+# claims to be under the floor must actually land under it. Both are checked here, and either one counts as a fail of this block.
+$script:BelowMin=($env:POS_BELOW_MIN_MEASURE -eq '1')
 function LD_MinWindow($tag,$w,$where){
   $ww=0;$wh=0;$aw=0;$ah=0;$sc=0
   try{ $ww=[int]$w.window_size.w; $wh=[int]$w.window_size.h }catch{}
@@ -16,7 +20,8 @@ function LD_MinWindow($tag,$w,$where){
   $room=($aw -ge $script:MinWinW -and $ah -ge $script:MinWinH)
   $verdict='honours_min=True'; if(-not $ok){ $verdict='honours_min=False' }
   $roomTxt='room=True'; if(-not $room){ $roomTxt='room=False' }
-  if($ok){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict" }
+  if($ok){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict"
+    if($script:BelowMin){ Say "FAIL belowmin ${tag} ${where} scale=$sc window=${ww}x${wh} is at or above the $($script:MinWinW)x$($script:MinWinH) floor in a run named BELOW MINIMUM MEASUREMENT - the label and the measurement disagree"; $script:fails++ } }
   elseif($script:MinWinOnly){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict label=«تحت الحد الأدنى» - the under-the-floor measurement, not a verdict" }
   else { Say "FAIL windowmin ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict - the window is under the floor the compact layout needs, so this block cannot judge it"; $script:fails++ }
 }
@@ -35,7 +40,16 @@ function LD_Collect($tag){
     $arith=@(); try{ foreach($ap in $js.PSObject.Properties){ if(([string]$ap.Name) -match '(?i)found|measured|named|revealed|arithmetic'){ $arith+="$($ap.Name)=$($ap.Value | ConvertTo-Json -Compress -Depth 4)" } } }catch{}
     if($arith.Count -gt 0){ Say "ARITHMETIC ${tag}: $($arith -join ' ')" } else { Say "ARITHMETIC ${tag}: the record carries no found/measured/named/revealed fields" }
     foreach($rn in @('json_invalid','raw_file','raw_text_file','raw_path')){ try{ if($js.PSObject.Properties[$rn] -and ([string]$js.$rn) -ne ''){ Say "RECORDSTUB ${tag}: the app reports $rn = $($js.$rn)" } }catch{} } }
-  if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+  if(-not $js -or $js.done -ne $true){ Say "FAIL layout-detail ${tag}: no finished sweep file"; $script:fails++; return $null } 
+  $bmHas=$false; $bmRec=$false
+  try{ if($js.PSObject.Properties['expected_below_min']){ $bmHas=$true; $bmRec=[bool]$js.expected_below_min } }catch{}
+  if($script:BelowMin){
+    if(-not $bmHas){ Say "FAIL belowmin ${tag}: POS_BELOW_MIN_MEASURE=1 was passed to the app and the record carries no expected_below_min field, so this run cannot show it was told to run under the floor"; $script:fails++ }
+    elseif(-not $bmRec){ Say "FAIL belowmin ${tag}: POS_BELOW_MIN_MEASURE=1 was passed and the record says expected_below_min=$bmRec - the flag and the record disagree"; $script:fails++ }
+    else { Say "BELOWMIN ${tag}: flag=1 and the record says expected_below_min=True, so this run is the under-the-floor measurement" } }
+  else {
+    if($bmHas -and $bmRec){ Say "FAIL belowmin ${tag}: the record says expected_below_min=True and no POS_BELOW_MIN_MEASURE was passed - the flag and the record disagree"; $script:fails++ }
+    else { Say "BELOWMIN ${tag}: flag not set; the record carries expected_below_min=$bmHas value=$bmRec" } } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }

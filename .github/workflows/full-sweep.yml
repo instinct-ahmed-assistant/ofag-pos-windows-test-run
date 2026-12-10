@@ -1,5 +1,8 @@
 name: "POS FULL SWEEP"
-run-name: "POS FULL SWEEP on the l493 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the child-cut detector (report-only), the forced-failure step (report-only) and the Pane reader in the harness (manual run, synthetic data only)"
+# l493 (Main, 12:51 PM): the name has to say which run this is, because a below-minimum measurement and a gate run look the same in
+# a list. The workflow's own name stays "POS FULL SWEEP" and must not move: the publisher's workflow_run trigger matches that name,
+# not this line. This line only labels the run.
+run-name: "${{ (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l493 CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
 on:
   workflow_dispatch:
     inputs:
@@ -7,14 +10,15 @@ on:
         description: 'JSON list of display scales, one job per entry, so one run is still one Windows runner: [100] or [125]'
         required: false
         default: '[125]'
-      # l493 (Main, 12:31 PM): the compact layout needs a 1024x700 DIP window. enforce sets the runner screen to 1920x1080
-      # before any app launches and fails the job when the work area at this scale is under the floor. measure-under-floor
-      # leaves the runner's own screen alone and records the numbers as the separate measurement «تحت الحد الأدنى»; it
-      # decides nothing. The floor is never skipped: the only way past it is to say out loud that this is the small run.
-      window_floor:
-        description: 'enforce (default: set a 1920x1080 screen and fail if the 1024x700 DIP floor is not met) or measure-under-floor (the small-screen measurement, no verdict)'
+      # l493 (Main, 12:51 PM): the compact layout needs a 1024x700 DIP window. Empty (the default) is a gate run: the runner
+      # screen is set to 1920x1080 before any app launches and the job fails when the work area at this scale is under the floor.
+      # '1' is the separate measurement «تحت الحد الأدنى»: the runner's own screen is left as it is, POS_BELOW_MIN_MEASURE=1 goes
+      # to the app, and the run is named so it cannot be read as a gate run. The floor is never skipped silently: the only way
+      # past it is to say out loud that this is the small run, and then the record and the flag have to agree.
+      below_min_measure:
+        description: "1 = the «تحت الحد الأدنى» measurement (small screen, no verdict, the app is told POS_BELOW_MIN_MEASURE=1). Empty = a gate run."
         required: false
-        default: 'enforce'
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -115,14 +119,16 @@ jobs:
       - name: 'Set display scale ${{ matrix.scale }}% and the screen, then prove both in a new process (blocking: a run that is not scaled, or that cannot hold the compact window, must not pass)'
         shell: pwsh
         env:
-          POS_WINDOW_FLOOR: ${{ github.event.inputs.window_floor || 'enforce' }}
+          # a step-level if: cannot gate one variable, so the flag is turned into the switch here: below-minimum leaves the screen alone.
+          POS_WINDOW_FLOOR: ${{ github.event.inputs.below_min_measure == '1' && 'measure-under-floor' || 'enforce' }}
         run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
       - name: 'Full sweep: the layout-detail flow with its paper step, then the staff steps, then the credit block, in one dispatch (POS_LAYOUT_DETAIL)'
         shell: pwsh
         timeout-minutes: 45
         env:
           POS_LAYOUT_DETAIL: '1'
-          POS_WINDOW_FLOOR: ${{ github.event.inputs.window_floor || 'enforce' }}
+          POS_WINDOW_FLOOR: ${{ github.event.inputs.below_min_measure == '1' && 'measure-under-floor' || 'enforce' }}
+          POS_BELOW_MIN_MEASURE: ${{ github.event.inputs.below_min_measure == '1' && '1' || '' }}
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
