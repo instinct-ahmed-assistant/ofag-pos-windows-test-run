@@ -229,6 +229,7 @@ jobs:
       - name: Keep ten runs of logs and ten runs of artifacts, and report what is left
         run: |
           set -uo pipefail
+          set +e   # the runner starts every step with -e; this step reports instead of failing the run
           note() { echo "$1" >> "$GITHUB_STEP_SUMMARY"; echo "$1"; }
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/assets.tsv; then
             note "::warning::retention could not read the assets of release $TAG, so nothing was deleted"
@@ -236,7 +237,7 @@ jobs:
           fi
           note "assets before: $(wc -l < /tmp/assets.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/assets.tsv)"
           python3 - <<'PY' > /tmp/delete.tsv 2> /tmp/keep.txt
-          import re
+          import re, sys
           by_run = {}
           for line in open('/tmp/assets.tsv'):
               name, aid, size = line.rstrip('\n').split('\t')
@@ -247,9 +248,9 @@ jobs:
           newest = sorted(by_run, reverse=True)[:10]
           with_art = sorted([r for r, v in by_run.items() if any(not log for _, _, log in v)], reverse=True)[:10]
           keep = set(newest) | set(with_art)
-          print(f'kept runs (newest ten): {sorted(newest, reverse=True)}')
-          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}')
-          print(f'protect: {newest[0] if newest else 0} {newest[1] if len(newest) > 1 else 0}')
+          print(f'kept runs (newest ten): {sorted(newest, reverse=True)}', file=sys.stderr)
+          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}', file=sys.stderr)
+          print(f'protect: {newest[0] if newest else 0} {newest[1] if len(newest) > 1 else 0}', file=sys.stderr)
           for run in sorted(by_run):
               if run in keep:
                   continue
@@ -261,6 +262,7 @@ jobs:
           deleted=0; failed=0
           while IFS=$'\t' read -r name aid; do
             [ -n "${name:-}" ] || continue
+            case "$name" in *' '*) echo "not an asset name: $name"; continue;; esac
             if gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes > /dev/null 2>&1; then
               deleted=$((deleted+1))
             else
@@ -270,7 +272,7 @@ jobs:
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/after.tsv
           after=$(wc -l < /tmp/after.tsv); afterb=$(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/after.tsv)
           note "assets after: $after, bytes $afterb (deleted $deleted, delete failures $failed)"
-          protect=$(grep '^protect:' /tmp/keep.txt | awk '{print $2, $3}')
+          protect=$(grep '^protect:' /tmp/keep.txt | awk '{print $2, $3}' || true)
           lost=""
           for id in $protect; do
             [ "$id" = "0" ] && continue
