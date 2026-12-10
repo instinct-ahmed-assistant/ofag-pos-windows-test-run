@@ -132,7 +132,7 @@ jobs:
           # l496 (Main, 1:46 PM): the commit this run claims the published exe was built from. Empty means no claim, and the
           # harness then only notes what the record says. Set it when a candidate is pinned that writes build_sha, and a
           # record naming a different commit fails the block: a version number is not proof that the exe is the code.
-          POS_EXPECT_BUILD_SHA: '2c68f81c87a846cf3c8ab7d2f91b85d96d3a8d6f'
+          POS_EXPECT_BUILD_SHA: 'a701b4024bdc029b4aea97211e7631bd1720ccdb'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
           POS_CANDIDATE_TAG: 'l503-candidate'
           GITHUB_TOKEN: ${{ github.token }}
