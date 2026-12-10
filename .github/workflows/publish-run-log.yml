@@ -118,7 +118,13 @@ jobs:
               exit 1
             fi
           done < /tmp/todo.txt
-          echo "published=$ok skipped=$skipped refused=$refused"
+          one="${{ github.event.inputs.run_id || '' }}"
+          line="DISPATCH RESULT: requested='${one:-none}' published=$ok skipped=$skipped refused=$refused"
+          echo "$line"
+          echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$one" ] && [ "$ok" = "0" ] && [ "$refused" = "0" ]; then
+            echo "::warning::the requested run $one produced no asset in this cycle (skipped $skipped)"
+          fi
   publish-artifacts:
     # l488 (Main, 11:02 AM): a run's artifacts are the evidence behind its numbers, and the log alone cannot answer a question
     # that needs the entries themselves (what a "cut" on a page actually is). Same shape as the log publisher: one asset per
