@@ -53,6 +53,23 @@ function LD_MinWindow($tag,$w,$where){
 # l496 (Main, 1:02 PM): the items table's row proof. The app writes details_proof into its record; the harness reads it here,
 # prints the four numbers it carries and the keys the record actually used, and prints NOTMEASURED when the field is absent -
 # an absent field is never a pass. The reader is proved on a synthetic record before its zeroes are believed.
+# l496 (Main, 1:46 PM): a version number is not proof that the exe is the code. The record can now carry build_sha and
+# build_dirty; when it does, and this run was told which commit it expects, a different commit fails the block, because nothing
+# the build measured can be attributed to the commit the run claims. A build that does not write the field yet says so as
+# build_sha=absent and is not failed for it: the note is the record, and the first build that writes it is what starts the check.
+# build_dirty=True is printed as its own line and does not fail: a tree with uncommitted changes is a caveat for the reader,
+# not a mismatch of the sha it names.
+function LD_BuildSha($tag,$js){
+  $has=$false; $sha=''; $dirty='?'
+  try{ if($js.PSObject.Properties['build_sha']){ $has=$true; $sha=[string]$js.build_sha } }catch{}
+  try{ if($js.PSObject.Properties['build_dirty']){ $dirty=[string]$js.build_dirty } }catch{}
+  $want=([string]$env:POS_EXPECT_BUILD_SHA).Trim()
+  if(-not $has){ Say "BUILDSHA ${tag}: build_sha=absent build_dirty=$dirty - this build does not write its commit into the record, so the exe cannot be tied to a commit from the record"; return }
+  if($want -eq ''){ Say "BUILDSHA ${tag}: build_sha=$sha build_dirty=$dirty expected=not declared - no commit was declared for this run, so there is nothing to compare"; }
+  elseif($sha.Trim().ToLower() -eq $want.ToLower()){ Say "BUILDSHA ${tag}: build_sha=$sha build_dirty=$dirty expected=$want MATCH" }
+  else { Say "FAIL buildsha ${tag}: the record says build_sha=$sha and this run declares $want - the published exe is not the build this run claims, so nothing it measured can be attributed to that commit"; $script:fails++ }
+  if($dirty -match '(?i)^true$'){ Say "BUILDDIRTY ${tag}: the build says build_dirty=True - it was built from a tree with uncommitted changes, so its bytes are not the commit it names" }
+}
 function LD_DetailProofRead($dp){
   $o=[ordered]@{table='?';rows_seen='?';hidden='?';found='?';missing='?'}
   try{ foreach($k in @('table','name','grid','title')){ if($dp.PSObject.Properties[$k]){ $o.table=[string]$dp.$k; break } } }catch{}
@@ -110,6 +127,7 @@ function LD_Collect($tag){
     if($bmHas -and $bmRec){ Say "FAIL belowmin ${tag}: the record says expected_below_min=True and no POS_BELOW_MIN_MEASURE was passed - the flag and the record disagree"; $script:fails++ }
     else { Say "BELOWMIN ${tag}: flag not set; the record carries expected_below_min=$bmHas value=$bmRec" } } 
   LD_WindowAssert $tag $js
+  LD_BuildSha $tag $js
   LD_DetailProof $tag $js
   $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   # l496 (Main, 1:44 PM): the line above used to be glued to the $worst assignment with no separator, so $worst was never set
