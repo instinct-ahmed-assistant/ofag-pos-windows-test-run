@@ -184,6 +184,42 @@ function LD_HiddenLineControl($tag,$js,$live){
   Say "HIDDENLINE-SELFTEST ${tag}: control=removed_details_line_from=[$subj] entries_flipped=$flipped unreadable_before=$($live.unreadable.Count) unreadable_after=$($v.unreadable.Count) named_in_failing_list=$named control_ok=$ok"
   if(-not $ok){ Say "FAIL hiddenline ${tag}: the reader did not name [$subj] unreadable when its details line was taken off, so its verdict on the real record is not trusted"; $script:fails++ }
 }
+function LD_DetailProofGate($tag,$js,$hl){
+  # l501 (Main, 3:30 PM): the rule now lives in the app (DetailsProof.Gate) and the record carries its verdict. That verdict is the source of
+  # truth and a FAIL fails the run. The HIDDENLINE reader above stays as a cross-check on the same rule and is not a second judge: two
+  # implementations of one rule that disagree is a fault in itself, so a disagreement fails the run and says so instead of one side being
+  # taken and the other absorbed. A record that carries no gate at all is reported as gate_absent and is not a pass.
+  $g=$null; $src='details_proof_gate'
+  try{ if($js.PSObject.Properties['details_proof_gate']){ $g=$js.details_proof_gate } }catch{}
+  if($g -is [string]){ try{ if(([string]$g).Trim()){ $g=$g | ConvertFrom-Json } }catch{} }
+  if(-not $g){
+    try{ if($js.PSObject.Properties['details_proof']){ $d2=$js.details_proof; if($d2 -and $d2.PSObject.Properties['gate']){ $g=$d2.gate; $src='details_proof.gate' } } }catch{} }
+  if(-not $g){
+    Say "DPGATE ${tag} gate_absent: the record carries no details_proof_gate, so the app's own verdict for the hidden-column rule is not in the record - this is not a pass"
+    $script:notexec++
+    return }
+  $v='?'; $ap='?'; $ps='?'; $fa='?'; $ft=@()
+  try{ $v=[string]$g.verdict }catch{}
+  try{ $ap=[string]$g.applicable }catch{}
+  try{ $ps=[string]$g.passed }catch{}
+  try{ $fa=[string]$g.failed }catch{}
+  try{ if($g.PSObject.Properties['fail_tables']){ $ft=@($g.fail_tables) } }catch{}
+  $keys=''; try{ $keys=(@($g.PSObject.Properties.Name) -join ',') }catch{}
+  $ftTxt=if($ft.Count -gt 0){ ($ft -join ',') } else { 'none' }
+  Say "DPGATE ${tag}: verdict=$v applicable=$ap passed=$ps failed=$fa fail_tables=[$ftTxt] source=$src keys=[$keys]"
+  $appFail=($v -match '(?i)^fail$')
+  if($appFail){ Say "FAIL dpgate ${tag}: the app's own gate says FAIL for the hidden-column rule [$ftTxt] - a column the cashier cannot read on this window"; $script:fails++ }
+  $myFail=$false; $myN=0; $myNames=@()
+  if($hl){ $myN=$hl.unreadable.Count; $myNames=@($hl.unreadable); if($myN -gt 0){ $myFail=$true } }
+  $a=@($ft | ForEach-Object { [string]$_ } | Sort-Object)
+  $b=@($myNames | ForEach-Object { [string]$_ } | Sort-Object)
+  $namesAgree=(($a -join ',') -eq ($b -join ','))
+  $countsAgree=$true
+  if(($fa -match '^[0-9]+$') -and $hl){ if([int]$fa -ne $myN){ $countsAgree=$false } }
+  if(($appFail -ne $myFail) -or (-not $namesAgree) -or (-not $countsAgree)){
+    Say "FAIL dpgate ${tag}: the app's gate and the harness reader disagree on the same rule - app verdict=$v failed=$fa [$ftTxt] vs harness unreadable=$myN [$($myNames -join ',')]; two implementations of one rule that disagree is a fault, not a tie to be broken silently"; $script:fails++ }
+  else { Say "DPGATE ${tag} AGREE: app verdict=$v failed=$fa [$ftTxt] and the harness reader unreadable=$myN [$($myNames -join ',')] name the same tables" }
+}
 function LD_DetailProof($tag,$js){
   LD_DetailProofSelfTest $tag
   $hlist=LD_HiddenEntries $js
@@ -262,6 +298,7 @@ function LD_DetailProof($tag,$js){
     if($hl.unproven.Count -gt 0){
       Say "HIDDENLINE ${tag} NOTAPPLICABLE: $($hl.unproven.Count) grid(s) hide a column and had no realised row [$($hl.unproven -join ',')], so the rule does not apply to them - not a failure and not a missing value (Main, 3:21 PM)" }
     LD_HiddenLineControl $tag $js $hl }
+  LD_DetailProofGate $tag $js $hl
 }
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
