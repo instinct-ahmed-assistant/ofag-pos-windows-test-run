@@ -228,6 +228,28 @@ function LD_DetailProofGate($tag,$js,$hl){
   $dap='?'; $dps='?'
   if($hl){ $dap=[string]([int]$hl.distinct - [int]$hl.unproven.Count); $dps=[string]([int]$hl.distinct - [int]$hl.unreadable.Count - [int]$hl.unproven.Count) }
   Say "DPGATE ${tag}: derived_verdict=$dv derived_applicable=$dap derived_passed=$dps derived_failed=$myN derived_unreadable=$myN derived_not_applicable_no_row=$myNa derived_distinct=$myDistinct derived_unlabeled_total=$myUl derived_fail_tables=[$($myNames -join ',')] derived_from=hidden_columns"
+  # l503 (Main, 5:05 PM): a value the record says it found and did not prove is not a pass. On the l500 run the app's gate returned PASS on
+  # an entry that carried proved=0 and found=1 - a hidden column's value had been seen somewhere and no value on that window was proved to be
+  # drawn, and the run still read green. So the record's own two numbers are checked here, and this rule fires even when the gate says PASS and
+  # even when the two implementations agree: a value that is found and not proved does not pass. The table that carries it is named from
+  # hidden_columns, because the gate's numbers are totals with no names beside them, and the line says so instead of implying the gate named it.
+  $dpe=@()
+  try{ if($js.PSObject.Properties['details_proof']){ $d0=$js.details_proof
+      if($d0 -is [string]){ try{ if(([string]$d0).Trim()){ $d0=$d0 | ConvertFrom-Json } }catch{} }
+      if($d0){ try{ if($d0.PSObject.Properties['tables']){ $dpe=@($d0.tables) } else { $dpe=@($d0) } }catch{ $dpe=@() } } } }catch{}
+  $pi=0
+  foreach($e in $dpe){
+    $pi++
+    $pv=$null; $fv=$null
+    try{ if($e.PSObject.Properties['proved']){ $t=0; if([int]::TryParse([string]$e.proved,[ref]$t)){ $pv=$t } } }catch{}
+    try{ if($e.PSObject.Properties['found']){ $t=0; if([int]::TryParse([string]$e.found,[ref]$t)){ $fv=$t } } }catch{}
+    if(($null -eq $pv) -or ($null -eq $fv)){ Say "PROVEDCHECK ${tag} entry $pi NOTREAD: the record carries no numeric proved/found pair on this entry, so the proved rule was not applied to it - this is not a pass"; $script:notexec++; continue }
+    $pn=if($myNames.Count -gt 0){ $myNames -join ',' } else { 'unnamed' }
+    $uv='no'; if(($pv -eq 0) -and ($fv -gt 0)){ $uv='yes' }
+    Say "PROVEDCHECK ${tag} entry $pi proved=$pv found=$fv unproved=$uv fail_tables=[$pn] named_from=hidden_columns"
+    if(($pv -eq 0) -and ($fv -gt 0)){
+      Say "FAIL dpgate ${tag}: PROVED-0 proved=0 found=$fv - the record found a hidden column's value and proved none of them, so no value on this window is guaranteed to be readable; the app's gate returned verdict=$v [$ftTxt] and that verdict does not pass this record [tables=$pn from hidden_columns]"; $script:fails++ }
+  }
   $a=@($ft | ForEach-Object { [string]$_ } | Sort-Object)
   $b=@($myNames | ForEach-Object { [string]$_ } | Sort-Object)
   $namesAgree=(($a -join ',') -eq ($b -join ','))
