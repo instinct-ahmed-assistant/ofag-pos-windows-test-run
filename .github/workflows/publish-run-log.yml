@@ -15,8 +15,14 @@ name: "Run log published"
 # reads, which holds sha256 hashes and the kind of each entry, and applies the guard's own normalisation and token pattern. A list
 # of the literal values in this file would itself have been the leak the guard exists to stop.
 on:
-  schedule:
-    - cron: '13,43 * * * *'
+  # l493 (Main, 12:22): the cron that used to live here never fired once. The API shows zero runs with event=schedule for this
+  # repository, so every publication so far was a manual dispatch, and a trigger that does not fire is worse than no trigger
+  # because it reads as automation. This fires on the sweep finishing instead. It names the workflow by its stable name, which
+  # is why the sweep's version moved from `name:` to `run-name:`: a name that carries the version breaks this trigger at every
+  # pin, which is the reason the clock was chosen in the first place.
+  workflow_run:
+    workflows: ["POS FULL SWEEP"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
@@ -54,7 +60,7 @@ jobs:
         id: pick
         run: |
           set -euo pipefail
-          one="${{ github.event.inputs.run_id || '' }}"
+          one="${{ github.event.inputs.run_id || github.event.workflow_run.id || '' }}"
           if [ -n "$one" ]; then
             echo "$one" > /tmp/todo.txt
           else
@@ -118,7 +124,7 @@ jobs:
               exit 1
             fi
           done < /tmp/todo.txt
-          one="${{ github.event.inputs.run_id || '' }}"
+          one="${{ github.event.inputs.run_id || github.event.workflow_run.id || '' }}"
           line="DISPATCH RESULT: requested='${one:-none}' published=$ok skipped=$skipped refused=$refused"
           echo "$line"
           echo "- $line" >> "$GITHUB_STEP_SUMMARY"
@@ -144,7 +150,7 @@ jobs:
       - name: Publish each artifact, and prove each link with no token
         run: |
           set -euo pipefail
-          one="${{ github.event.inputs.run_id || '' }}"
+          one="${{ github.event.inputs.run_id || github.event.workflow_run.id || '' }}"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > /tmp/have.txt
           if [ -n "$one" ]; then
             printf '%s\n' "$one" > /tmp/runs.txt

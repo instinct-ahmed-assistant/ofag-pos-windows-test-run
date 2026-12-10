@@ -1,4 +1,5 @@
-name: "POS FULL SWEEP on the l493 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the child-cut detector (report-only), the forced-failure step (report-only) and the Pane reader in the harness (manual run, synthetic data only)"
+name: "POS FULL SWEEP"
+run-name: "POS FULL SWEEP on the l493 CANDIDATE bytes: layout-detail, print, staff and credit in one dispatch, with the child-cut detector (report-only), the forced-failure step (report-only) and the Pane reader in the harness (manual run, synthetic data only)"
 on:
   workflow_dispatch:
     inputs:
