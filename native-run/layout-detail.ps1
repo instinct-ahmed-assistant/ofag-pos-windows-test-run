@@ -99,17 +99,18 @@ function LD_BuildSha($tag,$js){
     Say "FAIL builddirty ${tag}: a dirty build cannot match any commit, so this run's numbers cannot be attributed to code"; $script:fails++ }
 }
 function LD_DetailProofRead($dp){
-  $o=[ordered]@{table='?';rows_seen='?';hidden='?';found='?';missing='?'}
-  try{ foreach($k in @('table','name','grid','title')){ if($dp.PSObject.Properties[$k]){ $o.table=[string]$dp.$k; break } } }catch{}
-  try{ foreach($k in @('rows_seen','hidden','found','missing')){ if($dp.PSObject.Properties[$k]){ $o[$k]=[string]$dp.$k } } }catch{}
+  $o=[ordered]@{grids_with_hidden_columns='?';proved='?';found='?';missing='?';no_row='?';duplicate_grids='?';grids_measured_more_than_once='?';rule=''}
+  foreach($k in @('grids_with_hidden_columns','proved','found','missing','no_row','duplicate_grids','grids_measured_more_than_once')){
+    try{ if($dp.PSObject.Properties[$k]){ $o[$k]=[string]$dp.$k } }catch{} }
+  try{ if($dp.PSObject.Properties['rule']){ $o.rule=[string]$dp.rule } }catch{}
   return $o
 }
 function LD_DetailProofSelfTest($tag){
-  $syn=[pscustomobject]@{table='SYNTHETIC';rows_seen=7;hidden=2;found=5;missing=0}
+  $syn=[pscustomobject]@{grids_with_hidden_columns=6;proved=6;found=5;missing=0;no_row=0;duplicate_grids=3;rule='synthetic'}
   $r=LD_DetailProofRead $syn
-  $ok=(([string]$r.rows_seen -eq '7') -and ([string]$r.hidden -eq '2') -and ([string]$r.found -eq '5') -and ([string]$r.missing -eq '0'))
-  Say "DETAILSPROOF-SELFTEST ${tag}: reader_ok=$ok rows_seen=$($r.rows_seen) hidden=$($r.hidden) found=$($r.found) missing=$($r.missing) - a synthetic record of 7/2/5/0 read back as those four numbers"
-  if(-not $ok){ Say "FAIL detailsproof ${tag}: the reader did not read a synthetic record, so its zeroes on the real one are not trusted"; $script:fails++ }
+  $ok=(([string]$r.grids_with_hidden_columns -eq '6') -and ([string]$r.missing -eq '0') -and ([string]$r.duplicate_grids -eq '3'))
+  Say "DETAILSPROOF-SELFTEST ${tag}: reader_ok=$ok grids_with_hidden_columns=$($r.grids_with_hidden_columns) missing=$($r.missing) duplicate_grids=$($r.duplicate_grids) - a synthetic record of 6 hidden, 0 missing, 3 repeated read back as those numbers"
+  if(-not $ok){ Say "FAIL detailsproof ${tag}: the reader did not read a synthetic record, so its numbers on the real one are not trusted"; $script:fails++ }
 }
 function LD_DetailProof($tag,$js){
   LD_DetailProofSelfTest $tag
@@ -123,10 +124,27 @@ function LD_DetailProof($tag,$js){
   foreach($d in $items){
     $i++
     $r=LD_DetailProofRead $d
+    # every scalar the record carries is printed as it is named there, so a renamed field is visible instead of silently '?'
+    $parts=@(); try{ foreach($pp in @($d.PSObject.Properties)){ if($pp.Name -eq 'rule'){ continue }; if($pp.Value -is [System.Array]){ continue }; $parts+="$($pp.Name)=$($pp.Value)" } }catch{}
+    Say "DETAILSPROOF ${tag} SUMMARY entry $i $($parts -join ' ')"
+    Say "DETAILSPROOF ${tag} DUPCOUNTS entry $i duplicate_grids=$($r.duplicate_grids) grids_measured_more_than_once=$($r.grids_measured_more_than_once)"
     $keys=''; try{ $keys=(@($d.PSObject.Properties.Name) -join ',') }catch{}
-    Say "DETAILSPROOF ${tag} entry $i table=[$($r.table)] rows_seen=$($r.rows_seen) hidden=$($r.hidden) found=$($r.found) missing=$($r.missing) keys=[$keys] full=$($d | ConvertTo-Json -Compress -Depth 6)"
+    Say "DETAILSPROOF ${tag} FULL entry $i keys=[$keys] rule=[$($r.rule)] full=$($d | ConvertTo-Json -Compress -Depth 6)"
+    $list=$null
+    foreach($nk in @('duplicates','duplicate_list','duplicate_tables','repeated','repeated_grids','grids','tables')){
+      try{ if($d.PSObject.Properties[$nk] -and ($d.$nk -isnot [string])){ $list=@($d.$nk); break } }catch{} }
+    if($list -and $list.Count -gt 0){
+      foreach($e in $list){
+        $g=''; $ps=''; $ch=''; $dl=''; $tk=''
+        try{ $g=[string]$e.grid }catch{}
+        try{ $ps=[string]$e.passes }catch{}
+        try{ $ch=[string]$e.columns_hidden }catch{}
+        try{ $dl=[string]$e.details_line }catch{}
+        try{ $tk=[string]$e.taken }catch{}
+        Say "HIDDENDUP ${tag} table=[$g] passes=[$ps] columns_hidden=[$ch] details_line=[$dl] taken=[$tk] full=$($e | ConvertTo-Json -Compress -Depth 4)" } }
+    elseif($r.duplicate_grids -match '^[0-9]+$' -and [int]$r.duplicate_grids -gt 0){
+      Say "HIDDENDUP ${tag} NOTMEASURED: duplicate_grids=$($r.duplicate_grids) and the record carries no per-table list of repeated grids, so which tables repeated is not readable from the record" }
   }
-  Say "DETAILSPROOF ${tag}: entries=$($items.Count) read from the record's own details_proof field"
 }
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
