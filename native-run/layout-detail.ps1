@@ -122,13 +122,17 @@ function LD_HiddenEntries($js){
   $out=@()
   foreach($e in $h){
     if(-not $e){ continue }
-    $win=''; $grid=''; $dl='?'; $hid=@(); $rs='?'; $fd='?'; $mi='?'; $nv='?'
+    $win=''; $grid=''; $dl='?'; $hid=@(); $rs='?'; $fd='?'; $mi='?'; $nv='?'; $ul='?'; $ln=''
     try{ $win=[string]$e.window }catch{}
     try{ $grid=[string]$e.grid }catch{}
     try{ $dl=[string]$e.details_line }catch{}
     try{ if($e.PSObject.Properties['hidden']){ $hid=@($e.hidden) } }catch{}
-    try{ $p=$e.details_proof; if($p){ $rs=[string]$p.rows_seen; $fd=[string]$p.found; $mi=[string]$p.missing; $nv=[string]$p.no_value } }catch{}
-    $out+=[pscustomobject]@{window=$win;grid=$grid;hidden=$hid;details_line=$dl;rows_seen=$rs;found=$fd;missing=$mi;no_value=$nv} }
+    try{ $p=$e.details_proof; if($p){ $rs=[string]$p.rows_seen; $fd=[string]$p.found; $mi=[string]$p.missing; $nv=[string]$p.no_value
+      # l502 (Main, 3:40 PM): the l500 record also counts a value drawn without its header apart (found_unlabeled) and keeps the drawn
+      # line's own text. Both are read here so the log carries them and neither a renamed field nor an absent one can pass silently.
+      if($p.PSObject.Properties['found_unlabeled']){ $ul=[string]$p.found_unlabeled } elseif($p.PSObject.Properties['unlabeled']){ $ul=[string]$p.unlabeled }
+      if($p.PSObject.Properties['line']){ $ln=[string]$p.line } } }catch{}
+    $out+=[pscustomobject]@{window=$win;grid=$grid;hidden=$hid;details_line=$dl;rows_seen=$rs;found=$fd;missing=$mi;no_value=$nv;unlabeled=$ul;line=$ln} }
   return $out
 }
 function LD_HiddenVerdict($entries){
@@ -145,10 +149,12 @@ function LD_HiddenVerdict($entries){
     $rs=0; [void][int]::TryParse([string]$take.rows_seen,[ref]$rs)
     $drawn=([string]$take.details_line -match '(?i)^true$')
     $v='readable'
-    if($mi -gt 0){ $v='unreadable'; $unreadable+=[string]$take.grid }
-    elseif($hid.Count -gt 0 -and -not $drawn){
-      if($rs -gt 0){ $v='unreadable'; $unreadable+=[string]$take.grid } else { $v='unproven'; $unproven+=[string]$take.grid } }
-    $rows+=[pscustomobject]@{grid=[string]$take.grid;passes=$g.Count;hidden=($hid -join '|');details_line=[string]$take.details_line;rows_seen=[string]$take.rows_seen;found=[string]$take.found;missing=[string]$take.missing;no_value=[string]$take.no_value;verdict=$v} }
+    # a table with no realised row cannot show whether it draws the line, so the rule does not apply to it (Main, 3:21 PM).
+    if($rs -eq 0){ $v='not_applicable'; $unproven+=[string]$take.grid }
+    elseif($mi -gt 0){ $v='unreadable'; $unreadable+=[string]$take.grid }
+    elseif($hid.Count -gt 0 -and -not $drawn){ $v='unreadable'; $unreadable+=[string]$take.grid }
+    $ulN=0; [void][int]::TryParse([string]$take.unlabeled,[ref]$ulN)
+    $rows+=[pscustomobject]@{grid=[string]$take.grid;passes=$g.Count;hidden=($hid -join '|');details_line=[string]$take.details_line;rows_seen=[string]$take.rows_seen;found=[string]$take.found;missing=[string]$take.missing;no_value=[string]$take.no_value;unlabeled=[string]$take.unlabeled;line=[string]$take.line;verdict=$v} }
   return [pscustomobject]@{distinct=$by.Count;unreadable=@($unreadable);unproven=@($unproven);rows=$rows}
 }
 function LD_HiddenLine($tag,$js){
@@ -156,11 +162,14 @@ function LD_HiddenLine($tag,$js){
   if($entries.Count -eq 0){ return $null }
   $v=LD_HiddenVerdict $entries
   foreach($r in $v.rows){
-    Say "HIDDENLINE ${tag} grid=$($r.grid) passes=$($r.passes) hidden=[$($r.hidden)] details_line=$($r.details_line) rows_seen=$($r.rows_seen) found=$($r.found) missing=$($r.missing) no_value=$($r.no_value) verdict=$($r.verdict)" }
+    $lt=[string]$r.line; $lc=$lt.Length
+    if($lc -gt 120){ $lt=$lt.Substring(0,120)+'...' }
+    Say "HIDDENLINE ${tag} grid=$($r.grid) passes=$($r.passes) hidden=[$($r.hidden)] details_line=$($r.details_line) rows_seen=$($r.rows_seen) found=$($r.found) missing=$($r.missing) no_value=$($r.no_value) unlabeled=$($r.unlabeled) line_chars=$lc line=[$lt] verdict=$($r.verdict)" }
   $u=if($v.unreadable.Count -gt 0){ $v.unreadable -join ',' } else { 'none' }
   $n=if($v.unproven.Count -gt 0){ $v.unproven -join ',' } else { 'none' }
   $w=if($v.unreadable.Count -gt 0){ 'FAIL' } elseif($v.unproven.Count -gt 0){ 'PASS-WITH-NOT-APPLICABLE' } else { 'PASS' }
-  Say "HIDDENLINE ${tag} SUMMARY distinct_grids=$($v.distinct) readable=$($v.distinct - $v.unreadable.Count - $v.unproven.Count) unreadable=$($v.unreadable.Count) [$u] not_applicable_no_row=$($v.unproven.Count) [$n] -> $w"
+  $ulT=0; foreach($r in $v.rows){ $x=0; [void][int]::TryParse([string]$r.unlabeled,[ref]$x); $ulT=$ulT+$x }
+  Say "HIDDENLINE ${tag} SUMMARY distinct_grids=$($v.distinct) readable=$($v.distinct - $v.unreadable.Count - $v.unproven.Count) unreadable=$($v.unreadable.Count) [$u] not_applicable_no_row=$($v.unproven.Count) [$n] unlabeled_total=$ulT -> $w"
   return $v
 }
 function LD_HiddenLineControl($tag,$js,$live){
@@ -211,12 +220,14 @@ function LD_DetailProofGate($tag,$js,$hl){
   if($appFail){ Say "FAIL dpgate ${tag}: the app's own gate says FAIL for the hidden-column rule [$ftTxt] - a column the cashier cannot read on this window"; $script:fails++ }
   # l501b (Main, 3:36 PM): the record's numbers and the numbers this reader derives are printed on separate lines under separate names, so a
   # difference between the two implementations is readable straight from the log without opening the record.
-  $myFail=$false; $myN=0; $myNames=@(); $myDistinct='?'; $myNa=0
-  if($hl){ $myN=$hl.unreadable.Count; $myNames=@($hl.unreadable); $myNa=$hl.unproven.Count; $myDistinct=[string]$hl.distinct; if($myN -gt 0){ $myFail=$true } }
+  $myFail=$false; $myN=0; $myNames=@(); $myDistinct='?'; $myNa=0; $myUl=0
+  if($hl){ $myN=$hl.unreadable.Count; $myNames=@($hl.unreadable); $myNa=$hl.unproven.Count; $myDistinct=[string]$hl.distinct
+    foreach($rr in $hl.rows){ $x=0; [void][int]::TryParse([string]$rr.unlabeled,[ref]$x); $myUl=$myUl+$x }
+    if($myN -gt 0){ $myFail=$true } }
   $dv=if($myFail){'FAIL'}else{'PASS'}
   $dap='?'; $dps='?'
   if($hl){ $dap=[string]([int]$hl.distinct - [int]$hl.unproven.Count); $dps=[string]([int]$hl.distinct - [int]$hl.unreadable.Count - [int]$hl.unproven.Count) }
-  Say "DPGATE ${tag}: derived_verdict=$dv derived_applicable=$dap derived_passed=$dps derived_unreadable=$myN derived_not_applicable_no_row=$myNa derived_distinct=$myDistinct derived_fail_tables=[$($myNames -join ',')] derived_from=hidden_columns"
+  Say "DPGATE ${tag}: derived_verdict=$dv derived_applicable=$dap derived_passed=$dps derived_failed=$myN derived_unreadable=$myN derived_not_applicable_no_row=$myNa derived_distinct=$myDistinct derived_unlabeled_total=$myUl derived_fail_tables=[$($myNames -join ',')] derived_from=hidden_columns"
   $a=@($ft | ForEach-Object { [string]$_ } | Sort-Object)
   $b=@($myNames | ForEach-Object { [string]$_ } | Sort-Object)
   $namesAgree=(($a -join ',') -eq ($b -join ','))
