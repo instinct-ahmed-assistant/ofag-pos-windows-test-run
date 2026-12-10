@@ -15,15 +15,50 @@ function LD_MinWindow($tag,$w,$where){
   try{ $ww=[int]$w.window_size.w; $wh=[int]$w.window_size.h }catch{}
   try{ $aw=[int]$w.work_area.w; $ah=[int]$w.work_area.h }catch{}
   try{ $sc=[int]$w.scale }catch{}
-  if($ww -le 0 -or $wh -le 0){ Say "WINDOWMIN ${tag} ${where} NOTMEASURED: the record carries no window_size, so the floor cannot be checked"; return }
+  if($ww -le 0 -or $wh -le 0){ Say "WINDOWASSERT ${tag} ${where} NOTMEASURED: the record carries no window_size, so the floor cannot be checked"; return }
+  $dw=[math]::Max(0,($script:MinWinW-$ww)); $dh=[math]::Max(0,($script:MinWinH-$wh))
   $ok=($ww -ge $script:MinWinW -and $wh -ge $script:MinWinH)
   $room=($aw -ge $script:MinWinW -and $ah -ge $script:MinWinH)
-  $verdict='honours_min=True'; if(-not $ok){ $verdict='honours_min=False' }
+  $hm='honours_min=True'; if(-not $ok){ $hm='honours_min=False' }
   $roomTxt='room=True'; if(-not $room){ $roomTxt='room=False' }
-  if($ok){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict"
-    if($script:BelowMin){ Say "FAIL belowmin ${tag} ${where} scale=$sc window=${ww}x${wh} is at or above the $($script:MinWinW)x$($script:MinWinH) floor in a run named BELOW MINIMUM MEASUREMENT - the label and the measurement disagree"; $script:fails++ } }
-  elseif($script:MinWinOnly){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict label=«تحت الحد الأدنى» - the under-the-floor measurement, not a verdict" }
-  else { Say "FAIL windowmin ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict - the window is under the floor the compact layout needs, so this block cannot judge it"; $script:fails++ }
+  Say "WINDOWASSERT ${tag} ${where} scale=$sc declared=$($script:MinWinW)x$($script:MinWinH) actual=${ww}x${wh} shortfall=${dw}x${dh} work_area=${aw}x${ah} $roomTxt $hm"
+  if($ok){
+    if($script:BelowMin){ Say "FAIL belowmin ${tag} ${where} scale=$sc actual=${ww}x${wh} is at or above the declared $($script:MinWinW)x$($script:MinWinH) floor in a run named BELOW MINIMUM MEASUREMENT - the label and the measurement disagree"; $script:fails++ } }
+  elseif($script:MinWinOnly){ Say "BELOWMIN ${tag} ${where} scale=$sc actual=${ww}x${wh} shortfall=${dw}x${dh} label=«تحت الحد الأدنى» - the under-the-floor measurement, not a verdict" }
+  else { Say "FAIL windowmin ${tag} ${where} scale=$sc declared=$($script:MinWinW)x$($script:MinWinH) actual=${ww}x${wh} shortfall=${dw}x${dh} - the window is under the floor the compact layout needs, so this block cannot judge it"; $script:fails++ }
+}
+# l496 (Main, 1:02 PM): the items table's row proof. The app writes details_proof into its record; the harness reads it here,
+# prints the four numbers it carries and the keys the record actually used, and prints NOTMEASURED when the field is absent -
+# an absent field is never a pass. The reader is proved on a synthetic record before its zeroes are believed.
+function LD_DetailProofRead($dp){
+  $o=[ordered]@{table='?';rows_seen='?';hidden='?';found='?';missing='?'}
+  try{ foreach($k in @('table','name','grid','title')){ if($dp.PSObject.Properties[$k]){ $o.table=[string]$dp.$k; break } } }catch{}
+  try{ foreach($k in @('rows_seen','hidden','found','missing')){ if($dp.PSObject.Properties[$k]){ $o[$k]=[string]$dp.$k } } }catch{}
+  return $o
+}
+function LD_DetailProofSelfTest($tag){
+  $syn=[pscustomobject]@{table='SYNTHETIC';rows_seen=7;hidden=2;found=5;missing=0}
+  $r=LD_DetailProofRead $syn
+  $ok=(([string]$r.rows_seen -eq '7') -and ([string]$r.hidden -eq '2') -and ([string]$r.found -eq '5') -and ([string]$r.missing -eq '0'))
+  Say "DETAILSPROOF-SELFTEST ${tag}: reader_ok=$ok rows_seen=$($r.rows_seen) hidden=$($r.hidden) found=$($r.found) missing=$($r.missing) - a synthetic record of 7/2/5/0 read back as those four numbers"
+  if(-not $ok){ Say "FAIL detailsproof ${tag}: the reader did not read a synthetic record, so its zeroes on the real one are not trusted"; $script:fails++ }
+}
+function LD_DetailProof($tag,$js){
+  LD_DetailProofSelfTest $tag
+  $dp=$null
+  try{ if($js.PSObject.Properties['details_proof']){ $dp=$js.details_proof } }catch{}
+  if($dp -is [string]){ try{ if(([string]$dp).Trim()){ $dp=$dp | ConvertFrom-Json } }catch{} }
+  if(-not $dp){ Say "DETAILSPROOF ${tag} NOTMEASURED: the record carries no details_proof field, so the items table's row proof was not read and its absence is not a pass"; return }
+  $items=@($dp)
+  try{ if($dp.PSObject.Properties['tables']){ $items=@($dp.tables) } }catch{}
+  $i=0
+  foreach($d in $items){
+    $i++
+    $r=LD_DetailProofRead $d
+    $keys=''; try{ $keys=(@($d.PSObject.Properties.Name) -join ',') }catch{}
+    Say "DETAILSPROOF ${tag} entry $i table=[$($r.table)] rows_seen=$($r.rows_seen) hidden=$($r.hidden) found=$($r.found) missing=$($r.missing) keys=[$keys] full=$($d | ConvertTo-Json -Compress -Depth 6)"
+  }
+  Say "DETAILSPROOF ${tag}: entries=$($items.Count) read from the record's own details_proof field"
 }
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
@@ -49,7 +84,8 @@ function LD_Collect($tag){
     else { Say "BELOWMIN ${tag}: flag=1 and the record says expected_below_min=True, so this run is the under-the-floor measurement" } }
   else {
     if($bmHas -and $bmRec){ Say "FAIL belowmin ${tag}: the record says expected_below_min=True and no POS_BELOW_MIN_MEASURE was passed - the flag and the record disagree"; $script:fails++ }
-    else { Say "BELOWMIN ${tag}: flag not set; the record carries expected_below_min=$bmHas value=$bmRec" } } $worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
+    else { Say "BELOWMIN ${tag}: flag not set; the record carries expected_below_min=$bmHas value=$bmRec" } } 
+  LD_DetailProof $tag $js$worst=Join-Path $dest 'worst-pages'; $allp=Join-Path $dest 'all-pages'; $dashp=Join-Path $dest 'dashboard-pages'
   foreach($d in $dest,$worst,$allp,$dashp){ New-Item -ItemType Directory -Force -Path $d | Out-Null }
   Copy-Item $lf (Join-Path $dest 'layout-sweep.json') -Force
   if(Test-Path $ld){ Copy-Item -Path "$ld\*.png" -Destination $allp -Force -ErrorAction SilentlyContinue }

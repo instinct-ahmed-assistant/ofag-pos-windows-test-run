@@ -1,0 +1,3 @@
+
+# app bytes never belong in this tree: the harness downloads the released candidate at run time
+POS-*.zip
