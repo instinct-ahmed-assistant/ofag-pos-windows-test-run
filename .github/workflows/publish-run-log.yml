@@ -210,3 +210,67 @@ jobs:
             done < <(jq -r '.artifacts[] | select(.expired==false) | "\(.id)\t\(.name)\t\(.size_in_bytes)"' /tmp/arts.json)
           done < /tmp/runs.txt
           echo "artifacts published=$ok already=$have refused=$refused skipped=$skipped"
+  retention:
+    # l488 (Main, 11:12 PM... 11:12 AM): 41 assets and 117 MB after a day of publishing, because a layout artifact is 25 MB per
+    # run. Keep two buckets of ten run ids and delete the assets of every other run: the ten newest runs, so the log of a recent
+    # run stays readable, and the ten newest runs that left artifacts behind, because the newest ten overall are the publisher
+    # and the guard, which leave none, and a single bucket would delete the sweep run whose evidence is being read. Then prove
+    # every link that survives still answers 200 with no token.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [publish, publish-artifacts]
+    if: always()
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: run-logs
+    steps:
+      - name: Keep ten runs of logs and ten runs of artifacts, and prove what is left
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/assets.tsv
+          echo "assets before: $(wc -l < /tmp/assets.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/assets.tsv)"
+          python3 - <<'PY' > /tmp/delete.tsv
+          import re
+          by_run = {}
+          for line in open('/tmp/assets.tsv'):
+              name, aid, size = line.rstrip('\n').split('\t')
+              m = re.match(r'run-(\d+)-', name)
+              if not m:
+                  continue
+              by_run.setdefault(int(m.group(1)), []).append((name, aid, name.endswith('-logs.txt')))
+          newest = sorted(by_run, reverse=True)[:10]
+          with_art = sorted([r for r, v in by_run.items() if any(not log for _, _, log in v)], reverse=True)[:10]
+          keep = set(newest) | set(with_art)
+          print(f'kept runs (newest ten): {sorted(newest, reverse=True)}', file=__import__('sys').stderr)
+          print(f'kept runs (newest ten with artifacts): {sorted(with_art, reverse=True)}', file=__import__('sys').stderr)
+          for run in sorted(by_run):
+              if run in keep:
+                  continue
+              for name, aid, log in by_run[run]:
+                  print(f'{name}\t{aid}')
+          PY
+          echo "assets to delete: $(wc -l < /tmp/delete.tsv)"
+          while IFS=$'\t' read -r name aid; do
+            [ -n "${name:-}" ] || continue
+            gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes > /dev/null
+          done < /tmp/delete.tsv
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name)\t\(.id)\t\(.size)"' > /tmp/after.tsv
+          echo "assets after: $(wc -l < /tmp/after.tsv), bytes $(awk -F'\t' '{s+=$3} END {print s+0}' /tmp/after.tsv)"
+          python3 - <<'PY'
+          import re, subprocess
+          rows = [l.rstrip('\n').split('\t') for l in open('/tmp/after.tsv')]
+          runs = sorted({int(re.match(r'run-(\d+)-', n).group(1)) for n, _, _ in rows if re.match(r'run-(\d+)-', n)}, reverse=True)
+          print(f'runs left: {len(runs)} -> {runs}')
+          newest = sorted(int(re.match(r'run-(\d+)-', n).group(1)) for n, _, _ in [])
+          assert runs, 'retention left nothing behind'
+          print(f'newest run kept: {runs[0]}, second: {runs[1] if len(runs) > 1 else "none"}')
+          PY
+          bad=0; n=0
+          while IFS=$'\t' read -r name aid size; do
+            [ -n "${name:-}" ] || continue
+            n=$((n+1))
+            code=$(curl -sI -o /dev/null -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name")
+            [ "$code" = "200" ] || { echo "::error::$name answers $code without a token after retention"; bad=$((bad+1)); }
+          done < /tmp/after.tsv
+          echo "checked $n remaining assets without a token, non-200: $bad"
+          [ "$bad" = "0" ]
