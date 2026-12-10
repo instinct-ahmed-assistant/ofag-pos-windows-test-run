@@ -36,6 +36,12 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/rel.json
           echo "assets on $tag:"
           jq -r '.assets[] | "  \(.name) \(.size) bytes"' /tmp/rel.json
+          # A release that is not a candidate (the rolling run-logs release, for one) has no candidate zip to alias, and that is
+          # not a fault: only a tag that names a candidate must carry one.
+          case "$tag" in
+            *-candidate) : ;;
+            *) echo "$tag is not a candidate release, so the stable download name does not apply to it"; exit 0 ;;
+          esac
           hashed=$(jq -r '[.assets[].name
                            | select(startswith("POS-") and endswith(".zip"))
                            | select(contains("TRIAL-candidate-win-x64"))
