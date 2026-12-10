@@ -142,8 +142,15 @@ function LD_HiddenVerdict($entries){
   $rows=@(); $unreadable=@(); $unproven=@()
   foreach($k in @($by.Keys)){
     $g=@($by[$k])
+    # l503d (Main, 5:47 PM): the pass whose details line was drawn is taken first; when no pass drew one, the pass with a realised row is
+    # taken next, because the rule is about a table that hid a column AND has a row. Taking the first entry instead let a duplicate's empty
+    # pass stand for the whole table: on run 48576235476 the control took SuppliersGrid's rows_seen=0 pass, read not_applicable where it had
+    # to read unreadable, and the control reported itself failed. The record's own two entries are [rows_seen=0 details_line=False,
+    # rows_seen=1 details_line=True] in that order, so the first entry was the empty one.
     $take=$g[0]
     foreach($x in $g){ if([string]$x.details_line -match '(?i)^true$'){ $take=$x; break } }
+    if(-not ([string]$take.details_line -match '(?i)^true$')){
+      foreach($x in $g){ $r0=0; [void][int]::TryParse([string]$x.rows_seen,[ref]$r0); if($r0 -gt 0){ $take=$x; break } } }
     $hid=@($take.hidden)
     $mi=0; [void][int]::TryParse([string]$take.missing,[ref]$mi)
     $rs=0; [void][int]::TryParse([string]$take.rows_seen,[ref]$rs)
@@ -227,7 +234,10 @@ function LD_ProvedSelftest($tag){
   # fires and its silence would read as agreement. So the same rule is run here on a synthetic record that carries proved=0 and found=1 with one
   # grid whose details line was not drawn, and the control is met only when it fires and names that grid. A control that does not fire counts as
   # not executed, never as a pass.
-  $synHc=@([pscustomobject]@{grid='SyntheticGrid';details_line=$false;rows_seen='1';hidden=@('synthetic');details_proof=[pscustomobject]@{found='0';missing='0';no_value='1'}})
+  $synHc=@([pscustomobject]@{grid='SyntheticGrid';details_line=$false;hidden=@('synthetic');details_proof=[pscustomobject]@{rows_seen='1';found='0';missing='0';no_value='1'}})
+  # l503d (Main, 5:47 PM): rows_seen lives inside details_proof in the record, and the reader reads it from there. Written on the entry
+  # instead it was read as absent, the grid came back not_applicable, and the control failed on its own bookkeeping rather than on the rule
+  # (run 48576235476 printed unreadable_from_hidden_columns=[] for this reason).
   $hv=LD_HiddenVerdict (LD_HiddenEntries ([pscustomobject]@{hidden_columns=$synHc}))
   $syn=[pscustomobject]@{details_proof=[pscustomobject]@{grids_with_hidden_columns='1';proved='0';found='1';missing='0';no_row='0'};hidden_columns=$synHc}
   $r=LD_ProvedRule 'SELFTEST' $syn @($hv.unreadable)
