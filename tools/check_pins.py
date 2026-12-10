@@ -4,8 +4,10 @@
 l181: every workflow's -Zip / -ExpectZipSha / -ExpectExeSha must match the real zip and the exe inside it.
 l493: narrowed. The guard checks the fields that steer a download and nothing else: -Zip, the inline $pinZip / $exePin,
       -ExpectZipSha, -ExpectExeSha, and -ExpectSeedSha / -ExpectSnapSha against the exe each one names. A 64-hex value
-      anywhere else in a workflow is still a failure, except on a line marked [HISTORICAL-SHA-BLOCK], which is the record of
-      an older candidate: that record is evidence, and a guard that deletes evidence to stay green is eating what it protects.
+      anywhere else in a workflow is still a failure, except the exact values named by a [HISTORICAL-SHA-BLOCK: ...] marker,
+      which is the record of an older candidate: that record is evidence, and a guard that deletes evidence to stay green is
+      eating what it protects. The marker exempts the values it names, not the whole line, so a pin dropped on a record line is
+      still checked.
 
 Usage: check_pins.py ROOT [--fix]
 Exit:  0 all pins match, 1 a pin disagrees or a stray 64-hex value sits outside the record.
@@ -14,7 +16,7 @@ import sys, os, re, glob, zipfile, hashlib
 
 root = sys.argv[1]
 fix = "--fix" in sys.argv
-RECORD = "[HISTORICAL-SHA-BLOCK]"
+RECORD = re.compile(r'\[HISTORICAL-SHA-BLOCK:([^\]]*)\]')
 HEX = re.compile(r'(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])')
 PIN = re.compile(r'-Expect(Zip|Exe|Seed|Snap)Sha\s+([0-9a-fA-F]{64})')
 INLINE = re.compile(r"\$(pinZip|zipPin|pinExe|exePin)\s*=\s*'([0-9a-fA-F]{64})'")
@@ -33,8 +35,14 @@ for wf in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")))
     t = open(wf, encoding="utf-8").read()
     name = os.path.basename(wf)
     last = None
-    record_lines = {i for i, l in enumerate(t.split("\n")) if RECORD in l}
-    exempt += sum(len(HEX.findall(t.split("\n")[i])) for i in record_lines)
+    # a record line exempts the exact values the marker names and nothing else, so a pin dropped on that line is still checked
+    record_lines, record_values = set(), set()
+    for i, l in enumerate(t.split("\n")):
+        m = RECORD.search(l)
+        if m:
+            record_lines.add(i)
+            record_values |= {h.lower() for h in HEX.findall(m.group(1))}
+    exempt += len(record_values)
     for m in re.finditer(r'-Zip\s+\./(\S+\.zip)', t):
         zp = os.path.join(root, m.group(1))
         if not os.path.exists(zp):
@@ -77,9 +85,9 @@ for wf in sorted(glob.glob(os.path.join(root, ".github", "workflows", "*.yml")))
             if sd and os.path.exists(os.path.join(root, sd.group(1))):
                 allowed.add(sha(open(os.path.join(root, sd.group(1)), "rb").read()))
         for i, line in enumerate(t.split("\n")):
-            if i in record_lines:
-                continue
             for h in HEX.findall(line):
+                if i in record_lines and h.lower() in record_values:
+                    continue
                 stray_checked += 1
                 if h.lower() not in allowed:
                     print("FAIL", name, "64-hex value outside the record and outside the pins:", h)
