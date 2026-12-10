@@ -7,6 +7,14 @@ on:
         description: 'JSON list of display scales, one job per entry, so one run is still one Windows runner: [100] or [125]'
         required: false
         default: '[125]'
+      # l493 (Main, 12:31 PM): the compact layout needs a 1024x700 DIP window. enforce sets the runner screen to 1920x1080
+      # before any app launches and fails the job when the work area at this scale is under the floor. measure-under-floor
+      # leaves the runner's own screen alone and records the numbers as the separate measurement «تحت الحد الأدنى»; it
+      # decides nothing. The floor is never skipped: the only way past it is to say out loud that this is the small run.
+      window_floor:
+        description: 'enforce (default: set a 1920x1080 screen and fail if the 1024x700 DIP floor is not met) or measure-under-floor (the small-screen measurement, no verdict)'
+        required: false
+        default: 'enforce'
 permissions:
   contents: read
 jobs:
@@ -104,14 +112,17 @@ jobs:
       - name: 'Claim gate (blocking, before any app launch: a file that reads pixels must count its claims and its refusals)'
         shell: pwsh
         run: ./native-run/claim-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/print-steps.ps1,./native-run/staff-steps.ps1,./native-run/journeys-steps.ps1,./native-run/business-steps.ps1,./native-run/ask-steps.ps1,./native-run/drawer-steps.ps1,./native-run/loyalty-steps.ps1,./native-run/rail-only.ps1,./native-run/layout-detail.ps1,./native-run/print-only.ps1,./native-run/cart-probe.ps1
-      - name: 'Set display scale ${{ matrix.scale }}% and prove it in a new process (blocking: a run that is not scaled must not pass)'
+      - name: 'Set display scale ${{ matrix.scale }}% and the screen, then prove both in a new process (blocking: a run that is not scaled, or that cannot hold the compact window, must not pass)'
         shell: pwsh
+        env:
+          POS_WINDOW_FLOOR: ${{ github.event.inputs.window_floor || 'enforce' }}
         run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
       - name: 'Full sweep: the layout-detail flow with its paper step, then the staff steps, then the credit block, in one dispatch (POS_LAYOUT_DETAIL)'
         shell: pwsh
         timeout-minutes: 45
         env:
           POS_LAYOUT_DETAIL: '1'
+          POS_WINDOW_FLOOR: ${{ github.event.inputs.window_floor || 'enforce' }}
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'

@@ -1,6 +1,25 @@
 ﻿# l384 layout-detail v2: the app's own layout sweep captured twice on the same app process, once straight after login and once after the rail exercise (rail-only.ps1), with the detail behind the clipped-cell count written out for the POS lead. No app code is changed. Synthetic data only.
 . (Join-Path $PSScriptRoot 'rail-only.ps1')
 function LD_Trunc($t,$n){ $s=[string]$t; $s=($s -replace '[\r\n\t]+',' ').Trim(); if($s.Length -gt $n){ return $s.Substring(0,$n)+'...' } return $s }
+# l493 (Main, 12:31 PM): the compact layout needs a 1024x700 DIP window, and every window the app records is measured against that
+# floor here. Under it is honours_min=False, which counts as a fail of this block unless POS_WINDOW_FLOOR=measure-under-floor, the
+# run that is deliberately the «تحت الحد الأدنى» measurement and decides nothing.
+$script:MinWinW=1024; $script:MinWinH=700
+$script:MinWinOnly=($env:POS_WINDOW_FLOOR -eq 'measure-under-floor')
+function LD_MinWindow($tag,$w,$where){
+  $ww=0;$wh=0;$aw=0;$ah=0;$sc=0
+  try{ $ww=[int]$w.window_size.w; $wh=[int]$w.window_size.h }catch{}
+  try{ $aw=[int]$w.work_area.w; $ah=[int]$w.work_area.h }catch{}
+  try{ $sc=[int]$w.scale }catch{}
+  if($ww -le 0 -or $wh -le 0){ Say "WINDOWMIN ${tag} ${where} NOTMEASURED: the record carries no window_size, so the floor cannot be checked"; return }
+  $ok=($ww -ge $script:MinWinW -and $wh -ge $script:MinWinH)
+  $room=($aw -ge $script:MinWinW -and $ah -ge $script:MinWinH)
+  $verdict='honours_min=True'; if(-not $ok){ $verdict='honours_min=False' }
+  $roomTxt='room=True'; if(-not $room){ $roomTxt='room=False' }
+  if($ok){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict" }
+  elseif($script:MinWinOnly){ Say "WINDOWMIN ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict label=«تحت الحد الأدنى» - the under-the-floor measurement, not a verdict" }
+  else { Say "FAIL windowmin ${tag} ${where} scale=$sc work_area=${aw}x${ah} window=${ww}x${wh} min=$($script:MinWinW)x$($script:MinWinH) $roomTxt $verdict - the window is under the floor the compact layout needs, so this block cannot judge it"; $script:fails++ }
+}
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
   $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag
@@ -63,7 +82,7 @@ function LD_Collect($tag){
     foreach($nm in @('geometry','tables','grids')){
       try{ if($pg2.PSObject.Properties[$nm]){ $gv=$pg2.$nm; if($gv -is [string]){ if(([string]$gv).Trim()){ $gv=$gv | ConvertFrom-Json } }; if($gv){ $geo=@($gv) } } }catch{}
     }
-    if($pg2.PSObject.Properties['window_scroll']){ foreach($w in @($pg2.window_scroll)){ Say "WINDOWSCROLL ${tag} page $($pg2.index) [$($pg2.title)] window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)" } }
+    if($pg2.PSObject.Properties['window_scroll']){ foreach($w in @($pg2.window_scroll)){ Say "WINDOWSCROLL ${tag} page $($pg2.index) [$($pg2.title)] window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)"; LD_MinWindow $tag $w ("page $($pg2.index)") } }
     if($pg2.PSObject.Properties['no_columns']){ foreach($n in @($pg2.no_columns)){ Say "NOCOLUMNS ${tag} page $($pg2.index) [$($pg2.title)] grid=[$($n.grid)] left_out=$($n.left_out)" } }
     $pextra=@(); try{ foreach($pp in $pg2.PSObject.Properties){ if(([string]$pp.Name) -match '(?i)offset|moved|shift|push'){ $pextra+="$($pp.Name)=$($pp.Value)" } } }catch{}
     if($pextra.Count -gt 0){ Say "WINDOWPUSH ${tag} page $($pg2.index) [$($pg2.title)] $($pextra -join ' ')" }
@@ -124,6 +143,7 @@ function LD_Collect($tag){
   $wsmoved=@(); $wsoutside=@()
   try{ $wsall=@(); if($js.PSObject.Properties['window_scroll']){ $wsall=@($js.window_scroll) }
     foreach($w in $wsall){ Say "WINDOWSCROLL ${tag} sweep window=[$($w.window)] tried=$($w.tried) widened_table=$($w.widened_table) scrollable=$($w.scrollable) before=$($w.before) after=$($w.after) moved=$($w.moved) outside_moved=$($w.outside_moved) restored=$($w.restored) full=$($w | ConvertTo-Json -Compress -Depth 6)"
+      LD_MinWindow $tag $w "sweep"
       if([string]$w.moved -eq 'True'){ $wsmoved+="$($w.window)" }
       if([string]$w.outside_moved -eq 'True'){ $wsoutside+="$($w.window)" } }
     Say "WINDOWSCROLL ${tag} sweep: windows_tried=$($wsall.Count) moved=$($wsmoved.Count) outside_moved=$($wsoutside.Count)"
