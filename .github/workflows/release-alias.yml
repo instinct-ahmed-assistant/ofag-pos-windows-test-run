@@ -36,22 +36,22 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /tmp/rel.json
           echo "assets on $tag:"
           jq -r '.assets[] | "  \(.name) \(.size) bytes"' /tmp/rel.json
-          # A release that is not a candidate (the rolling run-logs release, for one) has no candidate zip to alias, and that is
-          # not a fault: only a tag that names a candidate must carry one.
-          case "$tag" in
-            *-candidate) : ;;
-            *) echo "$tag is not a candidate release, so the stable download name does not apply to it"; exit 0 ;;
-          esac
+          # What decides is the asset, not the spelling of the tag. l493 was promoted to the fixed link under the tag "l493",
+          # with no "candidate" in it, and the old rule read that as "nothing to alias" while the steps after it still ran and
+          # failed on an empty name. A release that carries a hashed candidate zip gets the stable name; one that carries none
+          # (the rolling run-logs release, for one) skips the rest of the workflow instead of failing it.
           hashed=$(jq -r '[.assets[].name
                            | select(startswith("POS-") and endswith(".zip"))
                            | select(contains("TRIAL-candidate-win-x64"))
                            | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
           if [ -z "$hashed" ]; then
-            echo "::error::no hashed candidate zip on $tag, so there is nothing to attach under the stable name"
-            exit 1
+            echo "$tag carries no hashed candidate zip, so there is nothing to attach under the stable name"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
       - name: Download the hashed asset and hash it here, not from any line of text
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -60,6 +60,7 @@ jobs:
           gh release download "${{ steps.pick.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern "${{ steps.pick.outputs.hashed }}" --dir /tmp/a
           sha256sum /tmp/a/*.zip | tee /tmp/hashed.sha
       - name: Put the stable name beside it when the release does not already carry it
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -75,6 +76,7 @@ jobs:
             echo "uploaded the same bytes again as POS-TRIAL-win-x64.zip"
           fi
       - name: The stable name on this release serves the hashed asset's bytes
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -87,6 +89,7 @@ jobs:
           echo "stable name, tag   $got"
           [ "$want" = "$got" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag does not serve the hashed asset's bytes"; exit 1; }
       - name: When this release is the latest one, the fixed download URL serves it too
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
