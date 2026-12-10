@@ -759,16 +759,50 @@ Add-Type -Namespace W32 -Name D -MemberDefinition '[System.Runtime.InteropServic
 function Win32Dialogs(){ $o=@(); $h=[System.IntPtr]::Zero; for($i=0;$i -lt 30;$i++){ $h=[W32.D]::FindWindowEx([System.IntPtr]::Zero,$h,'#32770',$null); if($h -eq [System.IntPtr]::Zero){ break }; $pid2=[uint32]0; [void][W32.D]::GetWindowThreadProcessId($h,[ref]$pid2); if($pid2 -eq [uint32]$script:p.Id -and [W32.D]::IsWindowVisible($h)){ $o+=$h } }; return $o }
 function Win32CloseDialogs($tag){ try{ $n0=@(Win32Dialogs).Count; for($k=0;$k -lt 5;$k++){ $d=@(Win32Dialogs); if($d.Count -eq 0){ break }; foreach($h in $d){ [void][W32.D]::PostMessage($h,0x0010,[System.IntPtr]::Zero,[System.IntPtr]::Zero) }; Start-Sleep -Milliseconds 700 }
     $left=@(Win32Dialogs).Count; if($left -gt 0){ Say "FAIL stray native dialog still open after WM_CLOSE ($tag; before=$n0 after=$left)"; $script:fails++ } else { Say "INFO win32 dialog cleanup ($tag): dialogs before=$n0, none left" } }catch{ Say "INFO Win32CloseDialogs ${tag}: $($_.Exception.Message)" } }
+# l486 (Main, 2:18 AM, approved): the start surface moved under this gate. From l473 the TRIAL banner is skipped when
+# POS_UI_STATE is set (src/Pharmacy.Desktop/DataStartup.cs), so a driven run now shows no #32770 dialog at all; the old
+# gate read that as "no start warning" and stopped the run before anything was measured (run 48437739789: FAIL launch1
+# no start warning, all three blocks, no sweep line). The decision now accepts either surface - the pre-l473 dialog, or a
+# real application window that has a title - and neither one is still a FAIL with the same words. LaunchGateSelfTest
+# proves the decision on the shapes that must fail (nothing on screen, a window with no title) before it is used on a
+# real build, and a wrong self-test stops the run instead of letting an unfailable gate stand.
+function LaunchSurface($wins){
+  $list=@($wins)
+  foreach($w in $list){ if([string]$w.class -eq '#32770'){ return 'dialog' } }
+  foreach($w in $list){ if([string]$w.class -ne '#32770' -and [string]$w.name){ return 'main' } }
+  return 'none' }
+function LaunchGateSelfTest(){
+  $cases=@(
+    @{ n='pre-l473 dialog only'; want='dialog'; w=@(@{class='#32770';name='TRIAL'}) },
+    @{ n='l473+ real window only'; want='main'; w=@(@{class='HwndWrapper[OneForAllGood.exe;;abc]';name='[TRIAL DATA] One For All Good | Pharmacy Pilot'}) },
+    @{ n='nothing on screen (the known-bad case)'; want='none'; w=@() },
+    @{ n='a window with no title'; want='none'; w=@(@{class='HwndWrapper[OneForAllGood.exe;;abc]';name=''}) },
+    @{ n='dialog and real window together'; want='dialog'; w=@(@{class='HwndWrapper[OneForAllGood.exe;;abc]';name='Main'},@{class='#32770';name='TRIAL'}) }
+  )
+  $bad=0
+  foreach($c in $cases){ $got=LaunchSurface $c.w; if($got -eq $c.want){ Say "PASS launch gate self-test: $($c.n) -> $got (expected $($c.want))" } else { Say "FAIL launch gate self-test: $($c.n) -> $got (expected $($c.want))"; $bad++ } }
+  if($bad -gt 0){ Say "FAIL launch gate self-test: $bad of $($cases.Count) cases wrong, so this gate cannot be trusted and the run stops here"; $script:fails+=$bad; WriteVerdict 'launch-gate-selftest'; exit 7 }
+  Say "PASS launch gate self-test: $($cases.Count)/$($cases.Count) cases, and the empty-screen case still takes the FAIL branch" }
+
 function Launch($tag){
   $env:POS_UI_STATE=(Join-Path $env:TEMP 'pos-ui-state.json'); Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
   $env:POS_TEST_PICK_IMAGE=(Join-Path $OutDir 'synthetic-item.png')  # l244: the app skips the native file dialog for this synthetic file (test hook)
   $script:p=Start-Process -FilePath $exe -PassThru
-  $mb=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -eq '#32770'){ $mb=$w } }; if($script:p.HasExited){ Say "FAIL $tag exited early"; $script:fails++; EarlyDiag $tag; WriteVerdict 'app-exited'; exit 2 }; if(-not $mb){ Start-Sleep -Milliseconds 400 } }while(-not $mb -and (Get-Date) -lt $end)
-  if($mb){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 } else { Say "FAIL $tag no start warning"; $script:fails++; EarlyDiag $tag; WriteVerdict 'start-warning'; exit 3 }
+  $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(40); do{
+    $mb=$null; $mw=$null
+    foreach($w in (TopWins $script:p.Id)){ if([string]$w.Current.ClassName -eq '#32770'){ $mb=$w } elseif([string]$w.Current.Name){ $mw=$w } }
+    if($script:p.HasExited){ Say "FAIL $tag exited early"; $script:fails++; EarlyDiag $tag; WriteVerdict 'app-exited'; exit 2 }
+    $ds=@(); if($mb){ $ds+=@{class='#32770';name=[string]$mb.Current.Name} }; if($mw){ $ds+=@{class=[string]$mw.Current.ClassName;name=[string]$mw.Current.Name} }
+    $surf=LaunchSurface $ds
+    if($surf -eq 'none'){ Start-Sleep -Milliseconds 400 } }while($surf -eq 'none' -and (Get-Date) -lt $end)
+  if($surf -eq 'dialog'){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
+  elseif($surf -eq 'main'){ Say "INFO $tag no start banner: this build skips it when POS_UI_STATE is set (l473+), and a real application window is up (class=[$([string]$mw.Current.ClassName)] name=[$([string]$mw.Current.Name)])" }
+  else { Say "FAIL $tag no start warning"; $script:fails++; EarlyDiag $tag; WriteVerdict 'start-warning'; exit 3 }
   $script:main=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
   if(-not $script:main){ Say "FAIL $tag no main window"; $script:fails++; EarlyDiag $tag; WriteVerdict 'no-main-window'; exit 4 }
   Say "PASS $tag main window: $($script:main.Current.Name)"; Start-Sleep 2 }
 try{ $preSnapText=& $SnapExe 2>&1 | Out-String; Set-Content -Path (Join-Path $OutDir 'snap-prelaunch.txt') -Value $preSnapText -Encoding UTF8; Say "INFO prelaunch snapshot taken before the app starts (observation only; saved as snap-prelaunch.txt)" }catch{ $preSnapText=$null; Say "INFO prelaunch snapshot failed: $($_.Exception.Message)" }
+LaunchGateSelfTest
 Launch 'launch1'; Bounds $main 'first-window'; Shot '10-first-window'
 Add-Type -Namespace M -Name W -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h,out uint pid); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h); [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern short GetKeyState(int k);'
 # foreground window of THIS run's process? (keystrokes go to the foreground window, so every typed character is gated on it)
@@ -2203,8 +2237,16 @@ if(Login 'owner' $pwOwner 'owner'){
     function LaunchWith($tag,$pre){
       $script:p=Start-Process -FilePath $exe -PassThru
       & $pre
-      $mb=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -eq '#32770'){ $mb=$w } }; if($script:p.HasExited){ Say "FAIL $tag exited early"; return $false }; if(-not $mb){ Start-Sleep -Milliseconds 400 } }while(-not $mb -and (Get-Date) -lt $end)
-      if($mb){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 } else { Say "FAIL $tag no start warning"; return $false }
+      $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(40); do{
+        $mb=$null; $mw=$null
+        foreach($w in (TopWins $script:p.Id)){ if([string]$w.Current.ClassName -eq '#32770'){ $mb=$w } elseif([string]$w.Current.Name){ $mw=$w } }
+        if($script:p.HasExited){ Say "FAIL $tag exited early"; return $false }
+        $ds=@(); if($mb){ $ds+=@{class='#32770';name=[string]$mb.Current.Name} }; if($mw){ $ds+=@{class=[string]$mw.Current.ClassName;name=[string]$mw.Current.Name} }
+        $surf=LaunchSurface $ds
+        if($surf -eq 'none'){ Start-Sleep -Milliseconds 400 } }while($surf -eq 'none' -and (Get-Date) -lt $end)
+      if($surf -eq 'dialog'){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
+      elseif($surf -eq 'main'){ Say "INFO $tag no start banner: this build skips it when POS_UI_STATE is set (l473+), and a real application window is up (class=[$([string]$mw.Current.ClassName)] name=[$([string]$mw.Current.Name)])" }
+      else { Say "FAIL $tag no start warning"; return $false }
       $script:main=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
       if(-not $script:main){ Say "FAIL $tag no main window"; return $false }
       Say "PASS $tag main window: $($script:main.Current.Name)"; Start-Sleep 2; return $true }
