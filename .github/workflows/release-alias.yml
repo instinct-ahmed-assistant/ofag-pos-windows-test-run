@@ -73,6 +73,25 @@ jobs:
           mkdir -p /tmp/a
           gh release download "${{ steps.pick.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern "${{ steps.pick.outputs.hashed }}" --dir /tmp/a
           sha256sum /tmp/a/*.zip | tee /tmp/hashed.sha
+      # l504j gate (Main, 1:20 AM): the served name is part of the pin. On 12 December the upload attached the candidate as
+      # "1-POS-l504j-...zip" and only a rename in the page made it carry its pinned name, which would have made every later
+      # sha256 pin unreadable. This asks the unauthenticated URL for the bytes and the API for the name, and fails on any
+      # disagreement, before the stable name is attached: a release that would publish under a name that is not the pinned
+      # name never gets that far.
+      - name: 'The served asset is the pinned asset: exact name, exact byte count, exact sha256'
+        if: steps.pick.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pick.outputs.tag }}"
+          name="$(jq -r '[.assets[].name
+                           | select(startswith("POS-") and endswith(".zip"))
+                           | select(contains("TRIAL-candidate-win-x64"))
+                           | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)"
+          size="$(jq -r --arg n "$name" '.assets[] | select(.name==$n) | .size' /tmp/rel.json)"
+          sha="$(cut -d' ' -f1 /tmp/hashed.sha)"
+          ./native-run/verify-release-asset.sh --repo "$GITHUB_REPOSITORY" --tag "$tag" --name "$name" --size "$size" --sha256 "$sha"
       - name: Put the stable name beside it when the release does not already carry it
         if: steps.pick.outputs.skip != '1'
         env:
