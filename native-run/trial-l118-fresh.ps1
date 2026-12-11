@@ -1341,6 +1341,17 @@ function LayoutSweep($lt){
     Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
     Copy-Item -Path "$sf.layout\*.xlsx" -Destination $dest -ErrorAction SilentlyContinue
     Copy-Item -Path $lf -Destination (Join-Path $dest 'layout-sweep.json') -ErrorAction SilentlyContinue
+    # l504i (Main, 12:48 AM): the staff accounts window writes its own reading when it opens, at <POS_UI_STATE>.staff.json.
+    # It lands in the artifact as window-readings.json and its content is printed here, so the window's own measurement is
+    # readable without opening the file. The app's own record is NOT rewritten: the verdict reads it, and a PowerShell
+    # round-trip through the app's JSON would be a change to the record nobody asked for.
+    $wrf="$($env:POS_UI_STATE).staff.json"
+    if($env:POS_UI_STATE -and (Test-Path $wrf)){
+      Copy-Item -Path $wrf -Destination (Join-Path $dest 'window-readings.json') -ErrorAction SilentlyContinue
+      $wtxt=((Get-Content $wrf -Raw) -replace '\s+',' ').Trim()
+      Say "DIAG layout ${lt}: staff window reading (window-readings.json): $wtxt"
+      Check ($wtxt.Length -gt 2) "layout ${lt}: the staff accounts window wrote a reading when it opened, and it is in the artifact as window-readings.json"
+    } else { Say "NOTEXECUTED layout ${lt}: the staff accounts window wrote no reading at $wrf, so the window's own measurement is not in this run" }
     Say "DIAG layout sweep ${lt}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent)"
     # l406 (Main, 5:28 AM): the cell numbers are read back out of the record, and a read that failed says so here instead of leaving zeros that read like a clean page. A table whose
     # panel reported no numbers is counted as unmeasured and is never added to the count of tables that cannot be reached.
