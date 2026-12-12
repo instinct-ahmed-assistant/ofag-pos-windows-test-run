@@ -420,12 +420,29 @@ function LD_DetailProof($tag,$js){
     LD_HiddenLineControl $tag $js $hl }
   LD_DetailProofGate $tag $js $hl
 }
+function LD_KeepRawRecord($tag,$js,$dest){
+  # l504s (Main, 9:26 AM): when the app cannot parse its own record it writes a stub that names the raw file it failed on. Until now
+  # the harness copied the stub and nothing else, so the malformed bytes died with the runner and the failure arrived without its
+  # evidence - l504s named byte 652341 of a 772932-byte file and the bytes were gone. The raw file is kept beside the record now, and
+  # a raw file that is named but absent is said out loud rather than passed over: silence here is the same evidence gap again.
+  $rf=''; try{ if($js.PSObject.Properties['raw_file']){ $rf=[string]$js.raw_file } }catch{}
+  $ji=''; try{ if($js.PSObject.Properties['json_invalid']){ $ji=[string]$js.json_invalid } }catch{}
+  if($ji -eq '' -and $rf -eq ''){ return }
+  if($rf -eq ''){ Say "RAWKEEP ${tag}: the record reports json_invalid but names no raw_file, so there is nothing to keep"; return }
+  $src=$rf -replace '/','\'
+  if(-not (Test-Path -LiteralPath $src)){ Say "RAWKEEP ${tag}: the record names raw_file=$rf and no such file exists on this runner, so its bytes were not kept"; return }
+  $dst=Join-Path $dest 'layout-sweep-raw-unparsed.txt'
+  try{ Copy-Item -LiteralPath $src -Destination $dst -Force
+    Say "RAWKEEP ${tag}: the record did not parse, so the app's own raw file was kept as $dst ($((Get-Item -LiteralPath $dst).Length) bytes) json_invalid=[$ji]" }
+  catch{ Say "RAWKEEP ${tag}: the record did not parse and copying raw_file=$rf failed: $($_.Exception.Message)" }
+}
 function LD_Collect($tag){
   $sf=$env:POS_UI_STATE; $lf="$sf.layout.json"; $ld="$sf.layout"
   $dest=Join-Path (Join-Path $OutDir 'layout-detail') $tag
   New-Item -ItemType Directory -Force -Path $dest | Out-Null
   if(Test-Path $lf){ Copy-Item $lf (Join-Path $dest 'layout-sweep-raw.json') -Force; Say "RAWCOPY ${tag}: the app's sweep file kept before parsing ($((Get-Item $lf).Length) bytes)" } else { Say "RAWCOPY ${tag}: no sweep file at $lf" }
   $js=$null; try{ $js=Get-Content $lf -Raw | ConvertFrom-Json }catch{ Say "RAWPARSE ${tag}: the app's sweep file did not parse: $($_.Exception.Message)" }
+  if($js){ LD_KeepRawRecord $tag $js $dest }
   if($js){ $rs=''; $rf=''; try{ if($js.PSObject.Properties['records_serialized']){ $rs=[string]$js.records_serialized } }catch{}; try{ if($js.PSObject.Properties['record_failures']){ $rf=($js.record_failures | ConvertTo-Json -Compress -Depth 4) } }catch{}
     if($rs -ne '' -or $rf -ne ''){ Say "SERIALIZER ${tag}: records_serialized=$rs record_failures=$rf" }
     $rc=$null; try{ if($js.PSObject.Properties['record_check']){ $rc=$js.record_check } }catch{}
