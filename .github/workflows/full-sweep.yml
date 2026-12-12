@@ -117,7 +117,7 @@ jobs:
           # commit. l504b published an exe whose stamp read "unknown" (the desktop project sets GenerateAssemblyInfo=false, so its
           # BuildStamp read an assembly with no InformationalVersion), and that cost a 50-minute run to learn. This asks the same
           # question in seconds. The literal below is the same commit as POS_EXPECT_BUILD_SHA in the sweep step.
-          $declared='7f1dffff'
+          $declared='91ab4600'
           $exeBytes=[System.IO.File]::ReadAllBytes($tmpExe)
           $exeAscii=[System.Text.Encoding]::ASCII.GetString($exeBytes)
           $exeUtf16=[System.Text.Encoding]::Unicode.GetString($exeBytes)
@@ -163,7 +163,7 @@ jobs:
           # and gridtop appear twice each in a TRIAL_ONLY build and zero times in one built without it.
           # The release tag on this repo is the harness commit, not the app commit: the source commit is POS_EXPECT_BUILD_SHA below,
           # stamped inside the exe by the build, and a list that reads the tag as the source commit is reading the wrong thing.
-          POS_EXPECT_BUILD_SHA: '7f1dffff'
+          POS_EXPECT_BUILD_SHA: '91ab4600'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
           POS_CANDIDATE_TAG: 'l504x'
           GITHUB_TOKEN: ${{ github.token }}
