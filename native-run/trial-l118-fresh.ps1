@@ -815,7 +815,12 @@ function LaunchGateSelfTest(){
   Say "PASS launch gate self-test: $($cases.Count)/$($cases.Count) cases, and the empty-screen case still takes the FAIL branch" }
 
 function Launch($tag){
-  $env:POS_UI_STATE=(Join-Path $env:TEMP 'pos-ui-state.json'); Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
+  # l504k (Main, 4:34 AM): honour a POS_UI_STATE handed in by the step that runs this script. It used to be forced to
+  # $env:TEMP, which on the runner is not runner.temp, so the record gate in the next step looked at a path this process never
+  # wrote and reported "no record" on every run. One path, decided once, and printed so the next miss is obvious.
+  if(-not $env:POS_UI_STATE){ $env:POS_UI_STATE=(Join-Path $env:TEMP 'pos-ui-state.json') }
+  Say "UISTATE path=$($env:POS_UI_STATE) record=$($env:POS_UI_STATE).layout.json"
+  Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
   $env:POS_TEST_PICK_IMAGE=(Join-Path $OutDir 'synthetic-item.png')  # l244: the app skips the native file dialog for this synthetic file (test hook)
   $script:p=Start-Process -FilePath $exe -PassThru
   $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(40); do{

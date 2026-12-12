@@ -34,6 +34,7 @@ function Get-RecordFailures([string]$path){
 }
 
 function Invoke-Gate([string]$path, [switch]$quiet){
+  if(-not $quiet){ Write-Host "RECORDPATH gate-record-failures resolved=[$path] source=$(if($env:POS_UI_STATE){'POS_UI_STATE'}else{'none, no POS_UI_STATE in this process'})" }
   $r = Get-RecordFailures $path
   if(-not $r.ok){
     if(-not $quiet){ Write-Host "FAIL gate-record-failures: $($r.why)"; Write-Host "RESULT gate-record-failures fails=1 notexecuted=0" }
