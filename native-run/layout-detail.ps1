@@ -746,7 +746,46 @@ function LD_Run(){
   Say "INFO dose answer: [$dose]"
   if($dose -notmatch '^open=dose=open;sale=\S+;lines=\d+;paper=80$'){ Say "FAIL dose-sheet: the dose state-cmd answered [$dose], which is not open=dose=open;sale=<id>;lines=<n>;paper=80"; $script:fails++ } else { Say "PASS dose-sheet: the app reports [$dose]" }
 
-  $comm=StateCmd 'commission' 'open'; Start-Sleep -Milliseconds 900; Shot 'commission-report'; StateCmd 'commission' 'close' | Out-Null
+  # The commission report does not paint inside 900 ms: on the l505r run the state-cmd answered with the full line and the
+  # shot showed the sale page behind it, so the picture proved nothing. It now waits for the report's own window by title
+  # and only then shoots, with a fixed 3 s wait as the floor and as the fallback if the search cannot run.
+  $comm=StateCmd 'commission' 'open'
+  $reportHwnd=[System.IntPtr]::Zero
+  try{
+    if(-not ('OFAGW.U' -as [type])){
+      Add-Type -Namespace OFAGW -Name U -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lProcessId);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+'@
+    }
+    $script:reportHwndFound=[System.IntPtr]::Zero
+    $cb=[OFAGW.U+EnumWindowsProc]{ param($h,$l)
+      if([OFAGW.U]::IsWindowVisible($h)){
+        $opid=[uint32]0; [void][OFAGW.U]::GetWindowThreadProcessId($h,[ref]$opid)
+        if($opid -eq [uint32]$script:p.Id){
+          $sb=New-Object System.Text.StringBuilder 512
+          [void][OFAGW.U]::GetWindowText($h,$sb,512)
+          if($sb.ToString() -match 'عمول'){ $script:reportHwndFound=$h; return $false }
+        }
+      }
+      return $true }
+    $end=(Get-Date).AddSeconds(12)
+    while((Get-Date) -lt $end){
+      $script:reportHwndFound=[System.IntPtr]::Zero
+      [void][OFAGW.U]::EnumWindows($cb,[System.IntPtr]::Zero)
+      if($script:reportHwndFound -ne [System.IntPtr]::Zero){ break }
+      Start-Sleep -Milliseconds 300
+    }
+    $reportHwnd=$script:reportHwndFound
+    if($reportHwnd -ne [System.IntPtr]::Zero){ [void][OFAGW.U]::SetForegroundWindow($reportHwnd); Say 'INFO commission-report: the report window was found by its title and brought to the front' }
+    else { Say 'WARN commission-report: no window titled with عمول appeared within 12 s, so the shot below is the screen as it stands' }
+  }catch{ Say "WARN commission-report: the window search could not run ($($_.Exception.Message)); falling back to a fixed wait" }
+  Start-Sleep -Milliseconds 3000
+  Shot 'commission-report'; StateCmd 'commission' 'close' | Out-Null
   Say 'DIAG commission-report: opened by state-cmd, shot as commission-report.png, closed again'
   Say "INFO commission answer: [$comm]"
   $now=Get-Date
