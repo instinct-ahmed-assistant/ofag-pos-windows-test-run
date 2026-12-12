@@ -738,6 +738,29 @@ function LD_Run(){
   $ops=StateCmd 'ops' 'open'; Start-Sleep -Milliseconds 900; Shot 'ops-paper-commission'; StateCmd 'ops' 'close' | Out-Null
   Say "DIAG ops-paper-commission: opened by state-cmd, shot as ops-paper-commission.png, closed again before the rail exercise"
   if($ops -notmatch 'open=ops=open;paper=80;commission=none:0'){ Say "FAIL ops-paper-commission: the ops state-cmd answered [$ops], which does not carry open=ops=open;paper=80;commission=none:0"; $script:fails++ } else { Say 'PASS ops-paper-commission: the app reports paper=80 and commission=none:0' }
+  # l505r: the dose sheet, and the commission report's day and offset. The commission answer is printed whole and then
+  # checked against THIS machine's clock - the offset is not pinned to a number, because the number depends on where the
+  # run happens; what must hold is that the app counts in the machine's own local day.
+  $dose=StateCmd 'dose' 'open'; Start-Sleep -Milliseconds 900; Shot 'dose-sheet-preview'; StateCmd 'dose' 'close' | Out-Null
+  Say 'DIAG dose-sheet-preview: opened by state-cmd, shot as dose-sheet-preview.png, closed again'
+  Say "INFO dose answer: [$dose]"
+  if($dose -notmatch '^open=dose=open;sale=\S+;lines=\d+;paper=80$'){ Say "FAIL dose-sheet: the dose state-cmd answered [$dose], which is not open=dose=open;sale=<id>;lines=<n>;paper=80"; $script:fails++ } else { Say "PASS dose-sheet: the app reports [$dose]" }
+
+  $comm=StateCmd 'commission' 'open'; Start-Sleep -Milliseconds 900; Shot 'commission-report'; StateCmd 'commission' 'close' | Out-Null
+  Say 'DIAG commission-report: opened by state-cmd, shot as commission-report.png, closed again'
+  Say "INFO commission answer: [$comm]"
+  $now=Get-Date
+  $localDay=$now.ToString('yyyy-MM-dd'); $firstOfMonth=$now.ToString('yyyy-MM-01')
+  $offsetMinutes=[int][System.TimeZoneInfo]::Local.GetUtcOffset($now).TotalMinutes
+  Say "INFO commission clock: machine local date $localDay, offset $offsetMinutes minutes, timezone $([System.TimeZoneInfo]::Local.Id)"
+  $cm=[regex]::Match([string]$comm,'^open=commission=day=(?<day>[0-9]{4}-[0-9]{2}-[0-9]{2});from=(?<from>[0-9]{4}-[0-9]{2}-[0-9]{2});to=(?<to>[0-9]{4}-[0-9]{2}-[0-9]{2});offset=(?<off>-?[0-9]+);rows=(?<rows>[0-9]+);total=(?<total>[^;]+);rule=(?<rule>.+)$')
+  if(-not $cm.Success){ Say "FAIL commission: the commission state-cmd answered [$comm], which does not carry day/from/to/offset/rows/total/rule"; $script:fails++ }
+  else {
+    if([int]$cm.Groups['off'].Value -ne $offsetMinutes){ Say "FAIL commission-offset: the app says offset=$($cm.Groups['off'].Value) minutes and this machine's offset is $offsetMinutes minutes ($([System.TimeZoneInfo]::Local.Id))"; $script:fails++ } else { Say "PASS commission-offset: the app's offset is this machine's ($offsetMinutes minutes)" }
+    if($cm.Groups['day'].Value -ne $localDay){ Say "FAIL commission-day: the app says day=$($cm.Groups['day'].Value) and this machine's local date is $localDay"; $script:fails++ } else { Say "PASS commission-day: the app's day is this machine's local date ($localDay)" }
+    if($cm.Groups['from'].Value -ne $firstOfMonth -or $cm.Groups['to'].Value -ne $localDay){ Say "FAIL commission-range: the app says from=$($cm.Groups['from'].Value) to=$($cm.Groups['to'].Value), expected from=$firstOfMonth to=$localDay"; $script:fails++ } else { Say "PASS commission-range: from=$firstOfMonth to=$localDay" }
+    if([int]$cm.Groups['rows'].Value -lt 1){ Say "FAIL commission-rows: the app says rows=$($cm.Groups['rows'].Value), so no cashier is on the report"; $script:fails++ } else { Say "PASS commission-rows: rows=$($cm.Groups['rows'].Value) total=$($cm.Groups['total'].Value) rule=$($cm.Groups['rule'].Value)" }
+  }
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
