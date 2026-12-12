@@ -722,6 +722,11 @@ function LD_Run(){
   $ok=$false; $end=(Get-Date).AddSeconds(600); while((Get-Date) -lt $end){ Start-Sleep -Seconds 3; try{ if(Test-Path $lf){ $j=Get-Content $lf -Raw | ConvertFrom-Json; if($j.done -eq $true){ $ok=$true; break } } }catch{} }
   if(-not $ok){ Say 'FAIL layout-detail: sweep A did not finish in 600 s'; $script:fails++; return }
   $a=LD_Collect 'A-after-login'
+  # l505f: the About window is the one place the app prints the build stamp a person can read, so the run photographs it.
+  # It is opened by the app's own state command after the main window is up, shot, and closed again before the rail exercise,
+  # so sweep A above and sweep B below are measured on the same window they always were.
+  StateCmd 'about' 'open' | Out-Null; Start-Sleep -Milliseconds 900; Shot 'about-window'; StateCmd 'about' 'close' | Out-Null
+  Say 'DIAG about-window: opened by state-cmd, shot as about-window.png, closed again before the rail exercise'
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
