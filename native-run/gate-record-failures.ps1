@@ -65,20 +65,26 @@ function Invoke-SelfTest {
   $bad = 0
   foreach($c in $cases){
     $got = Invoke-Gate $c.path -quiet
-    if($got -eq $c.want){ Say "SELFTEST gate-record-failures ok: $($c.what) -> exit $got as expected" }
-    else { Say "FAIL gate-record-failures selftest: $($c.what) -> exit $got, expected $($c.want)"; $bad++ }
+    # Write-Host, not Say: this function returns a count, and a line written to the output stream is captured into that
+    # return value by the caller ($st = Invoke-SelfTest). On 12 December that made $st an array of strings and the
+    # caller's $st -gt 0 true on every run, so the gate was red on every run and never judged a record.
+    if($got -eq $c.want){ Write-Host "SELFTEST gate-record-failures ok: $($c.what) -> exit $got as expected" }
+    else { Write-Host "FAIL gate-record-failures selftest: $($c.what) -> exit $got, expected $($c.want)"; $bad++ }
   }
   Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
-  if($bad -gt 0){ Say "RESULT gate-record-failures selftest fails=$bad notexecuted=0" }
-  else { Say "SELFTEST gate-record-failures: all $($cases.Count) cases read as expected" }
+  if($bad -gt 0){ Write-Host "RESULT gate-record-failures selftest fails=$bad notexecuted=0" }
+  else { Write-Host "SELFTEST gate-record-failures: all $($cases.Count) cases read as expected" }
   return $bad
 }
 
 # The both-ways proof runs on every invocation, so a run's log always shows this gate reading a named record, an empty one,
 # an unreadable one and an absent one as it should. A gate whose proof lives only in a mode nobody runs is not proved.
 $st = Invoke-SelfTest
-if($SelfTest){ if($st -gt 0){ exit 1 }; exit 0 }
-if($st -gt 0){ Say "FAIL gate-record-failures: its own both-ways selftest did not read as expected, so nothing this gate says below can be trusted"; Say "RESULT gate-record-failures fails=1 notexecuted=0"; exit 1 }
+# The count is read from the last element on purpose. If a line ever reaches the output stream again, $st becomes an array
+# and a bare $st -gt 0 is true for any non-empty string, which is how this gate went red on every run on 12 December.
+$stArr = @($st); $stCount = [int]$stArr[$stArr.Count - 1]
+if($SelfTest){ if($stCount -gt 0){ exit 1 }; exit 0 }
+if($stCount -gt 0){ Say "FAIL gate-record-failures: its own both-ways selftest did not read as expected, so nothing this gate says below can be trusted"; Say "RESULT gate-record-failures fails=1 notexecuted=0"; exit 1 }
 
 
 $rc = Invoke-Gate $Record
