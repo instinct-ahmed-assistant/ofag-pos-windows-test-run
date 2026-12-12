@@ -31,16 +31,37 @@ rm -f "$tmp"
 if [ "$code" != "200" ]; then echo "FAIL verify-release-asset: GET of $tag/$name answered HTTP $code"; fails=$((fails+1)); fi
 if [ "$got" != "$size" ]; then echo "FAIL verify-release-asset: served $got bytes, pinned $size"; fails=$((fails+1)); fi
 if [ "$gotsha" != "$sha" ]; then echo "FAIL verify-release-asset: served sha256 $gotsha, pinned $sha"; fails=$((fails+1)); fi
-api="$(curl -sS "https://api.github.com/repos/$repo/releases/tags/$tag" 2>/dev/null)"
+# The asset list is read with a token. An anonymous call to api.github.com is rate limited per IP, and on a shared runner
+# it can answer with no asset list at all - which on 12 December read as "the release holds nothing" and failed a release
+# that was perfectly fine. A missing token is a named failure here, never a quiet fall back to the anonymous call.
+tok="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+if [ -z "$tok" ]; then
+  echo "FAIL verify-release-asset: no token in GH_TOKEN or GITHUB_TOKEN, so the release's asset list cannot be read reliably. An anonymous call can come back with no assets at all and this check would call that a release problem"; exit 2
+fi
+api="$(curl -sS -H "Authorization: Bearer $tok" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$repo/releases/tags/$tag" 2>/dev/null)"
 names="$(printf '%s' "$api" | jq -r '.assets[]?.name' 2>/dev/null)"
 if [ -z "$names" ]; then
-  echo "FAIL verify-release-asset: the API returned no asset list for $tag, so the served name was not checked"; fails=$((fails+1))
+  echo "FAIL verify-release-asset: the authenticated API returned no asset list for $tag (message: $(printf '%s' "$api" | jq -r '.message // "none"' 2>/dev/null)), so the served name was not checked"; fails=$((fails+1))
 else
-  if ! printf '%s\n' "$names" | grep -Fxq "$name"; then
-    echo "FAIL verify-release-asset: the release holds [$(printf '%s' "$names" | tr '\n' ' ')] and none is exactly $name"; fails=$((fails+1))
+  pinned_count="$(printf '%s\n' "$names" | grep -Fxc "$name" || true)"
+  if [ "$pinned_count" != "1" ]; then
+    echo "FAIL verify-release-asset: the pinned name $name appears $pinned_count times in the release's assets, and it must appear exactly once. Assets: [$(printf '%s' "$names" | tr '\n' ' ')]"; fails=$((fails+1))
   fi
-  count="$(printf '%s\n' "$names" | grep -c .)"
-  if [ "$count" != "1" ]; then echo "FAIL verify-release-asset: the release holds $count assets, and this gate reads a single-asset release"; fails=$((fails+1)); fi
+  # A release that has been aliased carries the stable name beside the candidate, so a second asset is expected - but only
+  # that one, and only with the candidate's own size. Anything else is an asset nobody pinned.
+  others="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -c . || true)"
+  if [ "$others" -gt 0 ]; then
+    unknown="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -c . || true)"
+    if [ "$unknown" -gt 0 ]; then
+      echo "FAIL verify-release-asset: the release holds assets that are neither the pinned candidate nor POS-TRIAL-win-x64.zip: [$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | tr '\n' ' ')]"; fails=$((fails+1))
+    fi
+    if printf '%s\n' "$names" | grep -Fxq 'POS-TRIAL-win-x64.zip'; then
+      alias_size="$(printf '%s' "$api" | jq -r '.assets[] | select(.name=="POS-TRIAL-win-x64.zip") | .size' 2>/dev/null)"
+      if [ "$alias_size" != "$size" ]; then
+        echo "FAIL verify-release-asset: POS-TRIAL-win-x64.zip on this release is $alias_size bytes and the pinned candidate is $size, so the stable name does not carry the candidate's bytes"; fails=$((fails+1))
+      fi
+    fi
+  fi
 fi
 if [ "$fails" -gt 0 ]; then echo "RESULT verify-release-asset fails=$fails notexecuted=0"; exit 1; fi
 echo "PASS verify-release-asset: $tag/$name HTTP 200, $got bytes, sha256 $gotsha, and the API lists that exact name once"
