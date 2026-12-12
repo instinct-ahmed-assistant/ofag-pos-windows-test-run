@@ -725,8 +725,13 @@ function LD_Run(){
   # l505f: the About window is the one place the app prints the build stamp a person can read, so the run photographs it.
   # It is opened by the app's own state command after the main window is up, shot, and closed again before the rail exercise,
   # so sweep A above and sweep B below are measured on the same window they always were.
-  StateCmd 'about' 'open' | Out-Null; Start-Sleep -Milliseconds 900; Shot 'about-window'; StateCmd 'about' 'close' | Out-Null
+  $about=StateCmd 'about' 'open'; Start-Sleep -Milliseconds 900; Shot 'about-window'; StateCmd 'about' 'close' | Out-Null
   Say 'DIAG about-window: opened by state-cmd, shot as about-window.png, closed again before the rail exercise'
+  # l505k: the About window is the only place the pinned update key's fingerprint is printed, and a build that pinned a
+  # different key would pass every other check in this run - the bytes, the commit and the version would all be right, and the
+  # app would still be unable to accept a manifest signed with the real key. So the fingerprint is asserted from the app's own
+  # state-cmd answer, in the app's own words, and not read off the pixels of the picture.
+  if($about -notmatch 'key=DE37-3848-9966-4CFB'){ Say "FAIL about-key: the about state-cmd answered [$about], which does not carry key=DE37-3848-9966-4CFB, so the key pinned in this build is not the key the release is signed with"; $script:fails++ } else { Say 'PASS about-key: the app reports the pinned update key DE37-3848-9966-4CFB' }
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
