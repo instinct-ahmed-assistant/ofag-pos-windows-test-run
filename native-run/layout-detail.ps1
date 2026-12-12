@@ -642,7 +642,15 @@ function LD_Run(){
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 '@
     }catch{ Say "FAIL floor-resize: could not load the window calls: $($_.Exception.Message)"; $script:fails++ }
-    $hw=[System.IntPtr][int64]$script:mainHwnd
+    # The handle has to come from the app process: on 12 December $script:mainHwnd was 0 in this scope, SetWindowPos was
+    # handed a null window, and the read-back below caught it. Three sources, in order, and the log says which one answered.
+    $hwv=0; $hsrc='none'
+    try{ if($script:p){ $script:p.Refresh(); $h=[int64]$script:p.MainWindowHandle; if($h -ne 0){ $hwv=$h; $hsrc='process' } } }catch{}
+    if($hwv -eq 0){ try{ $h2=[int64]$script:mainHwnd; if($h2 -ne 0){ $hwv=$h2; $hsrc='mainHwnd' } }catch{} }
+    if($hwv -eq 0){ try{ $prc=@(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like 'OneForAllGood*' -and $_.MainWindowHandle -ne 0 }); if($prc.Count -gt 0){ $hwv=[int64]$prc[0].MainWindowHandle; $hsrc='process list' } }catch{} }
+    Say "FLOORHANDLE hwnd=$hwv source=$hsrc"
+    if($hwv -eq 0){ Say 'FAIL floor-resize: no main window handle from the app process, from mainHwnd or from the process list, so the window cannot be moved'; $script:fails++ }
+    $hw=[System.IntPtr][int64]$hwv
     $bw=0; $bh=0
     try{ $r0=New-Object OFAG.Win+RECT; if([OFAG.Win]::GetWindowRect($hw,[ref]$r0)){ $bw=$r0.Right-$r0.Left; $bh=$r0.Bottom-$r0.Top } }catch{}
     $moved=$false

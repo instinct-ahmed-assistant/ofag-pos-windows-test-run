@@ -36,17 +36,17 @@ function Get-RecordFailures([string]$path){
 function Invoke-Gate([string]$path, [switch]$quiet){
   $r = Get-RecordFailures $path
   if(-not $r.ok){
-    if(-not $quiet){ Say "FAIL gate-record-failures: $($r.why)"; Say "RESULT gate-record-failures fails=1 notexecuted=0" }
+    if(-not $quiet){ Write-Host "FAIL gate-record-failures: $($r.why)"; Write-Host "RESULT gate-record-failures fails=1 notexecuted=0" }
     return 1
   }
   if($r.names.Count -gt 0){
     if(-not $quiet){
-      foreach($n in $r.names){ Say "FAIL gate-record-failures: named in the record's record_failures: $n" }
-      Say "RESULT gate-record-failures fails=$($r.names.Count) notexecuted=0"
+      foreach($n in $r.names){ Write-Host "FAIL gate-record-failures: named in the record's record_failures: $n" }
+      Write-Host "RESULT gate-record-failures fails=$($r.names.Count) notexecuted=0"
     }
     return 1
   }
-  if(-not $quiet){ Say "PASS gate-record-failures: record_failures is empty on this record"; Say "RESULT gate-record-failures fails=0 notexecuted=0" }
+  if(-not $quiet){ Write-Host "PASS gate-record-failures: record_failures is empty on this record"; Write-Host "RESULT gate-record-failures fails=0 notexecuted=0" }
   return 0
 }
 
@@ -87,5 +87,9 @@ if($SelfTest){ if($stCount -gt 0){ exit 1 }; exit 0 }
 if($stCount -gt 0){ Say "FAIL gate-record-failures: its own both-ways selftest did not read as expected, so nothing this gate says below can be trusted"; Say "RESULT gate-record-failures fails=1 notexecuted=0"; exit 1 }
 
 
+# The judgement lines go to the host and the count comes back as one int. On 12 December the Say lines were captured
+# into $rc and "exit $rc" took an array, so the step exited 0 on a record that named four tables: a check that reported
+# success while saying nothing, which is the failure this whole night is about.
 $rc = Invoke-Gate $Record
-exit $rc
+$rcArr = @($rc); $rcCode = [int]$rcArr[$rcArr.Count - 1]
+exit $rcCode
