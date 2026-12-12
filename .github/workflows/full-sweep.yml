@@ -2,7 +2,7 @@ name: "POS FULL SWEEP"
 # l493 (Main, 12:51 PM): the name has to say which run this is, because a below-minimum measurement and a gate run look the same in
 # a list. The workflow's own name stays "POS FULL SWEEP" and must not move: the publisher's workflow_run trigger matches that name,
 # not this line. This line only labels the run.
-run-name: "${{ (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l504j CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
+run-name: "${{ (github.event.inputs.at_floor == '1' && format('layout {0} - AT THE 1024x700 FLOOR (floor measurement)', github.event.inputs.scales || '[125]')) || (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l504k CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
 on:
   workflow_dispatch:
     inputs:
