@@ -46,6 +46,14 @@ jobs:
           jq -r '.assets[] | "  \(.name) \(.size) bytes"' /tmp/rel.json
           count=$(jq -r '.assets | length' /tmp/rel.json)
           [ "$count" -gt 0 ] || echo "  (none)"
+          # A pre-release is not supposed to carry the fixed name, so checking it for one is noise: every candidate
+          # release would go red and the red would stop meaning anything. It is skipped out loud, with the reason, and
+          # the check keeps its teeth for the stable release - the only one that can carry the name the link downloads.
+          if [ "$(jq -r '.prerelease' /tmp/rel.json)" = "true" ]; then
+            echo "SKIP $tag is a pre-release (draft=$(jq -r '.draft' /tmp/rel.json)): a pre-release does not carry POS-TRIAL-win-x64.zip by design, so there is nothing here to check. This check runs on the stable release."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # What decides is the asset, not the spelling of the tag: l493 was promoted under the plain tag "l493".
           hashed=$(jq -r '[.assets[].name
                            | select(startswith("POS-") and endswith(".zip"))
@@ -59,6 +67,7 @@ jobs:
           echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
           echo "candidate asset: $hashed"
       - name: Download the hashed asset and hash it here, not from any line of text
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -72,6 +81,7 @@ jobs:
       # sha256 pin unreadable. This asks the unauthenticated URL for the bytes and the API for the name, and fails on any
       # disagreement.
       - name: 'The served asset is the pinned asset: exact name, exact byte count, exact sha256'
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -86,6 +96,7 @@ jobs:
       # release is only usable if that name is beside it serving the same bytes. This step used to upload
       # the name when it was missing; it now only looks, and says exactly what it found.
       - name: The stable name is on this release and serves the candidate's bytes (read only)
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -104,6 +115,7 @@ jobs:
           [ "$want" = "$got" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag serves $got, but the candidate ${{ steps.pick.outputs.hashed }} is $want - the stable name on this release is not the pinned bytes"; exit 1; }
           echo "PASS $tag carries POS-TRIAL-win-x64.zip and it serves the candidate's bytes ($got)"
       - name: When this release is the latest one, the fixed download URL serves it too (read only)
+        if: steps.pick.outputs.skip != '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
