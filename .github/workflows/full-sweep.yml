@@ -148,6 +148,10 @@ jobs:
           POS_WINDOW_FLOOR: ${{ github.event.inputs.below_min_measure == '1' && 'measure-under-floor' || 'enforce' }}
           POS_BELOW_MIN_MEASURE: ${{ github.event.inputs.below_min_measure == '1' && '1' || '' }}
           POS_AT_FLOOR: ${{ github.event.inputs.at_floor == '1' && '1' || '' }}
+          # l504k (Main, 5:26 AM): one record path for the sweep and the gate. The sweep used its own $env:TEMP when this was
+          # unset, so the gate in the next step looked in runner.temp and reported no record on every run. Set here, the sweep
+          # writes <this>.layout.json and the gate reads the same file; both print the path they used.
+          POS_UI_STATE: ${{ runner.temp }}/pos-ui-state.json
           # l496 (Main, 1:46 PM): the commit this run claims the published exe was built from. Empty means no claim, and the
           # harness then only notes what the record says. Set it when a candidate is pinned that writes build_sha, and a
           # record naming a different commit fails the block: a version number is not proof that the exe is the code.
@@ -174,9 +178,9 @@ jobs:
       - name: 'Record gate: a named record_failure fails this run, and the gate proves it can fail before it reports anything'
         if: ${{ !cancelled() }}
         shell: pwsh
-        # POS_UI_STATE is set inside trial-l118-fresh.ps1's own process, so it does not reach this step. Without it the gate
-        # would fail closed on "no record path was given" and the run would go red for the wrong reason. The sweep always
-        # writes the record beside that path, so the step names it explicitly.
+        # POS_UI_STATE is set on the sweep step above and on this one, so both name the same record path. The sweep now honours
+        # a POS_UI_STATE handed in by its step instead of forcing its own $env:TEMP, which is what made this gate report no
+        # record on every run until 5:26 AM.
         env:
           POS_UI_STATE: ${{ runner.temp }}/pos-ui-state.json
         run: ./native-run/gate-record-failures.ps1
