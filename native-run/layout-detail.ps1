@@ -179,6 +179,38 @@ function LD_HiddenLine($tag,$js){
   Say "HIDDENLINE ${tag} SUMMARY distinct_grids=$($v.distinct) readable=$($v.distinct - $v.unreadable.Count - $v.unproven.Count) unreadable=$($v.unreadable.Count) [$u] not_applicable_no_row=$($v.unproven.Count) [$n] unlabeled_total=$ulT -> $w"
   return $v
 }
+function LD_HiddenRule($tag,$js,$listCount){
+  # l504r (Main, 7:25 AM): an empty hidden_columns list and an absent one are different facts, and until now this reader refused both
+  # with the same sentence. The app writes a hidden_rule block beside the list, so the reader reads which one it has: state
+  # ran_no_table_hides_a_column with tables_measured above zero means the rule ran over every table and none hides a column, so the
+  # list is empty because there was nothing to list. A rule that did not run, a block whose counts contradict its own state, and a
+  # state this reader does not know all stay failures: an unchecked rule is still not a pass.
+  $hr=$null; try{ if($js.PSObject.Properties['hidden_rule']){ $hr=$js.hidden_rule } }catch{}
+  if(-not $hr){ return [pscustomobject]@{present=$false;state='absent';list_present='?';ran='?';measured='?';hiding='?';ok=$false;why='the record carries no hidden_rule block, so whether the rule ran is not readable from the record, and an unreadable rule is not a pass'} }
+  $st=''; $tm='?'; $th='?'; $lp='?'; $ran='?'
+  try{ $st=[string]$hr.state }catch{}
+  try{ $tm=[string]$hr.tables_measured }catch{}
+  try{ $th=[string]$hr.tables_hiding }catch{}
+  try{ $lp=[string]$hr.list_present }catch{}
+  try{ $ran=[string]$hr.ran }catch{}
+  Say "HIDDENRULE ${tag} state=[$st] ran=$ran list_present=$lp tables_measured=$tm tables_hiding=$th hidden_columns_entries=$listCount"
+  $tmN=-1; $thN=-1; [void][int]::TryParse($tm,[ref]$tmN); [void][int]::TryParse($th,[ref]$thN)
+  if($st -eq 'not_run'){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the record says the rule did not run (hidden_rule state=not_run, ran=$ran), so nothing was checked and an unchecked rule is not a pass"} }
+  if($st -eq 'ran_no_table_hides_a_column'){
+    if($listCount -gt 0){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the record carries $listCount table(s) in hidden_columns and its hidden_rule block says no table hides a column, so the list and the block disagree"} }
+    if(($tm -notmatch '^[0-9]+$') -or ($th -notmatch '^[0-9]+$')){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the hidden_rule block says $st and its counts are not both numbers (tables_measured=$tm tables_hiding=$th), so the claim cannot be checked"} }
+    if($tmN -le 0){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the hidden_rule block says no table hides a column and tables_measured=$tmN, so it measured no table at all, which is not the same as measuring every table and finding none"} }
+    if($thN -ne 0){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the hidden_rule block says no table hides a column and tables_hiding=$thN, so the block contradicts itself"} }
+    return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$true;why=''} }
+  if($st -eq 'ran_with_hidden_columns'){ if($listCount -gt 0){ return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$true;why=''} }
+    return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the hidden_rule block says the rule ran and tables_hiding=$th, and no hidden_columns list came with it, so the list and the block disagree"} }
+  return [pscustomobject]@{present=$true;state=$st;list_present=$lp;ran=$ran;measured=$tm;hiding=$th;ok=$false;why="the hidden_rule block carries state=[$st], which this reader does not know, and an unknown state is not a pass"}
+}
+function LD_HiddenLineEmpty($tag,$hr){
+  # the empty-list branch: a PASS only when the record proves the rule ran over at least one table and no table hides a column.
+  if($hr.ok){ Say "PASS hiddenline ${tag}: the rule ran and no table hides a column - hidden_rule state=$($hr.state) tables_measured=$($hr.measured) tables_hiding=$($hr.hiding) list_present=$($hr.list_present), so the hidden_columns list is empty because there was nothing to list"; return }
+  Say "FAIL hiddenline ${tag}: $($hr.why) - hidden_columns entries=0, hidden_rule present=$($hr.present) state=[$($hr.state)] tables_measured=$($hr.measured) tables_hiding=$($hr.hiding)"; $script:fails++
+}
 function LD_HiddenLineControl($tag,$js,$live){
   # the negative control: take the details line off a grid that draws it, with the numbers that grid would then carry, and the same
   # reader must name that grid as unreadable. A reader that does not flip on that copy is not trusted to say PASS on the real record.
@@ -374,9 +406,13 @@ function LD_DetailProof($tag,$js){
       Say "HIDDENDUP ${tag} NOTMEASURED: duplicate_grids=$($r.duplicate_grids) and the record carries neither a hidden_columns list nor any other per-table list, so which tables repeated is not readable from the record" }
   }
   $hl=LD_HiddenLine $tag $js
+  $hlN=if($hl){ @($hl.rows).Count } else { 0 }
+  $hr=LD_HiddenRule $tag $js $hlN
   if(-not $hl){
-    Say "FAIL hiddenline ${tag}: the record carries no hidden_columns list, so the rule that a grid hiding a column must draw the details line was not checked, and an unchecked rule is not a pass"; $script:fails++ }
+    LD_HiddenLineEmpty $tag $hr }
   else {
+    if($hr.present -and ($hr.state -eq 'ran_no_table_hides_a_column' -or $hr.state -eq 'not_run')){
+      Say "FAIL hiddenline ${tag}: the record carries $hlN table(s) in hidden_columns and its hidden_rule block says state=[$($hr.state)], so the list and the block disagree"; $script:fails++ }
     if($hl.unreadable.Count -gt 0){
       Say "FAIL hiddenline ${tag}: $($hl.unreadable.Count) grid(s) hide a column whose value is not on any details line [$($hl.unreadable -join ',')] - a cashier on this window cannot read that value at all"; $script:fails++ }
     if($hl.unproven.Count -gt 0){
