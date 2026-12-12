@@ -1482,6 +1482,31 @@ if(Login 'owner' $pwOwner 'owner'){
     if($papn -lt 1){ Say "FAIL print evidence: the print block finished but wrote no page picture into the evidence directory ($papn new paper-*.png against $pap0 there before it), so every paper claim above has no page behind it"; $script:fails++ }
     else { Say "PASS print evidence: the print block wrote $papn new page picture(s) into the evidence directory: $((@($pap | Select-Object -First 12 | ForEach-Object { $_.Name + ' ' + $_.Length + 'B' })) -join ', ')" }; $pdf=$script:fails-$pf0; $pdn=$script:notexec-$pn0; Say "RESULT $(BlockResult $pdf $pdn) print fails=$pdf notexecuted=$pdn gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]" } else { Say 'NOTEXECUTED print: print-steps.ps1 not found' } }catch{ Say "FAIL print steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } } else { Say 'NOTEXECUTED print: the paper step was switched off with OFAG_PRINT=0' }
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
+  # l504k (Main, 2:06 AM): the staff accounts window writes its own reading at <POS_UI_STATE>.staff.json, and the only code
+  # that copied it sat in LayoutSweep, which a layout-detail dispatch exits before, so the artifact could not tell "not taken"
+  # from "taken and not copied" and nothing failed either way. The reading is copied here, where the staff block just ran, and
+  # it is a check that fails when it is absent. The same reader is then pointed at a path that does not exist: a reader that
+  # cannot say absent is blind, so the selftest fails the run instead of letting a missing reading pass as a reading.
+  $wRead = {
+    param($path)
+    if(-not $path){ return @{ ok=$false; why='POS_UI_STATE is not set, so the reading has no path'; text='' } }
+    if(-not (Test-Path -LiteralPath $path)){ return @{ ok=$false; why="no file at $path"; text='' } }
+    $t=''; try{ $t=((Get-Content -LiteralPath $path -Raw) -replace '\s+',' ').Trim() }catch{ return @{ ok=$false; why="present but unreadable: $($_.Exception.Message)"; text='' } }
+    if($t.Length -le 2){ return @{ ok=$false; why="present but empty ($($t.Length) characters)"; text=$t } }
+    return @{ ok=$true; why='present'; text=$t }
+  }
+  $stAbsent = & $wRead (Join-Path $env:TEMP ('no-such-window-reading-' + [guid]::NewGuid().ToString('N') + '.json'))
+  if($stAbsent.ok){ Say 'FAIL window-reading selftest: the reader called a path that does not exist present, so a missing reading would pass as a reading'; $script:fails++ }
+  else { Say "PASS window-reading selftest: the reader says absent for a path that does not exist [$($stAbsent.why)]" }
+  if($env:OFAG_STAFF -ne '0'){
+    $wrf = if($env:POS_UI_STATE){ "$($env:POS_UI_STATE).staff.json" } else { '' }
+    $wr = & $wRead $wrf
+    if($wr.ok){
+      try{ Copy-Item -LiteralPath $wrf -Destination (Join-Path $OutDir 'window-readings.json') -Force }catch{ Say "FAIL window-reading: could not copy the reading into the evidence directory: $($_.Exception.Message)"; $script:fails++ }
+      if(Test-Path -LiteralPath (Join-Path $OutDir 'window-readings.json')){ Say "PASS window-reading: the staff accounts window's own reading is in the artifact as window-readings.json [$($wr.text)]" }
+      else { Say "FAIL window-reading: the reading exists at $wrf but is not in the evidence directory"; $script:fails++ }
+    } else { Say "FAIL window-reading: the staff accounts window wrote no readable reading, so the window's own measurement is not in this run [$($wr.why)]"; $script:fails++ }
+  } else { Say 'NOTEXECUTED window-reading: the staff step was switched off with OFAG_STAFF=0, so no reading was written' }
   if($env:OFAG_CREDIT -eq '1'){ $cf0=$script:fails; $cn0=$script:notexec; try{
     # l417: the credit sale at the till, the customer statement and the drawer proof. This block sits here rather than in the optional business list because the layout-detail
     # flow exits before that list is reached, which is the l414 defect: a step placed after this exit prints nothing and its absence reads as a pass. The staff step above signs

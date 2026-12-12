@@ -4,7 +4,7 @@
 # asset carry its pinned name. A publish that ends with the wrong name makes every later sha256 pin unreadable, so this
 # gate asks the unauthenticated URL for the bytes and the API for the name, and fails on any disagreement.
 # Usage:
-#   verify-release-asset.sh --repo owner/name --tag l504j --name POS-l504j-....zip --size 5271716 --sha256 47f685a3...
+#   verify-release-asset.sh --repo owner/name --tag l504j-candidate --name POS-l504j-....zip --size 5271716 --sha256 47f685a3...
 # Exit 0 only when: HTTP 200, served bytes == --size, sha256(served bytes) == --sha256, and the release's asset list holds
 # exactly one asset whose name equals --name with that size. Anything unreadable is a failure, never a pass.
 set -u
