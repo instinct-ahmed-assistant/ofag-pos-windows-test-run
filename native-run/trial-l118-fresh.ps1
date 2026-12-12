@@ -1310,6 +1310,28 @@ function NativeExportClicks(){
   # l302: the customers, suppliers and sales exports navigate away from the sale page; the fast-sale step after this block reads ScanCode and StockGrid WITHOUT navigating (it relied on the app still being on the sale page, as after login). Go back to the sale page on purpose and say so; a failed return is a FAIL from NavTo itself.
   Say 'INFO native-export-return: returning to the sale page (BEFORE this was missing: l300 dpi125 failed with StockGrid not found)'
   if(NavTo @('البيع','Sales') 'native-export-return-to-sale' 'StockGrid'){ Check ($null -ne (Pick 'ScanCode' 6)) 'native exports: the sale page is showing again (ScanCode present) before the fast-sale step' } }
+# l504m (Main, 10:47 AM): one reader and one verdict for the staff accounts window's own reading, shared by the layout sweep
+# and by the staff block further down, so both fail the run on the same condition instead of one of them only checking that
+# the file exists. A reading that says fails true is a window the app itself measured as cut at its own panel edge, and that
+# fails this run. Absent, unreadable, empty, not JSON and no fails field all fail too: a reader that cannot say "not there"
+# or "does not say" lets a missing or silent measurement pass as a sound one. The verdict is its own scriptblock so the
+# selftests further down run the same code the real check runs, rather than a copy of it.
+$wRead = {
+  param($path)
+  if(-not $path){ return @{ ok=$false; why='POS_UI_STATE is not set, so the reading has no path'; text=''; fails=$null } }
+  if(-not (Test-Path -LiteralPath $path)){ return @{ ok=$false; why="no file at $path"; text=''; fails=$null } }
+  $t=''; try{ $t=((Get-Content -LiteralPath $path -Raw) -replace '\s+',' ').Trim() }catch{ return @{ ok=$false; why="present but unreadable: $($_.Exception.Message)"; text=''; fails=$null } }
+  if($t.Length -le 2){ return @{ ok=$false; why="present but empty ($($t.Length) characters)"; text=$t; fails=$null } }
+  $j=$null; try{ $j=$t | ConvertFrom-Json }catch{ return @{ ok=$false; why="present but not JSON: $($_.Exception.Message)"; text=$t; fails=$null } }
+  if(-not $j.PSObject.Properties['fails']){ return @{ ok=$false; why="present but it carries no fails field, so the window's own verdict cannot be read"; text=$t; fails=$null } }
+  return @{ ok=$true; why='present'; text=$t; fails=[bool]$j.fails }
+}
+$wVerdict = {
+  param($r)
+  if(-not $r.ok){ return @{ pass=$false; why="the reading is not readable, so the staff accounts window's own measurement is not in this run [$($r.why)]" } }
+  if($r.fails){ return @{ pass=$false; why="the staff accounts window's own reading says fails true, so the window is cut at its own panel edge and this run must not pass [$($r.text)]" } }
+  return @{ pass=$true; why="the window reports no failure [$($r.text)]" }
+}
 function LayoutSweep($lt){
   try{
     $sf=$env:POS_UI_STATE; if(-not $sf){ Say "INFO layout sweep ${lt}: no state file"; return }
@@ -1353,9 +1375,10 @@ function LayoutSweep($lt){
     $wrf="$($env:POS_UI_STATE).staff.json"
     if($env:POS_UI_STATE -and (Test-Path $wrf)){
       Copy-Item -Path $wrf -Destination (Join-Path $dest 'window-readings.json') -ErrorAction SilentlyContinue
-      $wtxt=((Get-Content $wrf -Raw) -replace '\s+',' ').Trim()
-      Say "DIAG layout ${lt}: staff window reading (window-readings.json): $wtxt"
-      Check ($wtxt.Length -gt 2) "layout ${lt}: the staff accounts window wrote a reading when it opened, and it is in the artifact as window-readings.json"
+      $wres=& $wRead $wrf
+      Say "DIAG layout ${lt}: staff window reading (window-readings.json): $($wres.text)"
+      $wv=& $wVerdict $wres
+      Check $wv.pass "layout ${lt}: the staff accounts window's own reading reports no failure and is in the artifact as window-readings.json [$($wv.why)]"
     } else { Say "NOTEXECUTED layout ${lt}: the staff accounts window wrote no reading at $wrf, so the window's own measurement is not in this run" }
     Say "DIAG layout sweep ${lt}: pages=$($js.pages_checked) pages_with_cut_text=$($js.pages_with_cut_text) scale=$($js.scale_percent)"
     # l406 (Main, 5:28 AM): the cell numbers are read back out of the record, and a read that failed says so here instead of leaving zeros that read like a clean page. A table whose
@@ -1489,28 +1512,46 @@ if(Login 'owner' $pwOwner 'owner'){
   if($env:OFAG_STAFF -ne '0'){ $sf0=$script:fails; $sn0=$script:notexec; try{ $stf=Join-Path $PSScriptRoot 'staff-steps.ps1'; if(Test-Path $stf){ $mw0=WaitModal 1; if($mw0){ [void](ModalDismiss 'pre-staff') }; . $stf; StaffSteps } else { Say 'NOTEXECUTED staff: staff-steps.ps1 not found' } }catch{ Say "FAIL staff steps: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } $sdf=$script:fails-$sf0; $sdn=$script:notexec-$sn0; Say "RESULT $(if($sdf -gt 0 -or $sdn -gt 0){'FAILED'}else{'PASSED'}) staff fails=$sdf notexecuted=$sdn" } else { Say 'NOTEXECUTED staff: the staff step was switched off with OFAG_STAFF=0' }
   # l504k (Main, 2:06 AM): the staff accounts window writes its own reading at <POS_UI_STATE>.staff.json, and the only code
   # that copied it sat in LayoutSweep, which a layout-detail dispatch exits before, so the artifact could not tell "not taken"
-  # from "taken and not copied" and nothing failed either way. The reading is copied here, where the staff block just ran, and
-  # it is a check that fails when it is absent. The same reader is then pointed at a path that does not exist: a reader that
-  # cannot say absent is blind, so the selftest fails the run instead of letting a missing reading pass as a reading.
-  $wRead = {
-    param($path)
-    if(-not $path){ return @{ ok=$false; why='POS_UI_STATE is not set, so the reading has no path'; text='' } }
-    if(-not (Test-Path -LiteralPath $path)){ return @{ ok=$false; why="no file at $path"; text='' } }
-    $t=''; try{ $t=((Get-Content -LiteralPath $path -Raw) -replace '\s+',' ').Trim() }catch{ return @{ ok=$false; why="present but unreadable: $($_.Exception.Message)"; text='' } }
-    if($t.Length -le 2){ return @{ ok=$false; why="present but empty ($($t.Length) characters)"; text=$t } }
-    return @{ ok=$true; why='present'; text=$t }
-  }
-  $stAbsent = & $wRead (Join-Path $env:TEMP ('no-such-window-reading-' + [guid]::NewGuid().ToString('N') + '.json'))
-  if($stAbsent.ok){ Say 'FAIL window-reading selftest: the reader called a path that does not exist present, so a missing reading would pass as a reading'; $script:fails++ }
-  else { Say "PASS window-reading selftest: the reader says absent for a path that does not exist [$($stAbsent.why)]" }
+  # from "taken and not copied" and nothing failed either way. The reading is copied here, where the staff block just ran.
+  # l504m (Main, 10:47 AM): until now the only reader of this reading asserted that the file exists, so a window the app
+  # itself marked failing passed as a reading. Run 48949069318 carried exactly that: window-readings.json said fails true,
+  # edge_state row_cut_at_panel_edge, last row bottom 365 against a panel bottom of 364, and the verdict counted zero
+  # failures. The reader and the verdict now live above LayoutSweep ($wRead, $wVerdict) so both call sites share them, the
+  # check passes only when the reading exists and reports no failure, and the four selftests below run that same verdict over
+  # a failing reading, a clean reading, a path that does not exist, and a reading that carries no fails field at all. The red
+  # is proved on a case known to be bad before any run depends on it; the green is proved on a case known to be sound.
+  $wSel = Join-Path $env:TEMP ('window-reading-selftest-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path $wSel | Out-Null
+  $wCaseFail = Join-Path $wSel 'failing.json'
+  Set-Content -LiteralPath $wCaseFail -Value '{"window":"StaffAccountsWindow","rows":7,"rows_visible":7,"row_height":38,"can_scroll_vertical":false,"panel_bottom":364,"last_row_bottom":365,"edge_state":"row_cut_at_panel_edge","fails":true}' -Encoding UTF8
+  $wCaseClean = Join-Path $wSel 'clean.json'
+  Set-Content -LiteralPath $wCaseClean -Value '{"window":"StaffAccountsWindow","rows":7,"rows_visible":7,"row_height":38,"can_scroll_vertical":false,"panel_bottom":364,"last_row_bottom":364,"edge_state":"inside","fails":false}' -Encoding UTF8
+  $wCaseNoField = Join-Path $wSel 'no-fails-field.json'
+  Set-Content -LiteralPath $wCaseNoField -Value '{"window":"StaffAccountsWindow","rows":7}' -Encoding UTF8
+  $wCaseAbsent = Join-Path $wSel 'absent.json'
+  $wTestFail = & $wVerdict (& $wRead $wCaseFail)
+  if($wTestFail.pass){ Say 'FAIL window-reading selftest: a reading that says fails true passed the verdict, so a cut window would still pass this run'; $script:fails++ }
+  else { Say "PASS window-reading selftest: the verdict fails a reading that says fails true [$($wTestFail.why)]" }
+  $wTestClean = & $wVerdict (& $wRead $wCaseClean)
+  if($wTestClean.pass){ Say 'PASS window-reading selftest: the verdict passes a reading that exists and reports no failure' }
+  else { Say "FAIL window-reading selftest: a clean reading failed the verdict, so the check cannot tell a sound window from a cut one [$($wTestClean.why)]"; $script:fails++ }
+  $wTestAbsent = & $wVerdict (& $wRead $wCaseAbsent)
+  if($wTestAbsent.pass){ Say 'FAIL window-reading selftest: a path that does not exist passed the verdict, so a missing reading would pass as a reading'; $script:fails++ }
+  else { Say "PASS window-reading selftest: the verdict fails a path that does not exist [$($wTestAbsent.why)]" }
+  $wTestNoField = & $wVerdict (& $wRead $wCaseNoField)
+  if($wTestNoField.pass){ Say 'FAIL window-reading selftest: a reading with no fails field passed the verdict, so a reading that does not report its window cannot be told from a sound one'; $script:fails++ }
+  else { Say "PASS window-reading selftest: the verdict fails a reading that carries no fails field [$($wTestNoField.why)]" }
+  Remove-Item -LiteralPath $wSel -Recurse -Force -ErrorAction SilentlyContinue
   if($env:OFAG_STAFF -ne '0'){
     $wrf = if($env:POS_UI_STATE){ "$($env:POS_UI_STATE).staff.json" } else { '' }
     $wr = & $wRead $wrf
+    $wv = & $wVerdict $wr
     if($wr.ok){
       try{ Copy-Item -LiteralPath $wrf -Destination (Join-Path $OutDir 'window-readings.json') -Force }catch{ Say "FAIL window-reading: could not copy the reading into the evidence directory: $($_.Exception.Message)"; $script:fails++ }
-      if(Test-Path -LiteralPath (Join-Path $OutDir 'window-readings.json')){ Say "PASS window-reading: the staff accounts window's own reading is in the artifact as window-readings.json [$($wr.text)]" }
-      else { Say "FAIL window-reading: the reading exists at $wrf but is not in the evidence directory"; $script:fails++ }
-    } else { Say "FAIL window-reading: the staff accounts window wrote no readable reading, so the window's own measurement is not in this run [$($wr.why)]"; $script:fails++ }
+      if(-not (Test-Path -LiteralPath (Join-Path $OutDir 'window-readings.json'))){ Say "FAIL window-reading: the reading exists at $wrf but is not in the evidence directory"; $script:fails++ }
+    }
+    if($wv.pass){ Say "PASS window-reading: the staff accounts window's own reading reports no failure and is in the artifact as window-readings.json [$($wv.why)]" }
+    else { Say "FAIL window-reading: $($wv.why)"; $script:fails++ }
   } else { Say 'NOTEXECUTED window-reading: the staff step was switched off with OFAG_STAFF=0, so no reading was written' }
   if($env:OFAG_CREDIT -eq '1'){ $cf0=$script:fails; $cn0=$script:notexec; try{
     # l417: the credit sale at the till, the customer statement and the drawer proof. This block sits here rather than in the optional business list because the layout-detail
