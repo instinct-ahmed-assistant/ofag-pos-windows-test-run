@@ -51,9 +51,28 @@ else
   # that one, and only with the candidate's own size. Anything else is an asset nobody pinned.
   others="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -c . || true)"
   if [ "$others" -gt 0 ]; then
-    unknown="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -c . || true)"
-    if [ "$unknown" -gt 0 ]; then
-      echo "FAIL verify-release-asset: the release holds assets that are neither the pinned candidate nor POS-TRIAL-win-x64.zip: [$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | tr '\n' ' ')]"; fails=$((fails+1))
+    # A promoted release carries four assets, not two: the candidate, the stable name, and the manifest the app reads
+    # with its signature. All four are expected; a fifth name is not. (Until l505n this only allowed the first two, and
+    # it failed the first promoted release for carrying exactly what the promotion procedure puts there.)
+    extra="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | grep -c . || true)"
+    if [ "$extra" -gt 0 ]; then
+      echo "FAIL verify-release-asset: the release holds assets that are not the pinned candidate, POS-TRIAL-win-x64.zip, update.json or update.json.sig: [$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | tr '\n' ' ')]"; fails=$((fails+1))
+    fi
+    # The manifest is what the app actually reads, so when it is there it has to describe this candidate and no other.
+    if printf '%s\n' "$names" | grep -Fxq 'update.json'; then
+      man_url="https://github.com/$repo/releases/download/$tag/update.json"
+      curl -sS -L -o "$tmp.manifest" "$man_url" 2>/dev/null || true
+      man_sha="$(jq -r '.sha256 // empty' "$tmp.manifest" 2>/dev/null)"
+      man_size="$(jq -r '.size // empty' "$tmp.manifest" 2>/dev/null)"
+      man_ver="$(jq -r '.version // empty' "$tmp.manifest" 2>/dev/null)"
+      if [ "$man_sha" != "$sha" ] || [ "$man_size" != "$size" ]; then
+        echo "FAIL verify-release-asset: update.json on $tag names sha256 $man_sha and size $man_size, but the pinned candidate is $sha / $size - the manifest the app reads describes different bytes than the link serves"; fails=$((fails+1))
+      else
+        echo "PASS verify-release-asset: update.json names this candidate ($man_sha, $man_size bytes, version $man_ver)"
+      fi
+      if ! printf '%s\n' "$names" | grep -Fxq 'update.json.sig'; then
+        echo "FAIL verify-release-asset: $tag carries update.json but no update.json.sig, so the app would refuse the manifest it reads"; fails=$((fails+1))
+      fi
     fi
     if printf '%s\n' "$names" | grep -Fxq 'POS-TRIAL-win-x64.zip'; then
       alias_size="$(printf '%s' "$api" | jq -r '.assets[] | select(.name=="POS-TRIAL-win-x64.zip") | .size' 2>/dev/null)"
