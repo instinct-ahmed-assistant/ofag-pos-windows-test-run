@@ -628,11 +628,47 @@ function LD_Run(){
   $sf=$env:POS_UI_STATE; if(-not $sf){ Say 'FAIL layout-detail: no state file'; $script:fails++; return }
   $lf="$sf.layout.json"; Remove-Item $lf -ErrorAction SilentlyContinue
   try{ $hd2=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'; New-Item -ItemType Directory -Force -Path $hd2 | Out-Null; $fx=Join-Path $PSScriptRoot 'ocr-fixtures\photo-page2.png'; $pimg=Join-Path $OutDir 'sweep-photo-page2.png'; if(Test-Path $fx){ Copy-Item $fx $pimg -Force; Set-Content -Path (Join-Path $hd2 'sweep-page2-source.txt') -Value $pimg -Encoding UTF8 } }catch{}
+  # l504k (Main, 2:56 AM): the floor. Every reading before this was taken at the size the app opens at (1280 wide) while the
+  # app declares a 1024x700 minimum, so none of them answered a small screen. With POS_AT_FLOOR=1 the main window is driven to
+  # the declared minimum in physical pixels (dispatch this at scale 100 only) and the app's own record is then required to say
+  # it measured there: a resize that silently does nothing fails the block instead of producing numbers labelled "minimum"
+  # that were really taken at 1280.
+  if($env:POS_AT_FLOOR -eq '1'){
+    Say "FLOORRUN: this run measures at the declared minimum ($($script:MinWinW)x$($script:MinWinH)); a default-size reading is not in this dispatch"
+    try{
+      Add-Type -Namespace OFAG -Name Win -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(System.IntPtr hWnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern bool GetWindowRect(System.IntPtr hWnd, out RECT rect);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+    }catch{ Say "FAIL floor-resize: could not load the window calls: $($_.Exception.Message)"; $script:fails++ }
+    $hw=[System.IntPtr][int64]$script:mainHwnd
+    $bw=0; $bh=0
+    try{ $r0=New-Object OFAG.Win+RECT; if([OFAG.Win]::GetWindowRect($hw,[ref]$r0)){ $bw=$r0.Right-$r0.Left; $bh=$r0.Bottom-$r0.Top } }catch{}
+    $moved=$false
+    try{ $moved=[OFAG.Win]::SetWindowPos($hw,[System.IntPtr]::Zero,0,0,[int]$script:MinWinW,[int]$script:MinWinH,0x16) }catch{ Say "FAIL floor-resize: SetWindowPos threw: $($_.Exception.Message)"; $script:fails++ }
+    Start-Sleep -Milliseconds 1200
+    $aw=0; $ah=0
+    try{ $r1=New-Object OFAG.Win+RECT; if([OFAG.Win]::GetWindowRect($hw,[ref]$r1)){ $aw=$r1.Right-$r1.Left; $ah=$r1.Bottom-$r1.Top } }catch{}
+    Say "FLOORASSERT hwnd=$($script:mainHwnd) before=${bw}x${bh} requested=$($script:MinWinW)x$($script:MinWinH) after=${aw}x${ah} setwindowpos=$moved"
+    if(-not $moved){ Say 'FAIL floor-resize: SetWindowPos returned false, so the window was not moved and this run is not a floor measurement'; $script:fails++ }
+    # the frame is included in the window rect and the app reports the window size it set, so allow the frame's thickness here;
+    # the authoritative check is the app's own record just below, which is in DIP and must match exactly.
+    if([math]::Abs($aw - [int]$script:MinWinW) -gt 16 -or [math]::Abs($ah - [int]$script:MinWinH) -gt 16){ Say "FAIL floor-resize: the window rect after the resize is ${aw}x${ah}, which is not the requested $($script:MinWinW)x$($script:MinWinH) within a frame's thickness"; $script:fails++ }
+  }
   # sweep A: straight after login
   $r=StateCmd 'layout' 'sweep'; Say "INFO layout-detail: sweep A (straight after login) answered [$r]"
   $ok=$false; $end=(Get-Date).AddSeconds(600); while((Get-Date) -lt $end){ Start-Sleep -Seconds 3; try{ if(Test-Path $lf){ $j=Get-Content $lf -Raw | ConvertFrom-Json; if($j.done -eq $true){ $ok=$true; break } } }catch{} }
   if(-not $ok){ Say 'FAIL layout-detail: sweep A did not finish in 600 s'; $script:fails++; return }
   $a=LD_Collect 'A-after-login'
+  if($env:POS_AT_FLOOR -eq '1'){
+    $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
+    if($wa){
+      $ad="$([int]$wa.declared.w)x$([int]$wa.declared.h)"; $ac="$([int]$wa.actual.w)x$([int]$wa.actual.h)"
+      if($ac -ne $ad){ Say "FAIL floor-resize: the app's own record says actual=$ac declared=$ad, so these numbers are not a floor measurement"; $script:fails++ }
+      else { Say "PASS floor-resize: the app's own record says the window measured at the declared floor ($ac)" }
+    } else { Say 'FAIL floor-resize: the sweep record carries no window_assert, so the floor cannot be confirmed'; $script:fails++ }
+  }
   # rail exercise, which ends with the app's own layout sweep (sweep B)
   Remove-Item $lf -ErrorAction SilentlyContinue
   Say 'DIAG layout-detail: running the rail exercise now (the same steps as the earlier runs), then reading its closing sweep as sweep B'
