@@ -732,6 +732,12 @@ function LD_Run(){
   # app would still be unable to accept a manifest signed with the real key. So the fingerprint is asserted from the app's own
   # state-cmd answer, in the app's own words, and not read off the pixels of the picture.
   if($about -notmatch 'key=DE37-3848-9966-4CFB'){ Say "FAIL about-key: the about state-cmd answered [$about], which does not carry key=DE37-3848-9966-4CFB, so the key pinned in this build is not the key the release is signed with"; $script:fails++ } else { Say 'PASS about-key: the app reports the pinned update key DE37-3848-9966-4CFB' }
+  # l505n: the two new screens - paper size and commission - are photographed and asserted in one step. The app answers
+  # its own state command with what it is actually showing, so the check reads the app's words; the picture is what lets a
+  # person see the rows (58/80/A4 and the commission) rather than take the sentence on trust.
+  $ops=StateCmd 'ops' 'open'; Start-Sleep -Milliseconds 900; Shot 'ops-paper-commission'; StateCmd 'ops' 'close' | Out-Null
+  Say "DIAG ops-paper-commission: opened by state-cmd, shot as ops-paper-commission.png, closed again before the rail exercise"
+  if($ops -notmatch 'open=ops=open;paper=80;commission=none:0'){ Say "FAIL ops-paper-commission: the ops state-cmd answered [$ops], which does not carry open=ops=open;paper=80;commission=none:0"; $script:fails++ } else { Say 'PASS ops-paper-commission: the app reports paper=80 and commission=none:0' }
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
