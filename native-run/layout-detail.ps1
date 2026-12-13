@@ -770,7 +770,7 @@ function LD_Run(){
   # line that got less height than it asked for is the clipping the l506g picture showed, and this says it as two numbers.
   $hdrBefore=StateCmd 'header' 'open'
   Say "INFO header-idle: $hdrBefore"
-  if($hdrBefore -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+  if($hdrBefore -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
     if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit-idle: before anything was pressed the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px"; $script:fails++ }
     else { Say "PASS header-fit-idle: the header reports room for its status line before the press (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px)" }
   }
@@ -818,7 +818,7 @@ function LD_Run(){
     # rectangle printed beside it as a second reading. Both are in the log either way.
     $hdrAfter=StateCmd 'header' 'open'
     Say "INFO header-answered: $hdrAfter"
-    if($hdrAfter -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+    if($hdrAfter -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
       if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit: after the answer the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']), so a person sees part of the sentence"; $script:fails++ }
       elseif([int]$Matches['c'] -lt 10){ Say "FAIL header-fit: the header reports a status line of $($Matches['c']) character(s), which is not a sentence"; $script:fails++ }
       else { Say "PASS header-fit: the header reports the status line drawn in full (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']))" }
@@ -846,7 +846,7 @@ function LD_Run(){
     }
     if(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
-      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.102.5608')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.102.5608"; $script:fails++ }
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.103.5659')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.103.5659"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
     if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
