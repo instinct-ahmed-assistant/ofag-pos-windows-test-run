@@ -971,9 +971,13 @@ function LD_Run(){
         # 5. a second press must answer at once and write nothing: that is the proof the hang is gone
         $pAgain=StateCmd 'press' 'HeaderUpdateOffer' 40
         Say "INFO update-step5-press: [$pAgain]"
+        # l506v (Main, 9:27 PM): three answers are correct for the second press, and the run records which it saw.
+        # A disabled offer button is clearer than a sentence saying the same thing and cannot be mistaken for a download
+        # in progress, so enabled=no;invoked=no counts, with the log-unchanged gate below as its other half.
         $alreadyRe='جاهز ومتحقق|قيد التنزيل بالفعل'
         $sawAgain=''; $whereAgain=''; $hdr5=''; $aEnd=(Get-Date).AddSeconds(2)
-        if($pAgain -match $alreadyRe){ $sawAgain=$Matches[0]; $whereAgain='the press answer' }
+        if($pAgain -match 'enabled=no;invoked=no'){ $sawAgain='enabled=no;invoked=no'; $whereAgain='the disabled offer button' }
+        elseif($pAgain -match $alreadyRe){ $sawAgain=$Matches[0]; $whereAgain='the press answer' }
         else {
           do{
             $hdr5=StateCmd 'header' 'open' 20
@@ -983,7 +987,7 @@ function LD_Run(){
         }
         Say "INFO update-step5-header: last header answer [$hdr5]"
         if($sawAgain){ Say "PASS update-step5-sentence: within 2 s of the second press $whereAgain answered [$sawAgain]" }
-        else { Say "FAIL update-step5-sentence: within 2 s of the second press neither the press answer nor the header carried «جاهز ومتحقق» or «قيد التنزيل بالفعل»; the press answered [$pAgain] and the last header answer was [$hdr5]"; $script:fails++ }
+        else { Say "FAIL update-step5-sentence: within 2 s of the second press none of the three correct answers appeared - not enabled=no;invoked=no on the button, not «جاهز ومتحقق», not «قيد التنزيل بالفعل»; the press answered [$pAgain] and the last header answer was [$hdr5]"; $script:fails++ }
         $log5=StateCmd 'update' 'log'
         $N5=& $linesOf $log5
         Say "INFO update-step5-log: lines=$N5 (must still be $($N+2)) last=[$(& $lastOf $log5)]"
