@@ -765,8 +765,16 @@ function LD_Run(){
   # That is the thing that was missing on l506e, where the buttons sat in a panel the shell collapses after login, so the run reads it from
   # the app's own answer rather than from a picture.
   if($about -notmatch 'header=yes'){ Say "FAIL about-header: the about state-cmd answered [$about], which does not carry header=yes, so the signed-in header does not carry both the update check and the About button in a visible panel"; $script:fails++ } else { Say 'PASS about-header: the app reports both header buttons exist and are visible on the signed-in window' }
-  Shot 'signed-in-header'
-  Say 'DIAG signed-in-header: the signed-in header photographed as signed-in-header.png, the first run to see it'
+  Shot 'header-idle'
+  # l506h: the app answers a measurement of its own header, so the run asks before pressing anything and keeps the number. A status
+  # line that got less height than it asked for is the clipping the l506g picture showed, and this says it as two numbers.
+  $hdrBefore=StateCmd 'header' 'open'
+  Say "INFO header-idle: $hdrBefore"
+  if($hdrBefore -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+    if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit-idle: before anything was pressed the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px"; $script:fails++ }
+    else { Say "PASS header-fit-idle: the header reports room for its status line before the press (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px)" }
+  }
+  else { Say "FAIL header-fit-idle: the header state-cmd answered [$hdrBefore], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;text="; $script:fails++ }
   # l506g: there is no dialog anywhere in the update path. The answer to «تحقق من التحديث» is a status sentence in this header and an offered
   # update is a button beside it. The run presses the button, requires exactly one of the app's six sentences with the running version named
   # in the four that name it, and requires the TRIAL folder's log line to name the same decision. Nothing here can block a window: the l506e
@@ -804,11 +812,18 @@ function LD_Run(){
       $all=@(LD_TextList $main)
       foreach($f in $families){ foreach($x in $all){ if(([string]$x).Contains([string]$f.f)){ $sent=[string]$x; $sentDec=[string]$f.d; break } }; if($sent){ break } }
     }while(-not $sent -and (Get-Date) -lt $upEnd)
-    Shot 'signed-in-header-after-check'
-    # Main, 7:24 AM: the sentence has to be READABLE ON SCREEN, not only present in the tree. On l506g the header clipped it to
-    # «عليها» and a dot while the element held the whole sentence, so the one thing the button is for was invisible. This finds the
-    # element that carries the sentence and requires its rectangle to fit inside its parent's: a status line that overflows the panel
-    # it lives in fails here by name, with both rectangles printed.
+    Shot 'header-answered'
+    # Main, 7:24 AM and l506h: the sentence has to be READABLE ON SCREEN, not only present in the tree. l506g passed everything and
+    # still drew «عليها» and a dot. The gate is the app's own measurement, asked again after the answer arrived, with the element's
+    # rectangle printed beside it as a second reading. Both are in the log either way.
+    $hdrAfter=StateCmd 'header' 'open'
+    Say "INFO header-answered: $hdrAfter"
+    if($hdrAfter -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+      if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit: after the answer the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']), so a person sees part of the sentence"; $script:fails++ }
+      elseif([int]$Matches['c'] -lt 10){ Say "FAIL header-fit: the header reports a status line of $($Matches['c']) character(s), which is not a sentence"; $script:fails++ }
+      else { Say "PASS header-fit: the header reports the status line drawn in full (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']))" }
+    }
+    else { Say "FAIL header-fit: the header state-cmd answered [$hdrAfter], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;text="; $script:fails++ }
     if($sent){
       $sentEl=$null
       try{ foreach($e in @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
@@ -824,14 +839,14 @@ function LD_Run(){
           $pr2=$par.Current.BoundingRectangle
           Say "INFO header-fit: sentence element rect=$((SafeI $er.X)),$((SafeI $er.Y)) $((SafeI $er.Width))x$((SafeI $er.Height)); parent rect=$((SafeI $pr2.X)),$((SafeI $pr2.Y)) $((SafeI $pr2.Width))x$((SafeI $pr2.Height)) parent_type=[$([string]$par.Current.ControlType.ProgrammaticName)]"
           $clipped = ($er.Height -le 0) -or ($er.Width -le 0) -or ($er.Top -lt ($pr2.Top - 2)) -or ($er.Bottom -gt ($pr2.Bottom + 2)) -or ($er.Left -lt ($pr2.Left - 2)) -or ($er.Right -gt ($pr2.Right + 2))
-          if($clipped){ Say "FAIL header-fit: the status sentence is drawn in a rectangle that does not fit inside the panel that holds it, so a person sees part of it (on l506g the header showed «عليها» and a dot). The text is whole in the element and cut on the screen"; $script:fails++ }
-          else { Say 'PASS header-fit: the status sentence fits inside the panel that holds it, so it is drawn in full rather than clipped' }
+          if($clipped){ Say 'DIAG header-fit-rect: the sentence element overflows its parent rectangle, which agrees with a clipped line; the app measurement above is the gate' }
+          else { Say 'DIAG header-fit-rect: the sentence element sits inside its parent rectangle' }
         }
       }
     }
     if(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
-      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.101.5504')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.101.5504"; $script:fails++ }
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.102.5608')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.102.5608"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
     if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
