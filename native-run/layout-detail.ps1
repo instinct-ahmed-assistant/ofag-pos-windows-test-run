@@ -15,6 +15,23 @@ $script:HasWindowAssert=$false
 # run time, the window it actually got, the work area it got it in, whether it says it honoured the floor, and whether it was
 # told to expect to be under it. That field is the authority here, not a recomputation from the window_scroll entries, so it is
 # read first and printed as one line. The window_scroll path below stays for a record that does not carry it.
+function LD_WinText($w,$sec){
+  # l506e: the dose sheet is a FlowDocument inside a FlowDocumentScrollViewer, so its words are not a Text control's Name. This read
+  # takes the longest TextPattern range found anywhere in the window and, only when no element offers TextPattern, falls back to the
+  # elements' own names. Both are driver-side reads of what the app painted, not an assumption about what it should say.
+  $end=(Get-Date).AddSeconds($sec); $best=''
+  do{
+    $tpBest=''; $names=@()
+    try{ foreach($e in @($w.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+      try{ $tp=$e.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern); $g=[string]$tp.DocumentRange.GetText(20000); if($g.Length -gt $tpBest.Length){ $tpBest=$g } }catch{}
+      try{ $n=[string]$e.Current.Name; if($n.Trim().Length -gt 0){ $names+=$n } }catch{}
+    } }catch{}
+    if($tpBest.Trim().Length -gt 0){ $best=$tpBest } elseif($names.Count -gt 0){ $best=($names -join "`n") }
+    if($best.Trim().Length -gt 0){ return $best }
+    Start-Sleep -Milliseconds 500
+  }while((Get-Date) -lt $end)
+  return $best
+}
 function LD_WindowAssert($tag,$js){
   $wa=$null; try{ if($js.PSObject.Properties['window_assert']){ $wa=$js.window_assert } }catch{}
   if(-not $wa){ return }
@@ -741,11 +758,31 @@ function LD_Run(){
   # l505r: the dose sheet, and the commission report's day and offset. The commission answer is printed whole and then
   # checked against THIS machine's clock - the offset is not pinned to a number, because the number depends on where the
   # run happens; what must hold is that the app counts in the machine's own local day.
-  $dose=StateCmd 'dose' 'open'; Start-Sleep -Milliseconds 900; Shot 'dose-sheet-preview'; StateCmd 'dose' 'close' | Out-Null
-  Say 'DIAG dose-sheet-preview: opened by state-cmd, shot as dose-sheet-preview.png, closed again'
+  $dose=StateCmd 'dose' 'open'; Start-Sleep -Milliseconds 900; Shot 'dose-sheet-preview'
+  Say 'DIAG dose-sheet-preview: opened by state-cmd, shot as dose-sheet-preview.png'
   Say "INFO dose answer: [$dose]"
   if($dose -notmatch '^open=dose=open;sale=\S+;lines=\d+;paper=80(;button=(yes|no))?$'){ Say "FAIL dose-sheet: the dose state-cmd answered [$dose], which is not open=dose=open;sale=<id>;lines=<n>;paper=80 with an optional ;button=yes|no"; $script:fails++ } else { Say "PASS dose-sheet: the app reports [$dose]" }
 
+  # l506d (Main, 2:27 AM): the sheet now tells two different facts apart - nobody wrote a dose, and somebody typed one that nobody
+  # approved - with a sentence of its own for each. The check reads the sheet's own words out of the preview window and requires
+  # exactly one of the two sentences, printed verbatim. The two literals below are read out of the app's own DoseSheet.cs when this
+  # patch is written, so the comparison is against the app's bytes and not against a sentence retyped into the harness.
+  $doseWin=WinByTitle 'معاينة ورقة الجرعة | لم تتم الطباعة بعد' 10
+  if(-not $doseWin){ Say 'FAIL dose-state: the dose preview window was not found by its own title, so the sheet text was never read'; $script:fails++ }
+  else {
+    $sheet=LD_WinText $doseWin 20
+    Say "INFO dose sheet text: [$(LD_Trunc $sheet 900)]"
+    $noDose='لم تُكتب الجرعة — اسأل الصيدلي'
+    $notReviewed='الجرعة مكتوبة ولم تُراجع — اسأل الصيدلي'
+    $states=@()
+    if($sheet.Contains($noDose)){ $states+='notwritten' }
+    if($sheet.Contains($notReviewed)){ $states+='unreviewed' }
+    if($states.Count -eq 0){ Say "FAIL dose-state: the sheet carries neither [$noDose] nor [$notReviewed], so it does not say which of the two facts it is"; $script:fails++ }
+    elseif($states.Count -gt 1){ Say "FAIL dose-state: the sheet carries both sentences [$($states -join ',')], so a reader cannot tell which fact it is"; $script:fails++ }
+    elseif($states[0] -eq 'unreviewed'){ Say "PASS dose-state: the sheet says [$notReviewed], which is the typed-and-never-approved sentence"; Say 'DIAG dose-state: the other sentence (nobody wrote a dose) is not on this sheet, and this fixture carries no medicine in that state, so that side of the distinction is not exercised by this run - said here rather than left to be inferred' }
+    else { Say "PASS dose-state: the sheet says [$noDose], which is the nobody-wrote-a-dose sentence"; Say 'DIAG dose-state: the other sentence (a dose typed and never approved) is not on this sheet, and this fixture carries no medicine in that state, so that side of the distinction is not exercised by this run - said here rather than left to be inferred' }
+  }
+  StateCmd 'dose' 'close' | Out-Null
   # The commission report does not paint inside 900 ms: on the l505r run the state-cmd answered with the full line and the
   # shot showed the sale page behind it, so the picture proved nothing. It now waits for the report's own window by title
   # and only then shoots, with a fixed 3 s wait as the floor and as the fallback if the search cannot run.
@@ -787,7 +824,87 @@ function LD_Run(){
       if([int]$pm.Groups['rows'].Value -lt 1){ Say "FAIL commission-rows: the preview says rows=$($pm.Groups['rows'].Value), so no cashier is on the report"; $script:fails++ } else { Say "PASS commission-preview: rows=$($pm.Groups['rows'].Value) total=$($pm.Groups['total'].Value) day=$($pm.Groups['day'].Value)" }
     }
   }
+  # l506c (Main, 2:27 AM): the preview writes the same line to %LOCALAPPDATA%\OneForAllGood-TRIAL\commission-preview.log as well as to
+  # the screen, so the real button is proven by a file a later build cannot repaint. The file's first line must be the line the screen
+  # showed, and the file must be in the TRIAL folder and not in a real install's.
+  if($firstLine){
+    $plog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\commission-preview.log'
+    $plogReal=Join-Path $env:LOCALAPPDATA 'OneForAllGood\commission-preview.log'
+    if(-not (Test-Path $plog)){ Say "FAIL commission-log: pressing OpsCommissionPreview wrote no file at $plog"; $script:fails++ }
+    else {
+      $pl=@(Get-Content $plog); $pfirst=[string]$pl[0]
+      Say "INFO commission log: $plog holds $($pl.Count) line(s), first line [$pfirst]"
+      if($pfirst.Trim() -ne ([string]$firstLine).Trim()){ Say "FAIL commission-log: the file's first line is [$pfirst] and the preview's first line is [$firstLine], so the file is not the line the button wrote to the screen"; $script:fails++ } else { Say 'PASS commission-log: the TRIAL folder file carries the same first line the preview shows' }
+    }
+    if(Test-Path $plogReal){ Say "FAIL commission-log-folder: a commission-preview.log is at $plogReal, which is a real install's folder"; $script:fails++ } else { Say 'PASS commission-log-folder: no commission-preview.log in the real install folder' }
+  }
   $null=StateCmd 'ops' 'close'
+  # l506e (Main, 2:27 AM): «تحقق من التحديث» could answer nothing at all, because the quiet flag was accepted and never used. The fix
+  # is that a check somebody pressed always answers in one sentence, one per decision, while the check nobody pressed at startup stays
+  # silent and still leaves its record. Four facts are read here in the order that makes them mean something: the startup record is
+  # in the TRIAL folder's log before anything is pressed, no box was open at that moment (startup was silent), the box that appears
+  # carries exactly one of the app's own sentences, and the log's last line names the same decision the sentence came from. The log
+  # path is asserted both ways: present in OneForAllGood-TRIAL, absent in a real install's folder.
+  $upTrialLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
+  $upRealLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood\update-check.log'
+  $upPre=@(); if(Test-Path $upTrialLog){ $upPre=@(Get-Content $upTrialLog) }
+  if($upPre.Count -lt 1){ Say "FAIL update-startup-log: $upTrialLog holds $($upPre.Count) line(s) before the button was pressed, so the check the app runs at startup left no record of what it decided"; $script:fails++ }
+  else { Say "PASS update-startup-log: the TRIAL folder's log already held $($upPre.Count) line(s) before the press; the last is [$([string]$upPre[-1])]" }
+  $upBoxBefore=$null
+  foreach($w in @(TopWins $script:p.Id)){ try{ if($w.Current.ClassName -eq '#32770' -and ([string]$w.Current.Name) -eq 'تحديث البرنامج'){ $upBoxBefore=$w } }catch{} }
+  if($upBoxBefore){ Say 'FAIL update-quiet-startup: an update box was already open before the button was pressed, so the startup check did not stay silent'; $script:fails++ } else { Say 'PASS update-quiet-startup: no update box was open before the button was pressed' }
+  $upBtn=$null
+  try{ $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); foreach($b in @($main.FindAll($TS::Descendants,$btnCond))){ if(([string]$b.Current.Name) -eq 'تحقق من التحديث'){ $upBtn=$b; break } } }catch{ Say "WARN update-answer: the main window's buttons could not be listed: $($_.Exception.Message)" }
+  if(-not $upBtn){ Say 'FAIL update-answer: no button named «تحقق من التحديث» was on the main window, so the check was never pressed'; $script:fails++ }
+  else {
+    try{ $upBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP update-answer: pressed the update button on the main window' }catch{ Say "FAIL update-answer: Invoke failed on the update button: $($_.Exception.Message)"; $script:fails++ }
+    $upBox=$null; $upEnd=(Get-Date).AddSeconds(30)
+    while((Get-Date) -lt $upEnd){
+      foreach($w in @(TopWins $script:p.Id)){ try{ if($w.Current.ClassName -eq '#32770' -and ([string]$w.Current.Name) -eq 'تحديث البرنامج'){ $upBox=$w } }catch{} }
+      if($upBox){ break }
+      Start-Sleep -Milliseconds 500
+    }
+    if(-not $upBox){ Say 'FAIL update-answer: pressing the update button opened no answer box within 30 s, so a check somebody pressed still says nothing'; $script:fails++ }
+    else {
+      Start-Sleep -Milliseconds 600
+      $boxLines=@(WinBoxStatics $upBox | Where-Object { ([string]$_).Trim().Length -gt 0 })
+      Shot 'update-check-answer'
+      Say "INFO update answer box: title=[$([string]$upBox.Current.Name)] lines=$($boxLines.Count) text=[$($boxLines -join ' / ')]"
+      try{ $upBox.SetFocus() }catch{}
+      Start-Sleep -Milliseconds 300
+      try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "WARN update-answer: the box could not be dismissed with ENTER: $($_.Exception.Message)" }
+      $sentence=[string]($boxLines | Sort-Object -Property Length -Descending | Select-Object -First 1)
+      $families=@(
+        @{ d='same'; f='أنت على أحدث إصدار' },
+        @{ d='older'; f='أقدم من النسخة التي تعمل عليها' },
+        @{ d='no_manifest'; f='لا يوجد تحديث منشور بعد' },
+        @{ d='unsigned'; f='غير موقّع منّا' },
+        @{ d='unreadable'; f='تعذّر قراءة بيان التحديث' },
+        @{ d='unreachable'; f='تعذّر الوصول إلى التحقق' }
+      )
+      $matched=@($families | Where-Object { $sentence.Contains([string]$_.f) })
+      if($matched.Count -eq 0){ Say "FAIL update-answer: the box says [$sentence], which is none of the app's own sentences for the six decisions"; $script:fails++ }
+      elseif($matched.Count -gt 1){ Say "FAIL update-answer: the box says [$sentence], which carries more than one decision's sentence, so it does not say which happened"; $script:fails++ }
+      else {
+        $dec=[string]$matched[0].d
+        if(($dec -eq 'same' -or $dec -eq 'older' -or $dec -eq 'no_manifest' -or $dec -eq 'unsigned') -and -not $sentence.Contains('1.0.98.5357')){ Say "FAIL update-answer: the box's sentence [$sentence] does not name the running version 1.0.98.5357"; $script:fails++ }
+        else { Say "PASS update-answer: the button answered in one sentence, decision=$dec, text=[$sentence]" }
+        if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
+        else {
+          $ul=@(Get-Content $upTrialLog); $last=[string]$ul[-1]
+          Say "INFO update-check.log: $upTrialLog holds $($ul.Count) line(s), last line [$last]"
+          if($ul.Count -le $upPre.Count){ Say "FAIL update-log: the log held $($upPre.Count) line(s) before the press and $($ul.Count) after it, so the pressed check wrote nothing"; $script:fails++ }
+          else {
+            $dm=[regex]::Match($last,'update_check decision=(?<d>[a-z_]+)')
+            if(-not $dm.Success){ Say "FAIL update-log: the last line is [$last], which is not an update_check decision line"; $script:fails++ }
+            elseif($dm.Groups['d'].Value -ne $dec){ Say "FAIL update-log: the log's last decision is $($dm.Groups['d'].Value) and the box's sentence is decision=$dec, so the record and the screen disagree"; $script:fails++ }
+            else { Say "PASS update-log: the TRIAL folder's new line names the same decision the box answered ($dec)" }
+          }
+        }
+        if(Test-Path $upRealLog){ Say "FAIL update-log-folder: an update-check.log is at $upRealLog, which is a real install's folder"; $script:fails++ } else { Say 'PASS update-log-folder: no update-check.log in the real install folder' }
+      }
+    }
+  }
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
