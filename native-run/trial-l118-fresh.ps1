@@ -1460,6 +1460,8 @@ function DupCheck($lt){
     }
   }catch{ Say "INFO dup check ${lt} failed: $($_.Exception.Message)" }
 }
+# l506e: «تحقق من التحديث» sits on the sign-in header, so its check runs here, before the login, where a person would press it.
+if($env:POS_LAYOUT_DETAIL -eq '1'){ try{ . (Join-Path $PSScriptRoot 'login-update-check.ps1'); LoginUpdateCheck }catch{ Say "FAIL update-answer: the sign-in update check threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
   if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'print-only'; exit $po } else { GateOff 'POS_PRINT_ONLY' 'the print-only single-step run' }

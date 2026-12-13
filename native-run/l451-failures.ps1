@@ -178,7 +178,7 @@ function L451Read([string]$tag, $win, [string]$sentence, [string[]]$extraTokens 
   if(-not $hit){
     $script:l451Skip++
     Say "L451VERDICT $tag notexecuted=the expected sentence [$sentence] is not on screen, so nothing was read (an empty read is not a pass)"
-    Say ("L451SEEN $tag " + (($texts | Select-Object -First 10) -join ' || '))
+    Say ("L451SEEN $tag " + (($texts) -join ' || '))
     return
   }
   Say "L451TEXT $tag [$hit]"
@@ -208,7 +208,7 @@ function L451ReadDialog([string]$tag, $dlg, [string]$sentence, [string[]]$extraT
   if(-not $hit){
     $script:l451Skip++
     Say "L451VERDICT $tag notexecuted=the expected sentence [$sentence] is not in the dialog, so nothing was read (an empty read is not a pass)"
-    Say ("L451SEEN $tag " + (($texts | Select-Object -First 10) -join ' || '))
+    Say ("L451SEEN $tag " + (($texts) -join ' || '))
     return
   }
   Say "L451TEXT $tag [$hit]"
