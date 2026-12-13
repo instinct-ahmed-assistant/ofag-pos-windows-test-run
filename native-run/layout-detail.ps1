@@ -805,6 +805,30 @@ function LD_Run(){
       foreach($f in $families){ foreach($x in $all){ if(([string]$x).Contains([string]$f.f)){ $sent=[string]$x; $sentDec=[string]$f.d; break } }; if($sent){ break } }
     }while(-not $sent -and (Get-Date) -lt $upEnd)
     Shot 'signed-in-header-after-check'
+    # Main, 7:24 AM: the sentence has to be READABLE ON SCREEN, not only present in the tree. On l506g the header clipped it to
+    # «عليها» and a dot while the element held the whole sentence, so the one thing the button is for was invisible. This finds the
+    # element that carries the sentence and requires its rectangle to fit inside its parent's: a status line that overflows the panel
+    # it lives in fails here by name, with both rectangles printed.
+    if($sent){
+      $sentEl=$null
+      try{ foreach($e in @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+        try{ if(([string]$e.Current.Name).Trim() -eq $sent.Trim()){ $sentEl=$e; break } }catch{}
+        try{ $vp2=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp2)){ if(([string]$vp2.Current.Value).Trim() -eq $sent.Trim()){ $sentEl=$e; break } } }catch{}
+      } }catch{}
+      if(-not $sentEl){ Say 'FAIL header-fit: the sentence is in the window tree but no single element carries it, so the run cannot say whether it is drawn in full'; $script:fails++ }
+      else {
+        $er=$sentEl.Current.BoundingRectangle
+        $par=$null; try{ $par=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($sentEl) }catch{}
+        if(-not $par){ Say 'FAIL header-fit: the element carrying the sentence has no parent in the tree, so nothing can be compared'; $script:fails++ }
+        else {
+          $pr2=$par.Current.BoundingRectangle
+          Say "INFO header-fit: sentence element rect=$((SafeI $er.X)),$((SafeI $er.Y)) $((SafeI $er.Width))x$((SafeI $er.Height)); parent rect=$((SafeI $pr2.X)),$((SafeI $pr2.Y)) $((SafeI $pr2.Width))x$((SafeI $pr2.Height)) parent_type=[$([string]$par.Current.ControlType.ProgrammaticName)]"
+          $clipped = ($er.Height -le 0) -or ($er.Width -le 0) -or ($er.Top -lt ($pr2.Top - 2)) -or ($er.Bottom -gt ($pr2.Bottom + 2)) -or ($er.Left -lt ($pr2.Left - 2)) -or ($er.Right -gt ($pr2.Right + 2))
+          if($clipped){ Say "FAIL header-fit: the status sentence is drawn in a rectangle that does not fit inside the panel that holds it, so a person sees part of it (on l506g the header showed «عليها» and a dot). The text is whole in the element and cut on the screen"; $script:fails++ }
+          else { Say 'PASS header-fit: the status sentence fits inside the panel that holds it, so it is drawn in full rather than clipped' }
+        }
+      }
+    }
     if(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
       if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.101.5504')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.101.5504"; $script:fails++ }
