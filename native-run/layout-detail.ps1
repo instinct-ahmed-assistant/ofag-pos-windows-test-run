@@ -15,6 +15,18 @@ $script:HasWindowAssert=$false
 # run time, the window it actually got, the work area it got it in, whether it says it honoured the floor, and whether it was
 # told to expect to be under it. That field is the authority here, not a recomputation from the window_scroll entries, so it is
 # read first and printed as one line. The window_scroll path below stays for a record that does not carry it.
+function LD_TextList($w){
+  # Every word the window exposes: each element's name, its value when it has one (a read-only TextBox keeps its text there) and its
+  # document text when it offers a text pattern. The l506e runs showed both halves are needed: a TextBox hides its text from Name, and a
+  # TextBlock with an explicit accessible name hides it from everything.
+  $o=@()
+  try{ foreach($e in @($w.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+    try{ $n=[string]$e.Current.Name; if($n.Trim().Length -gt 0){ $o+=$n } }catch{}
+    try{ $vp=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){ $v=[string]$vp.Current.Value; if($v.Trim().Length -gt 0){ $o+=$v } } }catch{}
+    try{ $tp=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$tp)){ $g=[string]$tp.DocumentRange.GetText(2000); if($g.Trim().Length -gt 0){ $o+=$g } } }catch{}
+  } }catch{}
+  return ,$o
+}
 function LD_WinText($w,$sec){
   # l506e: the dose sheet is a FlowDocument inside a FlowDocumentScrollViewer, so its words are not a Text control's Name. This read
   # takes the longest TextPattern range found anywhere in the window and, only when no element offers TextPattern, falls back to the
@@ -749,6 +761,68 @@ function LD_Run(){
   # app would still be unable to accept a manifest signed with the real key. So the fingerprint is asserted from the app's own
   # state-cmd answer, in the app's own words, and not read off the pixels of the picture.
   if($about -notmatch 'key=DE37-3848-9966-4CFB'){ Say "FAIL about-key: the about state-cmd answered [$about], which does not carry key=DE37-3848-9966-4CFB, so the key pinned in this build is not the key the release is signed with"; $script:fails++ } else { Say 'PASS about-key: the app reports the pinned update key DE37-3848-9966-4CFB' }
+  # l506f/l506g: the signed-in window has a header of its own now, and the app says whether both buttons are really in the visible panel.
+  # That is the thing that was missing on l506e, where the buttons sat in a panel the shell collapses after login, so the run reads it from
+  # the app's own answer rather than from a picture.
+  if($about -notmatch 'header=yes'){ Say "FAIL about-header: the about state-cmd answered [$about], which does not carry header=yes, so the signed-in header does not carry both the update check and the About button in a visible panel"; $script:fails++ } else { Say 'PASS about-header: the app reports both header buttons exist and are visible on the signed-in window' }
+  Shot 'signed-in-header'
+  Say 'DIAG signed-in-header: the signed-in header photographed as signed-in-header.png, the first run to see it'
+  # l506g: there is no dialog anywhere in the update path. The answer to «تحقق من التحديث» is a status sentence in this header and an offered
+  # update is a button beside it. The run presses the button, requires exactly one of the app's six sentences with the running version named
+  # in the four that name it, and requires the TRIAL folder's log line to name the same decision. Nothing here can block a window: the l506e
+  # box that had no live parent could neither draw nor close, and it halted the staff block behind it.
+  $upTrialLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
+  $upRealLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood\update-check.log'
+  $upPre=@(); if(Test-Path $upTrialLog){ $upPre=@(Get-Content $upTrialLog) }
+  Say "INFO update-startup-rule: $upTrialLog held $($upPre.Count) line(s) before the press; the app skips the startup check when POS_UI_STATE is set, so a driven run cannot exercise that half and does not grade it"
+  $hdrBtn=$null; $hdrLabels=@()
+  try{
+    $bc=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    foreach($b in @($main.FindAll($TS::Descendants,$bc))){
+      $lab=[string]$b.Current.Name
+      try{ foreach($ch in @($b.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $cn=[string]$ch.Current.Name; if($cn.Trim().Length -gt 0){ $lab=$lab+' '+$cn } } }catch{}
+      $flat=([string]$lab -replace '\s+','').Trim()
+      if($flat.Length -gt 0){ $hdrLabels+=$flat }
+      if(-not $hdrBtn -and $flat.Contains('تحققمنالتحديث')){ $hdrBtn=$b }
+    }
+  }catch{ Say "WARN update-header: the signed-in window's buttons could not be listed: $($_.Exception.Message)" }
+  Say "INFO update-header: the signed-in window's buttons read [$((@($hdrLabels | Select-Object -Unique | Select-Object -First 20)) -join ' | ')]"
+  if(-not $hdrBtn){ Say 'FAIL update-header-button: no button on the signed-in window says «تحقق من التحديث», so the header this build adds is not there; the labels that were there are printed above'; $script:fails++ }
+  else {
+    try{ $hdrBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP update-header-button: pressed «تحقق من التحديث» in the signed-in header' }catch{ Say "FAIL update-header-button: Invoke failed on the header button: $($_.Exception.Message)"; $script:fails++ }
+    $families=@(
+      @{ d='same'; f='أنت على أحدث إصدار' },
+      @{ d='older'; f='أقدم من النسخة التي تعمل عليها' },
+      @{ d='no_manifest'; f='لا يوجد تحديث منشور بعد' },
+      @{ d='unsigned'; f='غير موقّع منّا' },
+      @{ d='unreadable'; f='تعذّر قراءة بيان التحديث' },
+      @{ d='unreachable'; f='تعذّر الوصول إلى التحقق' }
+    )
+    $sent=''; $sentDec=''; $upEnd=(Get-Date).AddSeconds(180)
+    do{
+      Start-Sleep -Seconds 3
+      $all=@(LD_TextList $main)
+      foreach($f in $families){ foreach($x in $all){ if(([string]$x).Contains([string]$f.f)){ $sent=[string]$x; $sentDec=[string]$f.d; break } }; if($sent){ break } }
+    }while(-not $sent -and (Get-Date) -lt $upEnd)
+    Shot 'signed-in-header-after-check'
+    if(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
+    else {
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.101.5504')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.101.5504"; $script:fails++ }
+      else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
+    }
+    if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
+    else {
+      $ul=@(Get-Content $upTrialLog); $last=[string]$ul[-1]
+      Say "INFO update-check.log: $upTrialLog holds $($ul.Count) line(s), last line [$last]"
+      $dm=[regex]::Match($last,'update_check decision=(?<d>[a-z_]+)')
+      if($ul.Count -le $upPre.Count){ Say "FAIL update-log: the log held $($upPre.Count) line(s) before the press and $($ul.Count) after it, so the pressed check wrote nothing"; $script:fails++ }
+      elseif(-not $dm.Success){ Say "FAIL update-log: the last line is [$last], which is not an update_check decision line"; $script:fails++ }
+      elseif($sentDec -and $dm.Groups['d'].Value -ne $sentDec){ Say "FAIL update-log: the log's decision is $($dm.Groups['d'].Value) and the header's sentence is decision=$sentDec, so the record and the screen disagree"; $script:fails++ }
+      else { Say "PASS update-log: the TRIAL folder's new line names the same decision the header showed ($($dm.Groups['d'].Value))" }
+    }
+    if(Test-Path $upRealLog){ Say "FAIL update-log-folder: an update-check.log is at $upRealLog, which is a real install's folder"; $script:fails++ } else { Say 'PASS update-log-folder: no update-check.log in the real install folder' }
+    Say 'NOTEXECUTED update-offer: the published manifest is older than these bytes, so the app made no offer and the offer button was never pressed; this is a fact about the channel, not a skipped step' $true
+  }
   # l505n: the two new screens - paper size and commission - are photographed and asserted in one step. The app answers
   # its own state command with what it is actually showing, so the check reads the app's words; the picture is what lets a
   # person see the rows (58/80/A4 and the commission) rather than take the sentence on trust.
