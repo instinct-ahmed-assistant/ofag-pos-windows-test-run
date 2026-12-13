@@ -848,14 +848,32 @@ function LD_Run(){
   $upTrialLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
   $upRealLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood\update-check.log'
   $upPre=@(); if(Test-Path $upTrialLog){ $upPre=@(Get-Content $upTrialLog) }
-  if($upPre.Count -lt 1){ Say "FAIL update-startup-log: $upTrialLog holds $($upPre.Count) line(s) before the button was pressed, so the check the app runs at startup left no record of what it decided"; $script:fails++ }
-  else { Say "PASS update-startup-log: the TRIAL folder's log already held $($upPre.Count) line(s) before the press; the last is [$([string]$upPre[-1])]" }
+  # The startup check is not run at all in a driven run: MainWindow.cs skips it when POS_UI_STATE is set ("When the harness
+  # drives the app it is skipped, because a dialog nobody can answer would stop a sweep"). So a line count of 0 here is the
+  # build's own rule and not a silence to grade, and this run states that rule instead of failing on it. The pressed check is
+  # the half that can be read here, and it is graded below.
+  Say "INFO update-startup-rule: $upTrialLog held $($upPre.Count) line(s) before the press; the app skips the startup check when POS_UI_STATE is set, so a driven run cannot exercise that half and does not grade it"
+  if($upPre.Count -gt 0){ Say "DIAG update-startup-rule: the log already carried lines before the press, last [$([string]$upPre[-1])]" }
   $upBoxBefore=$null
   foreach($w in @(TopWins $script:p.Id)){ try{ if($w.Current.ClassName -eq '#32770' -and ([string]$w.Current.Name) -eq 'تحديث البرنامج'){ $upBoxBefore=$w } }catch{} }
   if($upBoxBefore){ Say 'FAIL update-quiet-startup: an update box was already open before the button was pressed, so the startup check did not stay silent'; $script:fails++ } else { Say 'PASS update-quiet-startup: no update box was open before the button was pressed' }
-  $upBtn=$null
-  try{ $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button); foreach($b in @($main.FindAll($TS::Descendants,$btnCond))){ if(([string]$b.Current.Name) -eq 'تحقق من التحديث'){ $upBtn=$b; break } } }catch{ Say "WARN update-answer: the main window's buttons could not be listed: $($_.Exception.Message)" }
-  if(-not $upBtn){ Say 'FAIL update-answer: no button named «تحقق من التحديث» was on the main window, so the check was never pressed'; $script:fails++ }
+  # The button is found by what it says, not by an exact Name: on the first l506e run the exact-name search found nothing while
+  # the header plainly shows «تحقق من التحديث» and «حول» (the first-window picture), because a WPF button's text can end up in a
+  # child TextBlock once the column labels wrap it. Every button's own name and its children's names are read and joined, the
+  # spaces are dropped, and the search looks for the words; every label seen is printed, so a miss says what was there instead.
+  $upBtn=$null; $btnLabels=@()
+  try{
+    $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+    foreach($b in @($main.FindAll($TS::Descendants,$btnCond))){
+      $lab=[string]$b.Current.Name
+      try{ foreach($ch in @($b.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $cn=[string]$ch.Current.Name; if($cn.Trim().Length -gt 0){ $lab=$lab+' '+$cn } } }catch{}
+      $flat=([string]$lab -replace '\s+','').Trim()
+      if($flat.Length -gt 0){ $btnLabels+=$flat }
+      if(-not $upBtn -and $flat.Contains('تحققمنالتحديث')){ $upBtn=$b }
+    }
+    Say "INFO update-answer: the main window's buttons read [$((@($btnLabels | Select-Object -First 20)) -join ' | ')]"
+  }catch{ Say "WARN update-answer: the main window's buttons could not be listed: $($_.Exception.Message)" }
+  if(-not $upBtn){ Say 'FAIL update-answer: no button on the main window says «تحقق من التحديث», so the check was never pressed; the labels that were there are printed on the line above'; $script:fails++ }
   else {
     try{ $upBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP update-answer: pressed the update button on the main window' }catch{ Say "FAIL update-answer: Invoke failed on the update button: $($_.Exception.Message)"; $script:fails++ }
     $upBox=$null; $upEnd=(Get-Date).AddSeconds(30)

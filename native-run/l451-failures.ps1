@@ -128,6 +128,13 @@ while($stack.Count -gt 0){
     if($ct -eq [System.Windows.Automation.ControlType]::Text -or $ct -eq [System.Windows.Automation.ControlType]::Pane){
       $n = [string]$e.Current.Name; if($n.Length -gt 0){ [void]$o.Add($n) } }
   }catch{}
+  # l506b changed where the ops screen keeps its sentence: the message and the detail now carry accessible NAMES of their
+  # own ("OpsMessage", "OpsMessageDetail"), and a read-only TextBox puts its text in ValuePattern. A reader that only
+  # collects Names therefore sees two labels and no sentence, which is what the logo-save and logo-remove cases read on the
+  # first l506e run: 25 texts, sentence_found=False. Every element's value and document text is collected as well now, so a
+  # sentence in a TextBox or a TextBlock is read wherever the build puts it.
+  try{ $vp=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){ $v=[string]$vp.Current.Value; if($v.Length -gt 0){ [void]$o.Add($v) } } }catch{}
+  try{ $tp=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$tp)){ $g=[string]$tp.DocumentRange.GetText(4000); if($g.Length -gt 0){ [void]$o.Add($g) } } }catch{}
   try{ $c = $walker.GetFirstChild($e); while($c){ [void]$stack.Push($c); $c = $walker.GetNextSibling($c) } }catch{}
 }
 return ,($o.ToArray())
