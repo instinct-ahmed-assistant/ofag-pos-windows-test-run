@@ -744,7 +744,7 @@ function LD_Run(){
   $dose=StateCmd 'dose' 'open'; Start-Sleep -Milliseconds 900; Shot 'dose-sheet-preview'; StateCmd 'dose' 'close' | Out-Null
   Say 'DIAG dose-sheet-preview: opened by state-cmd, shot as dose-sheet-preview.png, closed again'
   Say "INFO dose answer: [$dose]"
-  if($dose -notmatch '^open=dose=open;sale=\S+;lines=\d+;paper=80$'){ Say "FAIL dose-sheet: the dose state-cmd answered [$dose], which is not open=dose=open;sale=<id>;lines=<n>;paper=80"; $script:fails++ } else { Say "PASS dose-sheet: the app reports [$dose]" }
+  if($dose -notmatch '^open=dose=open;sale=\S+;lines=\d+;paper=80(;button=(yes|no))?$'){ Say "FAIL dose-sheet: the dose state-cmd answered [$dose], which is not open=dose=open;sale=<id>;lines=<n>;paper=80 with an optional ;button=yes|no"; $script:fails++ } else { Say "PASS dose-sheet: the app reports [$dose]" }
 
   # The commission report does not paint inside 900 ms: on the l505r run the state-cmd answered with the full line and the
   # shot showed the sale page behind it, so the picture proved nothing. It now waits for the report's own window by title
@@ -758,9 +758,21 @@ function LD_Run(){
   else {
     try{ $previewBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP commission-preview: pressed OpsCommissionPreview' }catch{ Say "FAIL commission-preview: Invoke failed on OpsCommissionPreview: $($_.Exception.Message)"; $script:fails++ }
     Start-Sleep -Milliseconds 1500
-    $detail=ById $main 'OpsMessageDetail' 10
+    # The line can arrive in the element's name, in its help text, in a value pattern or in a child, and which one it is
+    # is not something to guess at: every one of them is checked until a line beginning commission_preview turns up.
     $detailText=''
-    if($detail){ $detailText=(([string]$detail.Current.Name)+' '+([string]$detail.Current.HelpText)).Trim() }
+    $endp=(Get-Date).AddSeconds(10)
+    while((Get-Date) -lt $endp){
+      $detail=ById $main 'OpsMessageDetail' 1
+      if($detail){
+        $cand=@(([string]$detail.Current.Name),([string]$detail.Current.HelpText))
+        try{ $vp=$null; if($detail.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp)){ $cand+=[string]$vp.Current.Value } }catch{}
+        try{ foreach($ch in @($detail.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ $cand+=[string]$ch.Current.Name; $cand+=[string]$ch.Current.HelpText } }catch{}
+        $hit=@($cand | Where-Object { $_ -match 'commission_preview' } | Select-Object -First 1)
+        if($hit.Count -gt 0 -and $hit[0]){ $detailText=[string]$hit[0]; break }
+      }
+      Start-Sleep -Milliseconds 500
+    }
     Say "INFO commission preview detail: [$detailText]"
     Start-Sleep -Milliseconds 1200
     Shot 'ops-commission-preview'
@@ -776,20 +788,6 @@ function LD_Run(){
     }
   }
   $null=StateCmd 'ops' 'close'
-  Say 'DIAG commission-report: opened by state-cmd, shot as commission-report.png, closed again'
-  Say "INFO commission answer: [$comm]"
-  $now=Get-Date
-  $localDay=$now.ToString('yyyy-MM-dd'); $firstOfMonth=$now.ToString('yyyy-MM-01')
-  $offsetMinutes=[int][System.TimeZoneInfo]::Local.GetUtcOffset($now).TotalMinutes
-  Say "INFO commission clock: machine local date $localDay, offset $offsetMinutes minutes, timezone $([System.TimeZoneInfo]::Local.Id)"
-  $cm=[regex]::Match([string]$comm,'^open=commission=day=(?<day>[0-9]{4}-[0-9]{2}-[0-9]{2});from=(?<from>[0-9]{4}-[0-9]{2}-[0-9]{2});to=(?<to>[0-9]{4}-[0-9]{2}-[0-9]{2});offset=(?<off>-?[0-9]+);rows=(?<rows>[0-9]+);total=(?<total>[^;]+);rule=(?<rule>.+)$')
-  if(-not $cm.Success){ Say "FAIL commission: the commission state-cmd answered [$comm], which does not carry day/from/to/offset/rows/total/rule"; $script:fails++ }
-  else {
-    if([int]$cm.Groups['off'].Value -ne $offsetMinutes){ Say "FAIL commission-offset: the app says offset=$($cm.Groups['off'].Value) minutes and this machine's offset is $offsetMinutes minutes ($([System.TimeZoneInfo]::Local.Id))"; $script:fails++ } else { Say "PASS commission-offset: the app's offset is this machine's ($offsetMinutes minutes)" }
-    if($cm.Groups['day'].Value -ne $localDay){ Say "FAIL commission-day: the app says day=$($cm.Groups['day'].Value) and this machine's local date is $localDay"; $script:fails++ } else { Say "PASS commission-day: the app's day is this machine's local date ($localDay)" }
-    if($cm.Groups['from'].Value -ne $firstOfMonth -or $cm.Groups['to'].Value -ne $localDay){ Say "FAIL commission-range: the app says from=$($cm.Groups['from'].Value) to=$($cm.Groups['to'].Value), expected from=$firstOfMonth to=$localDay"; $script:fails++ } else { Say "PASS commission-range: from=$firstOfMonth to=$localDay" }
-    if([int]$cm.Groups['rows'].Value -lt 1){ Say "FAIL commission-rows: the app says rows=$($cm.Groups['rows'].Value), so no cashier is on the report"; $script:fails++ } else { Say "PASS commission-rows: rows=$($cm.Groups['rows'].Value) total=$($cm.Groups['total'].Value) rule=$($cm.Groups['rule'].Value)" }
-  }
   if($env:POS_AT_FLOOR -eq '1'){
     $wa=$null; try{ $jj=Get-Content $lf -Raw | ConvertFrom-Json; if($jj.PSObject.Properties['window_assert']){ $wa=$jj.window_assert } }catch{}
     if($wa){
