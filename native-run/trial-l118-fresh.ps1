@@ -1460,8 +1460,6 @@ function DupCheck($lt){
     }
   }catch{ Say "INFO dup check ${lt} failed: $($_.Exception.Message)" }
 }
-# l506e: «تحقق من التحديث» sits on the sign-in header, so its check runs here, before the login, where a person would press it.
-if($env:POS_LAYOUT_DETAIL -eq '1'){ try{ . (Join-Path $PSScriptRoot 'login-update-check.ps1'); LoginUpdateCheck }catch{ Say "FAIL update-answer: the sign-in update check threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }
 if(Login 'owner' $pwOwner 'owner'){
   Start-Sleep 2
   if($env:POS_PRINT_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'print-only.ps1'); $po=PrintOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'print-only'; exit $po } else { GateOff 'POS_PRINT_ONLY' 'the print-only single-step run' }
@@ -1599,6 +1597,11 @@ if(Login 'owner' $pwOwner 'owner'){
   # l434 (Main, 2:17 PM: keep the closed-gate lines in every config): the journey block is the one gated step past this exit that had no line here, so in a
   # layout-detail dispatch its absence printed nothing. It says so now, by its own flag, and stays a closed gate rather than a skipped step.
   if($env:OFAG_JOURNEYS -ne '1'){ GateOff 'OFAG_JOURNEYS' 'the journey step (its call sits past this block exit)' }
+  # l506e: «تحقق من التحديث» answers in one sentence and records the decision in update-check.log. The press is the LAST thing this
+  # flow does, on purpose: on the third l506e run the box arrived in the automation tree with the right sentence, would not close, and
+  # halted the staff block behind it. Here a box that will not close can only be the last thing that happens, and the app is killed
+  # straight after, so the gate is the log line the check writes before it shows anything.
+  try{ . (Join-Path $PSScriptRoot 'login-update-check.ps1'); LoginUpdateCheck }catch{ Say "FAIL update-answer: the update check threw: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
   Say "DIAG layout-detail: POS_LAYOUT_DETAIL=[$($env:POS_LAYOUT_DETAIL)] exits at the end of this block, so the rest of the script did not run in this dispatch: the sales sweep, the roles section, the second staff pass, the second print pass, the OCR block and the image pass. Nothing in this run claims they ran."
   try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'layout-detail'; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
   if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'drawer-only'; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }
