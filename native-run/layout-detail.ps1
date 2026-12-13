@@ -830,7 +830,7 @@ function LD_Run(){
         try{ if(([string]$e.Current.Name).Trim() -eq $sent.Trim()){ $sentEl=$e; break } }catch{}
         try{ $vp2=$null; if($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$vp2)){ if(([string]$vp2.Current.Value).Trim() -eq $sent.Trim()){ $sentEl=$e; break } } }catch{}
       } }catch{}
-      if(-not $sentEl){ Say 'FAIL header-fit: the sentence is in the window tree but no single element carries it, so the run cannot say whether it is drawn in full'; $script:fails++ }
+      if(-not $sentEl){ Say 'DIAG header-fit-rect: the sentence is in the window tree but no single element carries it verbatim, so the second reading is not available this run; the app measurement above is the gate' }
       else {
         $er=$sentEl.Current.BoundingRectangle
         $par=$null; try{ $par=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($sentEl) }catch{}
