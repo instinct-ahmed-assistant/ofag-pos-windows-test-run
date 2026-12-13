@@ -851,7 +851,7 @@ function LD_Run(){
     if(-not $sent -and $overrideActive){ Say 'DIAG update-answer: with the manifest override in force the header sentence is not one of the six non-offer families, so its wording is not graded here; the check verb answer below carries the decision, and header-fit still requires a sentence drawn in full' }
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
-      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.110.6250')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.110.6250"; $script:fails++ }
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.113.6328')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.113.6328"; $script:fails++ }
       elseif($sentDec -eq 'update' -and -not $sent.Contains('1.0.111.9999')){ Say "FAIL update-answer: the header says [$sent], which does not name the version the manifest offers (1.0.111.9999)"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
@@ -870,21 +870,16 @@ function LD_Run(){
       Say 'NOTEXECUTED update-offer: the published manifest is older than these bytes, so the app made no offer and the offer button was never pressed; this is a fact about the channel, not a skipped step' $true
     }
     else {
-      # l506r (Main, 6:17 PM): the update path is exercised end to end for the first time. This environment carries
-      # POS_UPDATE_MANIFEST_URL (a signed TEST manifest whose download_url names the live trial zip, so the bytes are genuine)
-      # and POS_UPDATE_STAGE_ONLY=1, so the app fetches, verifies, downloads and stages without swapping anything. The frozen
-      # key is still the gate. Four answers are required, each in the app's own words rather than read off a picture.
+      # l506v (Main, 7:31 PM): five steps in this order, built to expose a double download rather than hide it.
+      # Pressing HeaderUpdateCheck runs the check only and must never call Install: the only two Install call sites are the
+      # login-screen offer button and the header offer button. So a second log line after a check press would mean the code
+      # does something neither the app's author nor this harness has found, and that is a stop-and-report, not a retry.
+      # This environment carries POS_UPDATE_MANIFEST_URL (a signed TEST manifest whose download_url names the live trial zip,
+      # so the bytes are genuine) and POS_UPDATE_STAGE_ONLY=1, so the app fetches, verifies, downloads and stages with no swap.
       Say "INFO update-offer-run: manifest=[$($env:POS_UPDATE_MANIFEST_URL)] stage_only=[$($env:POS_UPDATE_STAGE_ONLY)]"
-      $upLogPre=StateCmd 'update' 'log'
-      Say "INFO update-log-before: [$upLogPre]"
-      # l506u (Main, 7:27 PM): the count that matters more than either sentence. One staged_noswap record for the version
-      # across the whole sequence is the proof the download happened once; two means the offer press downloaded again after
-      # the check verb had already staged it, which is exactly what run 49134387528 did. Counted from the log files
-      # themselves, before and after, so a record written by an earlier step cannot hide a second one.
-      $upStageDir=''
-      $mdDir=[regex]::Match($upLogPre,'dir=(?<d>[^;]+)')
-      if($mdDir.Success){ $upStageDir=$mdDir.Groups['d'].Value.Trim() }
-      if(-not $upStageDir){ $upStageDir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL' }
+      $hdrTextOf={ param($a) $m=[regex]::Match([string]$a,'text=(?<t>.*)$'); if($m.Success){ return $m.Groups['t'].Value }; return '' }
+      $linesOf={ param($a) $m=[regex]::Match([string]$a,'lines=(?<n>[0-9]+)'); if($m.Success){ return [int]$m.Groups['n'].Value }; return -1 }
+      $lastOf={ param($a) $m=[regex]::Match([string]$a,'last=(?<l>.*)$'); if($m.Success){ return $m.Groups['l'].Value }; return '' }
       $countStage={
         param($dir)
         $n=0; $ls=@()
@@ -894,25 +889,25 @@ function LD_Run(){
           } } }catch{}
         return [pscustomobject]@{ n=$n; lines=$ls }
       }
+      # 1. the log's own count, before anything is pressed
+      $log1=StateCmd 'update' 'log'
+      $N=& $linesOf $log1
+      Say "INFO update-step1: lines=$N [$log1]"
+      if($N -lt 0){ Say "FAIL update-step1: the log verb answered [$log1], which carries no lines=<n>, so the count this whole sequence is built on cannot be read"; $script:fails++ }
+      $upStageDir=''
+      $mdDir=[regex]::Match([string]$log1,'dir=(?<d>[^;]+)')
+      if($mdDir.Success){ $upStageDir=$mdDir.Groups['d'].Value.Trim() }
+      if(-not $upStageDir){ $upStageDir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL' }
       $stagePre=& $countStage $upStageDir
       Say "INFO update-stage-count-before: $($stagePre.n) staged_noswap record(s) for 1.0.111.9999 in $upStageDir"
-      foreach($sl in @($stagePre.lines)){ Say "INFO update-stage-count-before: [$sl]" }
-      # 1. the check itself, driven by a verb, so the decision is a value and not a sentence. The verb is given a longer
-      #    timeout than the default because it fetches the manifest over the network before it answers.
-      $upChk=StateCmd 'update' 'check' 100
-      Say "INFO update-check: [$upChk]"
-      $upWant='update=check;decision=update;prompts=yes;shown=yes;sink=shell'
-      if($upChk.Trim() -eq $upWant){ Say "PASS update-check: the app answers $upWant" }
-      elseif($upChk.Contains($upWant)){ Say "PASS update-check: the answer carries $upWant and adds [$($upChk.Trim().Substring($upWant.Length).TrimStart(';'))]" }
-      else { Say "FAIL update-check: the update check answered [$upChk], which is not [$upWant]"; $script:fails++ }
-      # 2. the header button through the app's own press verb, and the offer button has to appear beside it
-      $upPress=StateCmd 'press' 'HeaderUpdateCheck' 100
-      Say "INFO update-press-check: [$upPress]"
+      # 2. the check button through the app's own press verb, then the offer button must exist
+      $pCheck=StateCmd 'press' 'HeaderUpdateCheck' 100
+      Say "INFO update-step2: [$pCheck]"
       $pressWant='press=HeaderUpdateCheck;found=yes;kind=Button;enabled=yes;invoked=yes'
-      if($upPress.Contains($pressWant)){ Say "PASS update-press-check: $pressWant" } else { Say "FAIL update-press-check: the press verb answered [$upPress], which is not [$pressWant]"; $script:fails++ }
-      $offerEl=$null; $ids=@(); $oEnd=(Get-Date).AddSeconds(20)
+      if($pCheck.Contains($pressWant)){ Say "PASS update-step2-press: $pressWant" } else { Say "FAIL update-step2-press: the press verb answered [$pCheck], which is not [$pressWant]"; $script:fails++ }
+      $offerEl=$null; $ids=@(); $oEnd=(Get-Date).AddSeconds(10)
       do{
-        Start-Sleep -Milliseconds 800
+        Start-Sleep -Milliseconds 700
         $ids=@(); $offerEl=$null
         try{ foreach($e in @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
           $aid=''; try{ $aid=[string]$e.Current.AutomationId }catch{}
@@ -920,56 +915,77 @@ function LD_Run(){
           if($aid -eq 'HeaderUpdateOffer'){ $offerEl=$e }
         } }catch{}
       }while(-not $offerEl -and (Get-Date) -lt $oEnd)
-      if($offerEl){ Say "PASS update-offer-button: HeaderUpdateOffer is in the window after the press (automation ids seen: [$((@($ids | Select-Object -Unique)) -join ',')])" }
-      else { Say "FAIL update-offer-button: no element with AutomationId HeaderUpdateOffer appeared within 20 s of the press; the automation ids in the window were [$((@($ids | Select-Object -Unique)) -join ',')]"; $script:fails++ }
-      # 3. pressing the offer downloads and stages. The header must say it is downloading and then say it is done, with no swap.
-      #    Ten seconds is given before the first read because 5.6 MB comes down inside the run, and a slow runner still showing
-      #    «جارٍ التنزيل» is working, not failing; the loop then waits up to 180 s for the finished sentence.
-      $upOffer=StateCmd 'press' 'HeaderUpdateOffer' 200
-      Say "INFO update-press-offer: [$upOffer]"
-      $offerWant='press=HeaderUpdateOffer;found=yes;kind=Button;enabled=yes;invoked=yes'
-      if($upOffer.Contains($offerWant)){ Say "PASS update-press-offer: $offerWant" } else { Say "FAIL update-press-offer: the press verb answered [$upOffer], which is not [$offerWant]"; $script:fails++ }
-      Start-Sleep -Seconds 10
-      $dlSay='جارٍ تنزيل التحديث والتحقق منه…'
-      $doneSay='تم تنزيل التحديث والتحقق منه. (تشغيل فحص: بدون استبدال)'
-      # l506u (Main, 7:27 PM): two answers are correct and the run records which one it saw. The press doing the download
-      # itself ends on $doneSay; a press made after the check verb already staged the same version ends on the shorter
-      # ready sentence, and that is a pass too. Anything else, including the in-progress sentence still up at the deadline,
-      # is a failure. The ten-second wait and the 180-second ceiling are unchanged.
-      $readyRe='التحديث.{0,120}جاهز ومتحقق'
-      $sawDl=''; $sawDone=''; $sawWhich=''; $hdrText=''; $dEnd=(Get-Date).AddSeconds(180)
-      do{
-        $hdrText=StateCmd 'header' 'open' 20
-        if($hdrText.Contains($doneSay)){ $sawDone=$doneSay; $sawWhich='downloaded-by-the-press'; break }
-        if($hdrText -match $readyRe){ $sawDone=$Matches[0]; $sawWhich='already-staged-by-the-check-verb'; break }
-        if($hdrText.Contains($dlSay)){ $sawDl=$dlSay }
-        Start-Sleep -Seconds 2
-      }while((Get-Date) -lt $dEnd)
-      Shot 'header-update-offer'
-      Say "INFO update-offer-header: last header answer [$hdrText]"
-      if($sawDl){ Say "PASS update-downloading: the header showed [$dlSay] while the download ran" } else { Say 'DIAG update-downloading: the header never showed the in-progress sentence in a sample, so it was not observed; the download is 5.6 MB and a fast runner can finish between samples. Not graded' }
-      if($sawDone){ Say "PASS update-staged-sentence: the header shows [$sawDone], which is the $sawWhich answer" } else { Say "FAIL update-staged-sentence: the header showed neither [$doneSay] nor the ready sentence matching [$readyRe] within 180 s; the last header answer was [$hdrText]"; $script:fails++ }
-      # 4. the install log has to carry the staged record, naming the version it staged
-      $upLogPost=StateCmd 'update' 'log'
-      Say "INFO update-log-after: [$upLogPost]"
-      if(-not $upLogPost.Contains('state=staged_noswap')){ Say "FAIL update-log-stage: the update log answered [$upLogPost], which does not carry state=staged_noswap"; $script:fails++ }
-      elseif(-not $upLogPost.Contains('1.0.111.9999')){ Say "FAIL update-log-stage: the update log answered [$upLogPost], which does not name the staged version 1.0.111.9999"; $script:fails++ }
-      elseif($upLogPost.Trim() -eq $upLogPre.Trim()){ Say 'FAIL update-log-stage: the log answer did not change across the check, the download and the stage, so nothing was written'; $script:fails++ }
-      else {
-        $c1=0; $c2=0
-        $m1=[regex]::Match($upLogPre,'(lines|count)=(?<n>[0-9]+)'); if($m1.Success){ $c1=[int]$m1.Groups['n'].Value }
-        $m2=[regex]::Match($upLogPost,'(lines|count)=(?<n>[0-9]+)'); if($m2.Success){ $c2=[int]$m2.Groups['n'].Value }
-        if($c1 -gt 0 -and $c2 -gt 0 -and $c2 -le $c1){ Say "FAIL update-log-stage: the log held $c1 line(s) before and $c2 after, so the download and the stage wrote nothing"; $script:fails++ }
-        else { Say "PASS update-log-stage: the log carries the staged record and moved from $c1 to $c2 line(s)" }
+      if($offerEl){
+        $en=$true; try{ $en=[bool]$offerEl.Current.IsEnabled }catch{}
+        Say "PASS update-step2-offer-button: HeaderUpdateOffer is in the window within 10 s of the press (enabled=$en)"
       }
-      # 5. exactly one staged record for the version across the whole sequence
-      $stagePost=& $countStage $upStageDir
-      Say "INFO update-stage-count-after: $($stagePost.n) staged_noswap record(s) for 1.0.111.9999 in $upStageDir (before this sequence: $($stagePre.n))"
-      foreach($sl in @($stagePost.lines)){ Say "INFO update-stage-count-after: [$sl]" }
-      $stageNew=$stagePost.n-$stagePre.n
-      if($stageNew -eq 1){ Say "PASS update-stage-count: exactly one staged_noswap record for 1.0.111.9999 was written by this sequence" }
-      elseif($stageNew -eq 0){ Say "FAIL update-stage-count: no staged_noswap record for 1.0.111.9999 was written by this sequence, so the stage is claimed but not recorded"; $script:fails++ }
-      else { Say "FAIL update-stage-count: $stageNew staged_noswap records for 1.0.111.9999 were written by this sequence (before=$($stagePre.n) after=$($stagePost.n)), so the offer press downloaded and staged again; the lines are printed above"; $script:fails++ }
+      else { Say "FAIL update-step2-offer-button: no element with AutomationId HeaderUpdateOffer appeared within 10 s of the press; the automation ids were [$((@($ids | Select-Object -Unique)) -join ',')]"; $script:fails++ }
+      # 3. the check press must have written exactly one line. Two means something other than the offer button staged the
+      #    update: the rest of the sequence is not run, because its numbers would mean nothing.
+      $stopSeq=$false
+      $log3=StateCmd 'update' 'log'
+      $N3=& $linesOf $log3
+      Say "INFO update-step3: lines=$N3 (step 1 was $N) last=[$(& $lastOf $log3)]"
+      if($N -lt 0 -or $N3 -lt 0){ Say "FAIL update-step3: a count could not be read (step1=$N step3=$N3), so the check line cannot be counted"; $script:fails++; $stopSeq=$true }
+      elseif($N3 -eq ($N+1)){ Say "PASS update-step3: the check press wrote exactly one line ($N -> $N3), so the button is the only thing that acts here" }
+      elseif($N3 -gt ($N+1)){ Say "FAIL update-step3: the log went from $N to $N3, which is $($N3-$N) lines for a check press that must write one; something other than the offer button is staging the update. Steps 4 and 5 were NOT run, because their counts would mean nothing"; $script:fails++; $stopSeq=$true }
+      else { Say "FAIL update-step3: the log went from $N to $N3, so the check press wrote nothing at all"; $script:fails++; $stopSeq=$true }
+      if(-not $stopSeq){
+        # 4. one offer press: the download, the finished sentence, and the staged record
+        $pOffer=StateCmd 'press' 'HeaderUpdateOffer' 200
+        Say "INFO update-step4-press: [$pOffer]"
+        $offerWant='press=HeaderUpdateOffer;found=yes;kind=Button;enabled=yes;invoked=yes'
+        if($pOffer.Contains($offerWant)){ Say "PASS update-step4-press: $offerWant" } else { Say "FAIL update-step4-press: the press verb answered [$pOffer], which is not [$offerWant]"; $script:fails++ }
+        $doneSay='تم تنزيل التحديث والتحقق منه'
+        $readyRe='التحديث.{0,120}جاهز ومتحقق'
+        $sawWhich=''; $hdrText=''; $dEnd=(Get-Date).AddSeconds(20)
+        do{
+          $hdrText=StateCmd 'header' 'open' 20
+          $ht=& $hdrTextOf $hdrText
+          if($ht.Contains($doneSay)){ $sawWhich='downloaded-by-the-press'; break }
+          if($ht -match $readyRe){ $sawWhich='already-staged-before-the-press'; break }
+        }while((Get-Date) -lt $dEnd)
+        Shot 'header-update-offer'
+        Say "INFO update-step4-header: last header answer [$hdrText]"
+        if($sawWhich -eq 'downloaded-by-the-press'){ Say "PASS update-step4-sentence: within 20 s of the press the header shows [$(& $hdrTextOf $hdrText)]" }
+        elseif($sawWhich -eq 'already-staged-before-the-press'){ Say "FAIL update-step4-sentence: the header showed the already-staged sentence [$(& $hdrTextOf $hdrText)] instead of the download finishing, which means something staged the update without recording it at step 3"; $script:fails++ }
+        else { Say "FAIL update-step4-sentence: within 20 s the header showed neither [$doneSay] nor the ready sentence; the last header answer was [$hdrText]"; $script:fails++ }
+        $log4=StateCmd 'update' 'log'
+        $N4=& $linesOf $log4
+        $last4=& $lastOf $log4
+        Say "INFO update-step4-log: lines=$N4 (expected $($N+2)) last=[$last4]"
+        if($N4 -eq ($N+2) -and $last4.Contains('staged_noswap')){ Say "PASS update-step4-log: the log went from $N to $N4 and its last line carries staged_noswap" }
+        elseif($N4 -eq ($N+2)){ Say "FAIL update-step4-log: the count is right ($N -> $N4) but the last line does not carry staged_noswap: [$last4]"; $script:fails++ }
+        else { Say "FAIL update-step4-log: the log went from $N to $N4 and $($N+2) was expected; last line [$last4]"; $script:fails++ }
+        # 5. a second press must answer at once and write nothing: that is the proof the hang is gone
+        $pAgain=StateCmd 'press' 'HeaderUpdateOffer' 40
+        Say "INFO update-step5-press: [$pAgain]"
+        $alreadyRe='جاهز ومتحقق|قيد التنزيل بالفعل'
+        $sawAgain=''; $whereAgain=''; $hdr5=''; $aEnd=(Get-Date).AddSeconds(2)
+        if($pAgain -match $alreadyRe){ $sawAgain=$Matches[0]; $whereAgain='the press answer' }
+        else {
+          do{
+            $hdr5=StateCmd 'header' 'open' 20
+            $ht5=& $hdrTextOf $hdr5
+            if($ht5 -match $alreadyRe){ $sawAgain=$Matches[0]; $whereAgain='the header'; break }
+          }while((Get-Date) -lt $aEnd)
+        }
+        Say "INFO update-step5-header: last header answer [$hdr5]"
+        if($sawAgain){ Say "PASS update-step5-sentence: within 2 s of the second press $whereAgain answered [$sawAgain]" }
+        else { Say "FAIL update-step5-sentence: within 2 s of the second press neither the press answer nor the header carried «جاهز ومتحقق» or «قيد التنزيل بالفعل»; the press answered [$pAgain] and the last header answer was [$hdr5]"; $script:fails++ }
+        $log5=StateCmd 'update' 'log'
+        $N5=& $linesOf $log5
+        Say "INFO update-step5-log: lines=$N5 (must still be $($N+2)) last=[$(& $lastOf $log5)]"
+        if($N5 -eq ($N+2)){ Say "PASS update-step5-log: the second press wrote nothing, so no second download ran" }
+        else { Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
+        # the same fact, counted from the log files themselves rather than from the verb
+        $stagePost=& $countStage $upStageDir
+        $stageNew=$stagePost.n-$stagePre.n
+        Say "INFO update-stage-count-after: $stageNew new staged_noswap record(s) for 1.0.111.9999 (before=$($stagePre.n) after=$($stagePost.n)) in $upStageDir"
+        foreach($sl in @($stagePost.lines)){ Say "INFO update-stage-count-after: [$sl]" }
+        if($stageNew -eq 1){ Say 'PASS update-stage-count: exactly one staged_noswap record for 1.0.111.9999 was written by this sequence' }
+        else { Say "FAIL update-stage-count: $stageNew staged_noswap record(s) for 1.0.111.9999 were written by this sequence, and exactly one is correct"; $script:fails++ }
+      }
     }
   }
   # l505n: the two new screens - paper size and commission - are photographed and asserted in one step. The app answers
