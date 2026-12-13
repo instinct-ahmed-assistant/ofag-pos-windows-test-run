@@ -188,7 +188,7 @@ jobs:
           # are the genuine published bytes; the frozen key is still the gate, and this only moves where the manifest is read from.
           # POS_UPDATE_STAGE_ONLY=1 makes the app stage the download and never swap it, so a driven run cannot replace the running
           # build. Nothing here is set by an installed app: the two variables exist for this step's child process only.
-          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/update-test-20261213/update-test.json'
+          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/update-test-120/update-test-120.json'
           POS_UPDATE_STAGE_ONLY: '1'
           GITHUB_TOKEN: ${{ github.token }}
           OFAG_SPECIMEN: '1'

@@ -809,7 +809,7 @@ function LD_Run(){
       @{ d='unreadable'; f='تعذّر قراءة بيان التحديث' },
       @{ d='unreachable'; f='تعذّر الوصول إلى التحقق' }
     )
-    if($overrideActive){ $families += @{ d='update'; f='1.0.111.9999' } }
+    if($overrideActive){ $families += @{ d='update'; f='1.0.120.9999' } }
     $sent=''; $sentDec=''; $upEnd=(Get-Date).AddSeconds(180)
     do{
       Start-Sleep -Seconds 3
@@ -852,7 +852,7 @@ function LD_Run(){
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
       if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.113.6328')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.113.6328"; $script:fails++ }
-      elseif($sentDec -eq 'update' -and -not $sent.Contains('1.0.111.9999')){ Say "FAIL update-answer: the header says [$sent], which does not name the version the manifest offers (1.0.111.9999)"; $script:fails++ }
+      elseif($sentDec -eq 'update' -and -not $sent.Contains('1.0.120.9999')){ Say "FAIL update-answer: the header says [$sent], which does not name the version the manifest offers (1.0.120.9999)"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
     if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
@@ -885,7 +885,7 @@ function LD_Run(){
         $n=0; $ls=@()
         try{ foreach($f in @(Get-ChildItem -Path $dir -File -Filter '*.log' -ErrorAction SilentlyContinue)){
           foreach($ln in @(Get-Content $f.FullName -ErrorAction SilentlyContinue)){
-            if(([string]$ln) -match 'staged_noswap' -and ([string]$ln).Contains('1.0.111.9999')){ $n++; $ls+="$($f.Name): $([string]$ln)" }
+            if(([string]$ln) -match 'staged_noswap' -and ([string]$ln).Contains('1.0.120.9999')){ $n++; $ls+="$($f.Name): $([string]$ln)" }
           } } }catch{}
         return [pscustomobject]@{ n=$n; lines=$ls }
       }
@@ -899,7 +899,7 @@ function LD_Run(){
       if($mdDir.Success){ $upStageDir=$mdDir.Groups['d'].Value.Trim() }
       if(-not $upStageDir){ $upStageDir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL' }
       $stagePre=& $countStage $upStageDir
-      Say "INFO update-stage-count-before: $($stagePre.n) staged_noswap record(s) for 1.0.111.9999 in $upStageDir"
+      Say "INFO update-stage-count-before: $($stagePre.n) staged_noswap record(s) for 1.0.120.9999 in $upStageDir"
       # 2. the check button through the app's own press verb, then the offer button must exist
       $pCheck=StateCmd 'press' 'HeaderUpdateCheck' 100
       Say "INFO update-step2: [$pCheck]"
@@ -993,10 +993,10 @@ function LD_Run(){
         # the same fact, counted from the log files themselves rather than from the verb
         $stagePost=& $countStage $upStageDir
         $stageNew=$stagePost.n-$stagePre.n
-        Say "INFO update-stage-count-after: $stageNew new staged_noswap record(s) for 1.0.111.9999 (before=$($stagePre.n) after=$($stagePost.n)) in $upStageDir"
+        Say "INFO update-stage-count-after: $stageNew new staged_noswap record(s) for 1.0.120.9999 (before=$($stagePre.n) after=$($stagePost.n)) in $upStageDir"
         foreach($sl in @($stagePost.lines)){ Say "INFO update-stage-count-after: [$sl]" }
-        if($stageNew -eq 1){ Say 'PASS update-stage-count: exactly one staged_noswap record for 1.0.111.9999 was written by this sequence' }
-        else { Say "FAIL update-stage-count: $stageNew staged_noswap record(s) for 1.0.111.9999 were written by this sequence, and exactly one is correct"; $script:fails++ }
+        if($stageNew -eq 1){ Say 'PASS update-stage-count: exactly one staged_noswap record for 1.0.120.9999 was written by this sequence' }
+        else { Say "FAIL update-stage-count: $stageNew staged_noswap record(s) for 1.0.120.9999 were written by this sequence, and exactly one is correct"; $script:fails++ }
       }
     }
   }
