@@ -770,11 +770,11 @@ function LD_Run(){
   # line that got less height than it asked for is the clipping the l506g picture showed, and this says it as two numbers.
   $hdrBefore=StateCmd 'header' 'open'
   Say "INFO header-idle: $hdrBefore"
-  if($hdrBefore -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+  if($hdrBefore -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);(sink=[^;]*;)?text='){
     if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit-idle: before anything was pressed the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px"; $script:fails++ }
     else { Say "PASS header-fit-idle: the header reports room for its status line before the press (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px)" }
   }
-  else { Say "FAIL header-fit-idle: the header state-cmd answered [$hdrBefore], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;text="; $script:fails++ }
+  else { Say "FAIL header-fit-idle: the header state-cmd answered [$hdrBefore], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;[sink=;]text= (the sink field is optional)"; $script:fails++ }
   # l506g: there is no dialog anywhere in the update path. The answer to «تحقق من التحديث» is a status sentence in this header and an offered
   # update is a button beside it. The run presses the button, requires exactly one of the app's six sentences with the running version named
   # in the four that name it, and requires the TRIAL folder's log line to name the same decision. Nothing here can block a window: the l506e
@@ -822,12 +822,12 @@ function LD_Run(){
     # rectangle printed beside it as a second reading. Both are in the log either way.
     $hdrAfter=StateCmd 'header' 'open'
     Say "INFO header-answered: $hdrAfter"
-    if($hdrAfter -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);text='){
+    if($hdrAfter -match '^open=header=status;(?<clip>[A-Za-z_]+);desired=(?<d>-?[0-9]+);actual=(?<a>-?[0-9]+);(margin=(?<m>-?[0-9]+);)?header_h=(?<h>-?[0-9]+);chars=(?<c>[0-9]+);(sink=[^;]*;)?text='){
       if($Matches['clip'] -ne 'not_clipped'){ Say "FAIL header-fit: after the answer the header says its status line is CLIPPED: desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']), so a person sees part of the sentence"; $script:fails++ }
       elseif([int]$Matches['c'] -lt 10){ Say "FAIL header-fit: the header reports a status line of $($Matches['c']) character(s), which is not a sentence"; $script:fails++ }
       else { Say "PASS header-fit: the header reports the status line drawn in full (desired=$($Matches['d']) px actual=$($Matches['a']) px header_h=$($Matches['h']) px chars=$($Matches['c']))" }
     }
-    else { Say "FAIL header-fit: the header state-cmd answered [$hdrAfter], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;text="; $script:fails++ }
+    else { Say "FAIL header-fit: the header state-cmd answered [$hdrAfter], which is not open=header=status;<clip>;desired=;actual=;header_h=;chars=;[sink=;]text= (the sink field is optional)"; $script:fails++ }
     if($sent){
       $sentEl=$null
       try{ foreach($e in @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
