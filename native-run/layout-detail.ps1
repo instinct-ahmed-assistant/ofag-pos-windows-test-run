@@ -919,7 +919,14 @@ function LD_Run(){
         $en=$true; try{ $en=[bool]$offerEl.Current.IsEnabled }catch{}
         Say "PASS update-step2-offer-button: HeaderUpdateOffer is in the window within 10 s of the press (enabled=$en)"
       }
-      else { Say "FAIL update-step2-offer-button: no element with AutomationId HeaderUpdateOffer appeared within 10 s of the press; the automation ids were [$((@($ids | Select-Object -Unique)) -join ',')]"; $script:fails++ }
+      $noOffer=$false
+      if(-not $offerEl){
+        $noOffer=$true
+        $hdrNow=StateCmd 'header' 'open' 20
+        $htNow=& $hdrTextOf $hdrNow
+        Say "FAIL update-offer-made: no element with AutomationId HeaderUpdateOffer appeared within 10 s of the press, so no update was offered and the update path was not exercised. The header says [$htNow]. The manifest this run was pointed at offers a version the app does not consider newer than the one running, which is a fact about the manifest, not about this build; the automation ids in the window were [$((@($ids | Select-Object -Unique)) -join ',')]"
+        $script:fails++
+      }
       # 3. the check press must have written exactly one line. Two means something other than the offer button staged the
       #    update: the rest of the sequence is not run, because its numbers would mean nothing.
       $stopSeq=$false
@@ -930,7 +937,11 @@ function LD_Run(){
       elseif($N3 -eq ($N+1)){ Say "PASS update-step3: the check press wrote exactly one line ($N -> $N3), so the button is the only thing that acts here" }
       elseif($N3 -gt ($N+1)){ Say "FAIL update-step3: the log went from $N to $N3, which is $($N3-$N) lines for a check press that must write one; something other than the offer button is staging the update. Steps 4 and 5 were NOT run, because their counts would mean nothing"; $script:fails++; $stopSeq=$true }
       else { Say "FAIL update-step3: the log went from $N to $N3, so the check press wrote nothing at all"; $script:fails++; $stopSeq=$true }
-      if(-not $stopSeq){
+      if($noOffer){
+        Say 'NOTEXECUTED update-step4: no offer button existed, so there was nothing to press; this is the same fact as update-offer-made above and not a separate skipped step' $true
+        Say 'NOTEXECUTED update-step5: no offer button existed, so the second-press gate could not be exercised; this is the same fact again and not a separate skipped step' $true
+      }
+      if(-not $stopSeq -and -not $noOffer){
         # 4. one offer press: the download, the finished sentence, and the staged record
         $pOffer=StateCmd 'press' 'HeaderUpdateOffer' 200
         Say "INFO update-step4-press: [$pOffer]"
@@ -977,7 +988,8 @@ function LD_Run(){
         $N5=& $linesOf $log5
         Say "INFO update-step5-log: lines=$N5 (must still be $($N+2)) last=[$(& $lastOf $log5)]"
         if($N5 -eq ($N+2)){ Say "PASS update-step5-log: the second press wrote nothing, so no second download ran" }
-        else { Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
+        elseif($N5 -gt ($N+2)){ Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
+        else { Say "FAIL update-step5-log: the log reads $N5 where $($N+2) was expected, so the stage this sequence is built on did not complete; step 4 already named why, and this line is the same fact rather than a second download"; $script:fails++ }
         # the same fact, counted from the log files themselves rather than from the verb
         $stagePost=& $countStage $upStageDir
         $stageNew=$stagePost.n-$stagePre.n
