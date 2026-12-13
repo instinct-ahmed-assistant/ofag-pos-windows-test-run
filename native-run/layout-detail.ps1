@@ -798,6 +798,9 @@ function LD_Run(){
   if(-not $hdrBtn){ Say 'FAIL update-header-button: no button on the signed-in window says «تحقق من التحديث», so the header this build adds is not there; the labels that were there are printed above'; $script:fails++ }
   else {
     try{ $hdrBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP update-header-button: pressed «تحقق من التحديث» in the signed-in header' }catch{ Say "FAIL update-header-button: Invoke failed on the header button: $($_.Exception.Message)"; $script:fails++ }
+    # l506r: with a manifest override in force the app's decision is a real upgrade, so the offer sentence is a seventh
+    # family, and it is recognised by the version it offers rather than by words this harness would have to guess.
+    $overrideActive = [bool]$env:POS_UPDATE_MANIFEST_URL
     $families=@(
       @{ d='same'; f='أنت على أحدث إصدار' },
       @{ d='older'; f='أقدم من النسخة التي تعمل عليها' },
@@ -806,6 +809,7 @@ function LD_Run(){
       @{ d='unreadable'; f='تعذّر قراءة بيان التحديث' },
       @{ d='unreachable'; f='تعذّر الوصول إلى التحقق' }
     )
+    if($overrideActive){ $families += @{ d='update'; f='1.0.111.9999' } }
     $sent=''; $sentDec=''; $upEnd=(Get-Date).AddSeconds(180)
     do{
       Start-Sleep -Seconds 3
@@ -844,9 +848,11 @@ function LD_Run(){
         }
       }
     }
-    if(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
+    if(-not $sent -and $overrideActive){ Say 'DIAG update-answer: with the manifest override in force the header sentence is not one of the six non-offer families, so its wording is not graded here; the check verb answer below carries the decision, and header-fit still requires a sentence drawn in full' }
+    elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
-      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.103.5659')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.103.5659"; $script:fails++ }
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.110.6250')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.110.6250"; $script:fails++ }
+      elseif($sentDec -eq 'update' -and -not $sent.Contains('1.0.111.9999')){ Say "FAIL update-answer: the header says [$sent], which does not name the version the manifest offers (1.0.111.9999)"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
     if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
@@ -860,7 +866,77 @@ function LD_Run(){
       else { Say "PASS update-log: the TRIAL folder's new line names the same decision the header showed ($($dm.Groups['d'].Value))" }
     }
     if(Test-Path $upRealLog){ Say "FAIL update-log-folder: an update-check.log is at $upRealLog, which is a real install's folder"; $script:fails++ } else { Say 'PASS update-log-folder: no update-check.log in the real install folder' }
-    Say 'NOTEXECUTED update-offer: the published manifest is older than these bytes, so the app made no offer and the offer button was never pressed; this is a fact about the channel, not a skipped step' $true
+    if(-not $overrideActive){
+      Say 'NOTEXECUTED update-offer: the published manifest is older than these bytes, so the app made no offer and the offer button was never pressed; this is a fact about the channel, not a skipped step' $true
+    }
+    else {
+      # l506r (Main, 6:17 PM): the update path is exercised end to end for the first time. This environment carries
+      # POS_UPDATE_MANIFEST_URL (a signed TEST manifest whose download_url names the live trial zip, so the bytes are genuine)
+      # and POS_UPDATE_STAGE_ONLY=1, so the app fetches, verifies, downloads and stages without swapping anything. The frozen
+      # key is still the gate. Four answers are required, each in the app's own words rather than read off a picture.
+      Say "INFO update-offer-run: manifest=[$($env:POS_UPDATE_MANIFEST_URL)] stage_only=[$($env:POS_UPDATE_STAGE_ONLY)]"
+      $upLogPre=StateCmd 'update' 'log'
+      Say "INFO update-log-before: [$upLogPre]"
+      # 1. the check itself, driven by a verb, so the decision is a value and not a sentence. The verb is given a longer
+      #    timeout than the default because it fetches the manifest over the network before it answers.
+      $upChk=StateCmd 'update' 'check' 100
+      Say "INFO update-check: [$upChk]"
+      $upWant='update=check;decision=update;prompts=yes;shown=yes;sink=shell'
+      if($upChk.Trim() -eq $upWant){ Say "PASS update-check: the app answers $upWant" }
+      elseif($upChk.Contains($upWant)){ Say "PASS update-check: the answer carries $upWant and adds [$($upChk.Trim().Substring($upWant.Length).TrimStart(';'))]" }
+      else { Say "FAIL update-check: the update check answered [$upChk], which is not [$upWant]"; $script:fails++ }
+      # 2. the header button through the app's own press verb, and the offer button has to appear beside it
+      $upPress=StateCmd 'press' 'HeaderUpdateCheck' 100
+      Say "INFO update-press-check: [$upPress]"
+      $pressWant='press=HeaderUpdateCheck;found=yes;kind=Button;enabled=yes;invoked=yes'
+      if($upPress.Contains($pressWant)){ Say "PASS update-press-check: $pressWant" } else { Say "FAIL update-press-check: the press verb answered [$upPress], which is not [$pressWant]"; $script:fails++ }
+      $offerEl=$null; $ids=@(); $oEnd=(Get-Date).AddSeconds(20)
+      do{
+        Start-Sleep -Milliseconds 800
+        $ids=@(); $offerEl=$null
+        try{ foreach($e in @($main.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+          $aid=''; try{ $aid=[string]$e.Current.AutomationId }catch{}
+          if($aid){ $ids+=$aid }
+          if($aid -eq 'HeaderUpdateOffer'){ $offerEl=$e }
+        } }catch{}
+      }while(-not $offerEl -and (Get-Date) -lt $oEnd)
+      if($offerEl){ Say "PASS update-offer-button: HeaderUpdateOffer is in the window after the press (automation ids seen: [$((@($ids | Select-Object -Unique)) -join ',')])" }
+      else { Say "FAIL update-offer-button: no element with AutomationId HeaderUpdateOffer appeared within 20 s of the press; the automation ids in the window were [$((@($ids | Select-Object -Unique)) -join ',')]"; $script:fails++ }
+      # 3. pressing the offer downloads and stages. The header must say it is downloading and then say it is done, with no swap.
+      #    Ten seconds is given before the first read because 5.6 MB comes down inside the run, and a slow runner still showing
+      #    «جارٍ التنزيل» is working, not failing; the loop then waits up to 180 s for the finished sentence.
+      $upOffer=StateCmd 'press' 'HeaderUpdateOffer' 200
+      Say "INFO update-press-offer: [$upOffer]"
+      $offerWant='press=HeaderUpdateOffer;found=yes;kind=Button;enabled=yes;invoked=yes'
+      if($upOffer.Contains($offerWant)){ Say "PASS update-press-offer: $offerWant" } else { Say "FAIL update-press-offer: the press verb answered [$upOffer], which is not [$offerWant]"; $script:fails++ }
+      Start-Sleep -Seconds 10
+      $dlSay='جارٍ تنزيل التحديث والتحقق منه…'
+      $doneSay='تم تنزيل التحديث والتحقق منه. (تشغيل فحص: بدون استبدال)'
+      $sawDl=''; $sawDone=''; $hdrText=''; $dEnd=(Get-Date).AddSeconds(180)
+      do{
+        $hdrText=StateCmd 'header' 'open' 20
+        if($hdrText.Contains($doneSay)){ $sawDone=$doneSay; break }
+        if($hdrText.Contains($dlSay)){ $sawDl=$dlSay }
+        Start-Sleep -Seconds 2
+      }while((Get-Date) -lt $dEnd)
+      Shot 'header-update-offer'
+      Say "INFO update-offer-header: last header answer [$hdrText]"
+      if($sawDl){ Say "PASS update-downloading: the header showed [$dlSay] while the download ran" } else { Say 'DIAG update-downloading: the header never showed the in-progress sentence in a sample, so it was not observed; the download is 5.6 MB and a fast runner can finish between samples. Not graded' }
+      if($sawDone){ Say "PASS update-staged-sentence: the header shows [$doneSay]" } else { Say "FAIL update-staged-sentence: the header never showed [$doneSay] within 180 s; the last header answer was [$hdrText]"; $script:fails++ }
+      # 4. the install log has to carry the staged record, naming the version it staged
+      $upLogPost=StateCmd 'update' 'log'
+      Say "INFO update-log-after: [$upLogPost]"
+      if(-not $upLogPost.Contains('state=staged_noswap')){ Say "FAIL update-log-stage: the update log answered [$upLogPost], which does not carry state=staged_noswap"; $script:fails++ }
+      elseif(-not $upLogPost.Contains('1.0.111.9999')){ Say "FAIL update-log-stage: the update log answered [$upLogPost], which does not name the staged version 1.0.111.9999"; $script:fails++ }
+      elseif($upLogPost.Trim() -eq $upLogPre.Trim()){ Say 'FAIL update-log-stage: the log answer did not change across the check, the download and the stage, so nothing was written'; $script:fails++ }
+      else {
+        $c1=0; $c2=0
+        $m1=[regex]::Match($upLogPre,'(lines|count)=(?<n>[0-9]+)'); if($m1.Success){ $c1=[int]$m1.Groups['n'].Value }
+        $m2=[regex]::Match($upLogPost,'(lines|count)=(?<n>[0-9]+)'); if($m2.Success){ $c2=[int]$m2.Groups['n'].Value }
+        if($c1 -gt 0 -and $c2 -gt 0 -and $c2 -le $c1){ Say "FAIL update-log-stage: the log held $c1 line(s) before and $c2 after, so the download and the stage wrote nothing"; $script:fails++ }
+        else { Say "PASS update-log-stage: the log carries the staged record and moved from $c1 to $c2 line(s)" }
+      }
+    }
   }
   # l505n: the two new screens - paper size and commission - are photographed and asserted in one step. The app answers
   # its own state command with what it is actually showing, so the check reads the app's words; the picture is what lets a
