@@ -1609,7 +1609,9 @@ if(Login 'owner' $pwOwner 'owner'){
       $logU=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
       Say "DIAG swap: exe [$exe] version before [$vBefore]; log [$logU]"
       $staged=@()
-      if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
+      # a staged build counts whether the first press recorded it (state=staged) or the ready branch resumed it (state=staged_resumed):
+      # the second case means the first press threw and a later press completed it, which still leaves a build ready to install.
+      if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' -or $_ -like '*update_install state=staged_resumed *' }) }
       $want=''; $sent=''
       if($staged.Count -ge 1){
         # The five-step gates earlier in this same flow already pressed the offer and staged the build. Pressing again would hit a disabled button and fail
@@ -1655,8 +1657,18 @@ if(Login 'owner' $pwOwner 'owner'){
       else { Say "INFO swap: the build the swap should install is [$want]" }
       $beforeIds=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
       Say "DIAG swap: process ids before the close [$($beforeIds -join ',')]"
-      try{ $p.CloseMainWindow() | Out-Null }catch{}
+      # l507c (Main, 14 Dec): the app's own quit verb, not CloseMainWindow. In run 49278323942 CloseMainWindow left process 7828
+      # alive and nothing downstream could run. The verb shuts the app down on its UI thread so the exit handler fires; the
+      # window close stays as a labelled fallback so a quit verb that does not work is visible in the log rather than silent.
+      $q=StateCmd 'quit' 'x' 200
+      Say "DIAG swap: quit verb answered [$q]"
+      Check ($q -like '*quit=requested*') "swap: the app's quit verb took the request [$q]"
       for($k=0;$k -lt 60 -and -not $p.HasExited;$k++){ Start-Sleep -Milliseconds 500 }
+      if(-not $p.HasExited){
+        Say 'DIAG swap: the quit verb did not close the app within 30 s, so the harness falls back to the window close; the swap gates below still run and say what happened'
+        try{ $p.CloseMainWindow() | Out-Null }catch{}
+        for($k=0;$k -lt 30 -and -not $p.HasExited;$k++){ Start-Sleep -Milliseconds 500 }
+      }
       Check ($p.HasExited) 'swap: the app closed when asked, so the exit handler could run'
       $vAfter=$vBefore
       for($k=0;$k -lt 60;$k++){ Start-Sleep -Milliseconds 500; try{ $vAfter=([string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion)) }catch{}; if($vAfter -ne $vBefore){ break } }
