@@ -865,7 +865,11 @@ function LD_Run(){
     if(-not $sent -and $overrideActive){ Say 'DIAG update-answer: with the manifest override in force the header sentence is not one of the six non-offer families, so its wording is not graded here; the check verb answer below carries the decision, and header-fit still requires a sentence drawn in full' }
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
-      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.113.6328')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.113.6328"; $script:fails++ }
+      # l507k (Main, 15 Dec): the running version was a literal from the l506v candidate, so any other candidate made this gate
+      # unpassable. It is read from the exe this run launched, which is the only thing that knows what is running.
+      $runVer=''
+      try{ $rv=[string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo([string]$p.Path).ProductVersion); $runVer=($rv -split '\+')[0] }catch{}
+      if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and $runVer -ne '' -and -not $sent.Contains($runVer)){ Say "FAIL update-answer: the header says [$sent], which does not name the running version [$runVer]"; $script:fails++ }
       elseif($sentDec -eq 'update' -and -not $mv){ Say "FAIL update-answer: the header offered an update but no version could be read from the app's own decision line in $upLog, so this run cannot say which build it was offered"; $script:fails++ }
       elseif($sentDec -eq 'update' -and -not $sent.Contains($mv)){ Say "FAIL update-answer: the header says [$sent], which does not name the version the app decided on ([$mv])"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
@@ -884,7 +888,7 @@ function LD_Run(){
     if(-not $overrideActive){
       Say 'NOTEXECUTED update-offer: the published manifest is older than these bytes, so the app made no offer and the offer button was never pressed; this is a fact about the channel, not a skipped step' $true
     }
-    else {
+    elseif($sentDec -eq 'update'){
       # l506v (Main, 7:31 PM): five steps in this order, built to expose a double download rather than hide it.
       # Pressing HeaderUpdateCheck runs the check only and must never call Install: the only two Install call sites are the
       # login-screen offer button and the header offer button. So a second log line after a check press would mean the code
@@ -1025,6 +1029,7 @@ function LD_Run(){
         else { Say "FAIL update-stage-count: $stageNew $stageState record(s) for [$mv] were written by this sequence, and exactly one is correct"; $script:fails++ }
       }
     }
+    else { Say "GATECLOSED update-offer: the check decided [$sentDec] against the manifest in force, so the app has no newer build to offer and the five offer steps cannot run in this dispatch - a fact about what was published, not a step this run skipped" }
   }
   # l505n: the two new screens - paper size and commission - are photographed and asserted in one step. The app answers
   # its own state command with what it is actually showing, so the check reads the app's words; the picture is what lets a

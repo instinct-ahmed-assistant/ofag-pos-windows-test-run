@@ -1597,6 +1597,88 @@ if(Login 'owner' $pwOwner 'owner'){
   # l434 (Main, 2:17 PM: keep the closed-gate lines in every config): the journey block is the one gated step past this exit that had no line here, so in a
   # layout-detail dispatch its absence printed nothing. It says so now, by its own flag, and stays a closed gate rather than a skipped step.
   if($env:OFAG_JOURNEYS -ne '1'){ GateOff 'OFAG_JOURNEYS' 'the journey step (its call sits past this block exit)' }
+  # ---- l507k (Main, 15 Dec): payroll, drawer and handover, driven through the app's own command channel ----
+  # A run cannot read a promise off a picture, so each of the three verbs the app added answers numbers and each gate below
+  # prints the numbers it got. A red line here says whether the app answered wrongly or the harness could not read the answer:
+  # an unparsable answer, an error answer and a wrong number are three different lines.
+  # The answer shapes are taken from the app's own code at 9f500b1 (src/Pharmacy.Desktop/MainWindow.Narrow.cs), not guessed:
+  #   payroll  -> payroll=employee=<id>;month=<yyyy-MM>;base=<n>;commission=<n>;net=<n>;written_bonus=<n>;match=yes|no
+  #   drawer   -> drawer=shift=<id>;opened=yes|no;before=<n>;expense=<n>;after=<n>;delta=<n>;expenses=<n>;ok=yes|no
+  #   handover -> handover=shift=<id>;cashier=<name>;open=yes|no;expected=<n>;expenses=<n>;notes=<n>;w58=<n>;w80=<n>;w210=<n>;
+  #               reason_on_paper=yes|no;note_on_paper=yes|no;signed=yes
+  function UpKV($answer,$prefix){
+    $h=@{}
+    $s=[string]$answer
+    if($s.StartsWith($prefix)){ $s=$s.Substring($prefix.Length) }
+    foreach($kv in ($s -split ';')){
+      $m=[regex]::Match([string]$kv,'^(?<k>[a-z0-9_]+)=(?<v>.*)$')
+      if($m.Success){ $h[$m.Groups['k'].Value]=$m.Groups['v'].Value }
+    }
+    return $h }
+  function UpNum($h,$k){ $v=[string]$h[$k]; if($v -match '^-?[0-9]+(\.[0-9]+)?$'){ return [double]$v }; return $null }
+  # 1. payroll: the number it previews is the number it writes
+  $pay=StateCmd 'payroll' '' 300
+  Say "INFO payroll answer: [$pay]"
+  if($pay -notmatch '^payroll='){ Say "FAIL payroll: the verb answered [$pay], which is not a payroll= line, so the screen cannot be graded from this run"; $script:fails++ }
+  else{
+    $pv=UpKV $pay 'payroll='
+    Say "DIAG payroll: employee=[$($pv['employee'])] month=[$($pv['month'])] base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])] match=[$($pv['match'])]"
+    if($pv.ContainsKey('error')){ Say "FAIL payroll: the app answered an error instead of numbers: [$pay]"; $script:fails++ }
+    else{
+      $pBase=UpNum $pv 'base'; $pComm=UpNum $pv 'commission'; $pNet=UpNum $pv 'net'; $pWritten=UpNum $pv 'written_bonus'
+      if($null -eq $pBase -or $null -eq $pComm -or $null -eq $pNet -or $null -eq $pWritten){ Say "FAIL payroll: the answer carries a number this run cannot read (base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])])"; $script:fails++ }
+      else{
+        Check ([string]$pv['match'] -eq 'yes') "payroll: the bonus it wrote is the commission it previewed (base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten match=$($pv['match']))"
+        Check ([Math]::Abs($pWritten-$pComm) -le 0.01) "payroll: the written bonus and the previewed commission agree to the cent (written_bonus=$pWritten commission=$pComm difference=$([Math]::Round($pWritten-$pComm,2)))"
+        Check ($pNet -ge $pBase) "payroll: net is at least the base it started from (base=$pBase net=$pNet)"
+        Check ([string]$pv['month'] -match '^[0-9]{4}-[0-9]{2}$') "payroll: the answer names the month it drafted into (month=[$($pv['month'])])"
+        Check ([string]$pv['employee'] -ne '') "payroll: the answer names the employee it drafted for (employee=[$($pv['employee'])])"
+      }
+    }
+  }
+  # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that
+  $drw=StateCmd 'drawer' '2500' 300
+  Say "INFO drawer answer: [$drw]"
+  if($drw -notmatch '^drawer='){ Say "FAIL drawer: the verb answered [$drw], which is not a drawer= line, so the expense cannot be graded from this run"; $script:fails++ }
+  else{
+    $dv=UpKV $drw 'drawer='
+    Say "DIAG drawer: shift=[$($dv['shift'])] opened=[$($dv['opened'])] before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])] expenses=[$($dv['expenses'])] ok=[$($dv['ok'])]"
+    if($dv.ContainsKey('error')){ Say "FAIL drawer: the app answered an error instead of numbers: [$drw]"; $script:fails++ }
+    else{
+      $dBefore=UpNum $dv 'before'; $dExpense=UpNum $dv 'expense'; $dAfter=UpNum $dv 'after'; $dDelta=UpNum $dv 'delta'
+      if($null -eq $dBefore -or $null -eq $dExpense -or $null -eq $dAfter -or $null -eq $dDelta){ Say "FAIL drawer: the answer carries a number this run cannot read (before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])])"; $script:fails++ }
+      else{
+        Check ([string]$dv['ok'] -eq 'yes') "drawer: the expectation fell by exactly the expense (before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
+        Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
+        Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
+        Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
+      }
+    }
+  }
+  # 3. handover: the sheet's lines at all three paper widths, and whether the reason and the note reached the paper
+  $hnd=StateCmd 'handover' 'x' 300
+  Say "INFO handover answer: [$hnd]"
+  if($hnd -notmatch '^handover='){ Say "FAIL handover: the verb answered [$hnd], which is not a handover= line, so the sheet cannot be graded from this run"; $script:fails++ }
+  else{
+    $hv=UpKV $hnd 'handover='
+    Say "DIAG handover: shift=[$($hv['shift'])] cashier=[$($hv['cashier'])] open=[$($hv['open'])] expected=[$($hv['expected'])] expenses=[$($hv['expenses'])] notes=[$($hv['notes'])] w58=[$($hv['w58'])] w80=[$($hv['w80'])] w210=[$($hv['w210'])] reason_on_paper=[$($hv['reason_on_paper'])] note_on_paper=[$($hv['note_on_paper'])] signed=[$($hv['signed'])]"
+    if($hv.ContainsKey('error')){ Say "FAIL handover: the app answered an error instead of numbers: [$hnd]"; $script:fails++ }
+    else{
+      $h58=UpNum $hv 'w58'; $h80=UpNum $hv 'w80'; $h210=UpNum $hv 'w210'; $hExp=UpNum $hv 'expenses'; $hNote=UpNum $hv 'notes'
+      if($null -eq $h58 -or $null -eq $h80 -or $null -eq $h210 -or $null -eq $hExp -or $null -eq $hNote){ Say "FAIL handover: the answer carries a count this run cannot read (w58=[$($hv['w58'])] w80=[$($hv['w80'])] w210=[$($hv['w210'])] expenses=[$($hv['expenses'])] notes=[$($hv['notes'])])"; $script:fails++ }
+      else{
+        Check ($h58 -gt 0 -and $h80 -gt 0 -and $h210 -gt 0) "handover: the sheet has lines at every paper width (w58=$h58 w80=$h80 w210=$h210 expenses=$hExp notes=$hNote)"
+        Check ([string]$hv['open'] -eq 'yes') "handover: the sheet belongs to an open shift (open=[$($hv['open'])] expected=[$($hv['expected'])])"
+        Check ([string]$hv['signed'] -eq 'yes') "handover: the sheet is marked signed (signed=[$($hv['signed'])])"
+        if($hExp -ge 1){ Check ([string]$hv['reason_on_paper'] -eq 'yes') "handover: the expense reason reached the paper (expenses=$hExp reason_on_paper=[$($hv['reason_on_paper'])])" }
+        else { Say 'DIAG handover: this run recorded no expense on the shift, so reason_on_paper is not graded' }
+        if($hNote -ge 1){ Check ([string]$hv['note_on_paper'] -eq 'yes') "handover: the shift note reached the paper (notes=$hNote note_on_paper=[$($hv['note_on_paper'])])" }
+        else { Say 'DIAG handover: this run left no shift note, so note_on_paper is not graded - the note button is exercised by its own step, not by this one' }
+      }
+    }
+  }
+  Say "RESULT-DONE l507k: payroll, drawer and handover driven through the command channel (see the three DIAG lines for the numbers)"
+
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
   # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
   # taking the old one's place, and the new build starting by itself. That used to need a person at a keyboard; it does not. It lives here, inside the
