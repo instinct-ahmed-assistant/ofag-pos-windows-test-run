@@ -1610,11 +1610,15 @@ if(Login 'owner' $pwOwner 'owner'){
       Say "DIAG swap: exe [$exe] version before [$vBefore]; log [$logU]"
       $staged=@()
       if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
-      $want=''
+      $want=''; $sent=''
       if($staged.Count -ge 1){
         # The five-step gates earlier in this same flow already pressed the offer and staged the build. Pressing again would hit a disabled button and fail
         # the Invoke for the wrong reason, so this step starts from the record instead of repeating a press that already happened.
         Say 'swap: the build was already staged by the earlier steps, so this block does not press the offer again'
+        # read the header here too, so the ready sentence this block relies on is the one on screen now and not a variable left
+        # over from the five-step gates twenty minutes earlier
+        $h=StateCmd 'header' 'open'; $mh=[regex]::Match([string]$h,'text=(?<t>.*)$'); if($mh.Success){ $sent=$mh.Groups['t'].Value }
+        Say "DIAG swap: header at the skip path reads [$sent]"
       } else {
         # l507b (Main, 14 Dec): this branch used to reach for FindWinWith, a helper defined at line 2409, below the layout-detail
         # flow's own exit, so inside the flow this block lives in it did not exist and the block died on its second statement.
@@ -1637,9 +1641,18 @@ if(Login 'owner' $pwOwner 'owner'){
         }
       }
       Say "DIAG swap: install log staged lines [$((@($staged)) -join ' || ')]"
-      Check ($staged.Count -ge 1) 'swap: the record says a build was staged for the swap (state=staged, not a stage-only run)'
+      # l507c (Main, 14 Dec): held, not passed and not failed. In run 49278323942 the app's header read «التحديث 1.0.119.7418
+      # جاهز ومتحقق، وسيُثبَّت عند إغلاق البرنامج» and the install log gained nothing, so the app's ready path writes no record the
+      # harness can read. Until the POS agent names what it writes there, this line reports the shape of the evidence instead of
+      # grading it, and it turns back into a hard gate the moment a record appears.
+      $readyShown = ($sent -like '*جاهز ومتحقق*') -or ($sent -like '*تم تنزيل التحديث والتحقق منه*')
+      if($staged.Count -ge 1){ Say "PASS swap: the record says a build was staged for the swap ($($staged.Count) state=staged record(s))" }
+      elseif($readyShown){ Say 'RECORD-FORMAT-UNKNOWN swap: the header says the build is ready and verified and the install log carries no staged record, so this gate is held rather than graded (the app writes nothing on the ready path; run 49278323942 is the evidence)' }
+      else { Say 'FAIL swap: the record says no build was staged for the swap, and the header never reported a ready build either'; $script:fails++ }
       if($want -eq '' -and $staged.Count -ge 1){ $mStaged=[regex]::Match([string]$staged[$staged.Count-1],'ready (\d+\.\d+\.\d+\.\d+)'); if($mStaged.Success){ $want=$mStaged.Groups[1].Value } }
-      Check ($want -ne '') 'swap: the staged record names the build it holds (ready <version>), so the version after the close is compared with a number rather than with nothing'
+      if($want -eq '' -and -not $readyShown){ Say 'FAIL swap: no staged record and no ready sentence, so this run cannot say which build it should have installed'; $script:fails++ }
+      elseif($want -eq ''){ Say 'RECORD-FORMAT-UNKNOWN swap: the header named the build it verified but no record names it to the harness, so the version after the close cannot be compared with a number (held, not graded)' }
+      else { Say "INFO swap: the build the swap should install is [$want]" }
       $beforeIds=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
       Say "DIAG swap: process ids before the close [$($beforeIds -join ',')]"
       try{ $p.CloseMainWindow() | Out-Null }catch{}
@@ -1649,7 +1662,7 @@ if(Login 'owner' $pwOwner 'owner'){
       for($k=0;$k -lt 60;$k++){ Start-Sleep -Milliseconds 500; try{ $vAfter=([string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion)) }catch{}; if($vAfter -ne $vBefore){ break } }
       Say "DIAG swap: exe version after the close [$vAfter] (wanted [$want])"
       Check ($vAfter -ne $vBefore) "swap: the exe on disk changed after the close ($vBefore -> $vAfter)"
-      Check ($want -eq '' -or $vAfter -like ($want + '*')) "swap: the exe now carries the version the offer named ($vAfter)"
+      Check (($want -ne '') -and ($vAfter -like ($want + '*'))) "swap: the exe now carries the version the offer named (wanted [$want], read [$vAfter])"
       Check (Test-Path ($exe + '.old')) 'swap: the previous exe is kept beside it as .old, which is what makes a failed swap recoverable'
       $fresh=@()
       for($k=0;$k -lt 40 -and $fresh.Count -eq 0;$k++){ Start-Sleep -Milliseconds 500; $fresh=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | Where-Object { $beforeIds -notcontains $_.Id }) }

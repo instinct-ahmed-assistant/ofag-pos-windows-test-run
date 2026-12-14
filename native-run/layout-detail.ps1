@@ -806,10 +806,14 @@ function LD_Run(){
     # decision line, and the record's state token follows the run shape: POS_UPDATE_STAGE_ONLY=1 records staged_noswap
     # (no swap registered), and without it the app records staged, which is the record the swap on close depends on.
     $stageState = $(if(([string]$env:POS_UPDATE_STAGE_ONLY) -eq '1'){'staged_noswap'} else {'staged'})
-    $mv=''
     $upLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
-    if(Test-Path $upLog){ $mmv=[regex]::Match([string](Get-Content $upLog -ErrorAction SilentlyContinue | Select-Object -Last 1),'candidate=(\d+\.\d+\.\d+\.\d+)'); if($mmv.Success){ $mv=$mmv.Groups[1].Value } }
-    Say "INFO update-run-shape: stage_only=[$([string]$env:POS_UPDATE_STAGE_ONLY)] expected_record_state=[$stageState] version_from_the_app's_decision=[$mv]"
+    # l507c (Main, 14 Dec): reading this once at the top read the file before the app had written to it. In run 49278323942
+    # the app's decision line is stamped 11:47:26.7945744 and this block ran at 11:47:26.137, so the version came back
+    # empty and two gates read red for no reason. It is read where it is needed now: after the press that writes it, and
+    # again at step 1, where the log verb's own answer already carries candidate=<version>.
+    $readVer = { $v=''; if(Test-Path $upLog){ $m=[regex]::Match([string](Get-Content $upLog -ErrorAction SilentlyContinue | Select-Object -Last 1),'candidate=(\d+\.\d+\.\d+\.\d+)'); if($m.Success){ $v=$m.Groups[1].Value } }; return $v }
+    $mv=& $readVer
+    Say "INFO update-run-shape: stage_only=[$([string]$env:POS_UPDATE_STAGE_ONLY)] expected_record_state=[$stageState] version_before_the_press=[$mv]"
     $families=@(
       @{ d='same'; f='أنت على أحدث إصدار' },
       @{ d='older'; f='أقدم من النسخة التي تعمل عليها' },
@@ -857,6 +861,7 @@ function LD_Run(){
         }
       }
     }
+    $mv=& $readVer
     if(-not $sent -and $overrideActive){ Say 'DIAG update-answer: with the manifest override in force the header sentence is not one of the six non-offer families, so its wording is not graded here; the check verb answer below carries the decision, and header-fit still requires a sentence drawn in full' }
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
@@ -908,6 +913,7 @@ function LD_Run(){
       $mdDir=[regex]::Match([string]$log1,'dir=(?<d>[^;]+)')
       if($mdDir.Success){ $upStageDir=$mdDir.Groups['d'].Value.Trim() }
       if(-not $upStageDir){ $upStageDir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL' }
+      $mv=& $readVer
       $stagePre=& $countStage $upStageDir
       Say "INFO update-stage-count-before: $($stagePre.n) $stageState record(s) for [$mv] in $upStageDir"
       # 2. the check button through the app's own press verb, then the offer button must exist
