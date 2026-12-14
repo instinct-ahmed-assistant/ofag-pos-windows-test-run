@@ -7,7 +7,7 @@ $log=Join-Path $OutDir 'trial-flow-result.txt'
 $script:XimpVersion='v4'; . (Join-Path $PSScriptRoot 'ximp-expect.ps1'); . (Join-Path $PSScriptRoot 'l116-expect.ps1'); $script:Boxes=@{}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
-$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''; $script:pixelClaims=0; $script:claimedShots=@(); $script:pixelRefused=0
+$script:fails=0; $script:halt=$false; $script:everHalted=$false; $script:notexec=0; $script:notexecIntended=0; $script:abort=$false; $script:closedGates=@(); $script:haltWhy=''; $script:pixelClaims=0; $script:claimedShots=@(); $script:pixelRefused=0; $script:swapDone=$false
 # l429 (Main, 1:06 PM): every file this run saves carries this token, so a second run in the same evidence directory writes its own files instead of failing on the first run's names.
 # The CI run id when there is one, the local clock when there is not.
 $script:runTok=if($env:GITHUB_RUN_ID){ 'r'+$env:GITHUB_RUN_ID } else { (Get-Date).ToString('yyyyMMddTHHmm') }
@@ -1597,6 +1597,67 @@ if(Login 'owner' $pwOwner 'owner'){
   # l434 (Main, 2:17 PM: keep the closed-gate lines in every config): the journey block is the one gated step past this exit that had no line here, so in a
   # layout-detail dispatch its absence printed nothing. It says so now, by its own flag, and stays a closed gate rather than a skipped step.
   if($env:OFAG_JOURNEYS -ne '1'){ GateOff 'OFAG_JOURNEYS' 'the journey step (its call sits past this block exit)' }
+  # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
+  # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
+  # taking the old one's place, and the new build starting by itself. That used to need a person at a keyboard; it does not. It lives here, inside the
+  # layout-detail flow and before its exit, because that is the flow a swap run is dispatched in: past the exit nothing runs, so a block down there would
+  # have left a green run that proved nothing.
+  if(([string]$env:POS_UPDATE_SWAP_TEST) -eq '1'){
+    try{
+      $exe=([string]$p.Path); $pname=[System.IO.Path]::GetFileNameWithoutExtension($exe)
+      $vBefore=([string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion))
+      $logU=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
+      Say "DIAG swap: exe [$exe] version before [$vBefore]; log [$logU]"
+      $staged=@()
+      if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
+      $want=''
+      if($staged.Count -ge 1){
+        # The five-step gates earlier in this same flow already pressed the offer and staged the build. Pressing again would hit a disabled button and fail
+        # the Invoke for the wrong reason, so this step starts from the record instead of repeating a press that already happened.
+        Say 'swap: the build was already staged by the earlier steps, so this block does not press the offer again'
+      } else {
+        $w=FindWinWith 'HeaderUpdateCheck' 25
+        if(-not $w){ Say 'FAIL swap: the header check button was not found, so the offer cannot be raised'; $script:fails++ }
+        else{
+          try{ (ById $w.win 'HeaderUpdateCheck' 5).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL swap: invoking the check failed: $($_.Exception.Message)"; $script:fails++ }
+          $offerEl=$null
+          for($k=0;$k -lt 40 -and -not $offerEl;$k++){ Start-Sleep -Milliseconds 500; $offerEl=ById $w.win 'HeaderUpdateOffer' 1 }
+          if(-not $offerEl){ Say 'NOTEXECUTED swap: no offer button appeared, so the published manifest does not offer a newer build than this one' }
+          else{
+            $offerName=([string]$offerEl.Current.Name); Say "DIAG swap: offer button reads [$offerName]"
+            $mm=[regex]::Match($offerName,'(\d+\.\d+\.\d+\.\d+)'); if($mm.Success){ $want=$mm.Groups[1].Value }
+            Check ($want -ne '') "swap: the offer names the build it would install (button read: [$offerName])"
+            try{ $offerEl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL swap: invoking the offer failed: $($_.Exception.Message)"; $script:fails++ }
+            $sent=''
+            for($k=0;$k -lt 90;$k++){ Start-Sleep -Milliseconds 500; $st=ById $w.win 'HeaderStatus' 1; if($st){ $sent=[string]$st.Current.Name; if($sent -like '*سيُثبَّت عند إغلاق البرنامج*'){ break } } }
+            Say "DIAG swap: header after the press reads [$sent]"
+            Check ($sent -like '*تم تنزيل التحديث والتحقق منه*') 'swap: the finished-download sentence is on the header before the app is closed'
+            if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
+          }
+        }
+      }
+      Say "DIAG swap: install log staged lines [$((@($staged)) -join ' || ')]"
+      Check ($staged.Count -ge 1) 'swap: the record says a build was staged for the swap (state=staged, not a stage-only run)'
+      if($want -eq '' -and $staged.Count -ge 1){ $mv=[regex]::Match([string]$staged[$staged.Count-1],'ready (\d+\.\d+\.\d+\.\d+)'); if($mv.Success){ $want=$mv.Groups[1].Value } }
+      $beforeIds=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+      Say "DIAG swap: process ids before the close [$($beforeIds -join ',')]"
+      try{ $p.CloseMainWindow() | Out-Null }catch{}
+      for($k=0;$k -lt 60 -and -not $p.HasExited;$k++){ Start-Sleep -Milliseconds 500 }
+      Check ($p.HasExited) 'swap: the app closed when asked, so the exit handler could run'
+      $vAfter=$vBefore
+      for($k=0;$k -lt 60;$k++){ Start-Sleep -Milliseconds 500; try{ $vAfter=([string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion)) }catch{}; if($vAfter -ne $vBefore){ break } }
+      Say "DIAG swap: exe version after the close [$vAfter] (wanted [$want])"
+      Check ($vAfter -ne $vBefore) "swap: the exe on disk changed after the close ($vBefore -> $vAfter)"
+      Check ($want -eq '' -or $vAfter -like ($want + '*')) "swap: the exe now carries the version the offer named ($vAfter)"
+      Check (Test-Path ($exe + '.old')) 'swap: the previous exe is kept beside it as .old, which is what makes a failed swap recoverable'
+      $fresh=@()
+      for($k=0;$k -lt 40 -and $fresh.Count -eq 0;$k++){ Start-Sleep -Milliseconds 500; $fresh=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | Where-Object { $beforeIds -notcontains $_.Id }) }
+      Say "DIAG swap: processes after the close [$((@($fresh | ForEach-Object { $_.Id })) -join ',')]"
+      Check ($fresh.Count -ge 1) 'swap: the new build started by itself, which is the last thing the update path had never done on Windows'
+      $script:swapDone=$true
+      foreach($f in $fresh){ try{ Stop-Process -Id $f.Id -Force -ErrorAction SilentlyContinue }catch{} }
+    }catch{ Say "FAIL swap block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
+  } else { Say 'swap on close: not requested in this run (the workflow sets POS_UPDATE_SWAP_TEST=1 to prove it)' $true }
   Say "DIAG layout-detail: POS_LAYOUT_DETAIL=[$($env:POS_LAYOUT_DETAIL)] exits at the end of this block, so the rest of the script did not run in this dispatch: the sales sweep, the roles section, the second staff pass, the second print pass, the OCR block and the image pass. Nothing in this run claims they ran."
   try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'layout-detail'; exit (Verdict) } else { GateOff 'POS_LAYOUT_DETAIL' 'the layout-detail capture flow' }
   if($env:POS_DRAWER_ONLY -eq '1'){ . (Join-Path $PSScriptRoot 'drawer-steps.ps1'); $dr=DrawerOnlyRun; try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}; WriteVerdict 'drawer-only'; exit $dr } else { GateOff 'POS_DRAWER_ONLY' 'the drawer-only run' }
@@ -2442,7 +2503,9 @@ if(Login 'owner' $pwOwner 'owner'){
     }
   }catch{ Say "FAIL database encryption block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber): $(([string]$_.InvocationInfo.Line).Trim()))"; $script:fails++ }
 }
-try{ $p.Refresh(); if(-not $p.HasExited){ Say 'PASS process still running at end' } else { Say 'FAIL process exited during the run'; $script:fails++ } }catch{}
+
+
+if($script:swapDone){ Say 'process at end: the swap block closed the app on purpose and the new build was started, so the running-at-end check does not apply' $true } else { try{ $p.Refresh(); if(-not $p.HasExited){ Say 'PASS process still running at end' } else { Say 'FAIL process exited during the run'; $script:fails++ } }catch{} }
 DumpLockLog 'end of run'
 DumpCrashLog 'end of run'
 try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}

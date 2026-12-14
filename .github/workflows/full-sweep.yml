@@ -183,13 +183,16 @@ jobs:
           POS_EXPECT_BUILD_SHA: '8fd3aa89'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
           POS_CANDIDATE_TAG: 'l506v'
-          # l506r (Main, 6:17 PM): the update path is exercised for the first time, and only in this environment. The manifest
-          # named here is a signed TEST manifest whose download_url points at the live trial zip, so the bytes the app downloads
-          # are the genuine published bytes; the frozen key is still the gate, and this only moves where the manifest is read from.
-          # POS_UPDATE_STAGE_ONLY=1 makes the app stage the download and never swap it, so a driven run cannot replace the running
-          # build. Nothing here is set by an installed app: the two variables exist for this step's child process only.
-          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/update-test-120/update-test-120.json'
-          POS_UPDATE_STAGE_ONLY: '1'
+          # l506w (Main, 14 Dec): the manifest named here is the signed one published with the l506w pre-release, and its
+          # download_url points at that release's own zip, not at latest, so the app under test (l506v, 1.0.113.6328) is
+          # offered a genuinely newer build (1.0.115.7357). The frozen key is still the gate: the manifest is verified before
+          # anything is downloaded. Nothing here is set by an installed app: these variables exist for this step's child
+          # process only.
+          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l506w/update.json'
+          # l506w (Main, 14 Dec): this run proves the swap on close, so the app must actually register the swap.
+          # POS_UPDATE_STAGE_ONLY is deliberately ABSENT: with it set, the stage is recorded as staged_noswap and
+          # nothing is ever installed. The manifest offers 1.0.115.7357 while the app under test runs 1.0.113.6328.
+          POS_UPDATE_SWAP_TEST: '1'
           GITHUB_TOKEN: ${{ github.token }}
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
