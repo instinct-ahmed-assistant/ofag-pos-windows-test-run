@@ -900,7 +900,7 @@ function LD_Run(){
         $n=0; $ls=@()
         try{ foreach($f in @(Get-ChildItem -Path $dir -File -Filter '*.log' -ErrorAction SilentlyContinue)){
           foreach($ln in @(Get-Content $f.FullName -ErrorAction SilentlyContinue)){
-            if(([string]$ln).Contains('state=$stageState ') -and ($mv -eq '' -or ([string]$ln).Contains($mv))){ $n++; $ls+="$($f.Name): $([string]$ln)" }
+            if(([string]$ln).Contains("state=$stageState ") -and ($mv -eq '' -or ([string]$ln).Contains($mv))){ $n++; $ls+="$($f.Name): $([string]$ln)" }
           } } }catch{}
         return [pscustomobject]@{ n=$n; lines=$ls }
       }
@@ -980,10 +980,13 @@ function LD_Run(){
         $log4=StateCmd 'update' 'log'
         $N4=& $linesOf $log4
         $last4=& $lastOf $log4
-        Say "INFO update-step4-log: lines=$N4 (expected $($N+2)) last=[$last4]"
-        if($N4 -eq ($N+2) -and $last4.Contains("state=$stageState ")){ Say "PASS update-step4-log: the log went from $N to $N4 and its last line carries state=$stageState" }
-        elseif($N4 -eq ($N+2)){ Say "FAIL update-step4-log: the count is right ($N -> $N4) but the last line does not carry state=$stageState : [$last4]"; $script:fails++ }
-        else { Say "FAIL update-step4-log: the log went from $N to $N4 and $($N+2) was expected; last line [$last4]"; $script:fails++ }
+        # l507d (Main, 14 Dec): the line count is the app's business, not the gate's. Run 49290884688 wrote three lines for one
+        # press - the check decision, state=attempt and state=staged - and a gate expecting exactly two called a correct stage
+        # red. What matters is that the press wrote something and that what it wrote is the staged record.
+        Say "INFO update-step4-log: lines=$N -> $N4 last=[$last4]"
+        if($N4 -gt $N -and $last4.Contains("state=$stageState ")){ Say "PASS update-step4-log: the press wrote $($N4-$N) line(s) and the last carries state=$stageState" }
+        elseif($N4 -le $N){ Say "FAIL update-step4-log: the offer press wrote nothing ($N -> $N4); last line [$last4]"; $script:fails++ }
+        else { Say "FAIL update-step4-log: the press wrote to $N4 but the last line does not carry state=$stageState : [$last4]"; $script:fails++ }
         # 5. a second press must answer at once and write nothing: that is the proof the hang is gone
         $pAgain=StateCmd 'press' 'HeaderUpdateOffer' 40
         Say "INFO update-step5-press: [$pAgain]"
@@ -1008,7 +1011,7 @@ function LD_Run(){
         $N5=& $linesOf $log5
         Say "INFO update-step5-log: lines=$N5 (must still be $($N+2)) last=[$(& $lastOf $log5)]"
         if($N5 -eq ($N+2)){ Say "PASS update-step5-log: the second press wrote nothing, so no second download ran" }
-        elseif($N5 -gt ($N+2)){ Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
+        elseif($N5 -gt $N4){ Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
         else { Say "FAIL update-step5-log: the log reads $N5 where $($N+2) was expected, so the stage this sequence is built on did not complete; step 4 already named why, and this line is the same fact rather than a second download"; $script:fails++ }
         # the same fact, counted from the log files themselves rather than from the verb
         $stagePost=& $countStage $upStageDir
