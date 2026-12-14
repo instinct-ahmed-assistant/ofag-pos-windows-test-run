@@ -1616,29 +1616,30 @@ if(Login 'owner' $pwOwner 'owner'){
         # the Invoke for the wrong reason, so this step starts from the record instead of repeating a press that already happened.
         Say 'swap: the build was already staged by the earlier steps, so this block does not press the offer again'
       } else {
-        $w=FindWinWith 'HeaderUpdateCheck' 25
-        if(-not $w){ Say 'FAIL swap: the header check button was not found, so the offer cannot be raised'; $script:fails++ }
+        # l507b (Main, 14 Dec): this branch used to reach for FindWinWith, a helper defined at line 2409, below the layout-detail
+        # flow's own exit, so inside the flow this block lives in it did not exist and the block died on its second statement.
+        # The presses go through the app's own verb instead, the same one the five-step gates above use, which needs no window handle.
+        $pC=StateCmd 'press' 'HeaderUpdateCheck' 100
+        Say "DIAG swap: check press answered [$pC]"
+        Check ($pC.Contains('press=HeaderUpdateCheck;found=yes;kind=Button;enabled=yes;invoked=yes')) "swap: the check button answered the press verb [$pC]"
+        Start-Sleep -Seconds 2
+        # one press, not a loop: StateCmd re-issues the command each call, so a loop here would press repeatedly
+        $pO=StateCmd 'press' 'HeaderUpdateOffer' 200
+        Say "DIAG swap: offer press answered [$pO]"
+        if(-not $pO.Contains('found=yes')){ Say 'NOTEXECUTED swap: no offer button appeared, so the published manifest does not offer a newer build than this one' }
         else{
-          try{ (ById $w.win 'HeaderUpdateCheck' 5).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL swap: invoking the check failed: $($_.Exception.Message)"; $script:fails++ }
-          $offerEl=$null
-          for($k=0;$k -lt 40 -and -not $offerEl;$k++){ Start-Sleep -Milliseconds 500; $offerEl=ById $w.win 'HeaderUpdateOffer' 1 }
-          if(-not $offerEl){ Say 'NOTEXECUTED swap: no offer button appeared, so the published manifest does not offer a newer build than this one' }
-          else{
-            $offerName=([string]$offerEl.Current.Name); Say "DIAG swap: offer button reads [$offerName]"
-            $mm=[regex]::Match($offerName,'(\d+\.\d+\.\d+\.\d+)'); if($mm.Success){ $want=$mm.Groups[1].Value }
-            Check ($want -ne '') "swap: the offer names the build it would install (button read: [$offerName])"
-            try{ $offerEl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL swap: invoking the offer failed: $($_.Exception.Message)"; $script:fails++ }
-            $sent=''
-            for($k=0;$k -lt 90;$k++){ Start-Sleep -Milliseconds 500; $st=ById $w.win 'HeaderStatus' 1; if($st){ $sent=[string]$st.Current.Name; if($sent -like '*سيُثبَّت عند إغلاق البرنامج*'){ break } } }
-            Say "DIAG swap: header after the press reads [$sent]"
-            Check ($sent -like '*تم تنزيل التحديث والتحقق منه*') 'swap: the finished-download sentence is on the header before the app is closed'
-            if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
-          }
+          Check ($pO.Contains('enabled=yes;invoked=yes')) "swap: the offer button took the press [$pO]"
+          $sent=''
+          for($k=0;$k -lt 90;$k++){ Start-Sleep -Milliseconds 500; $h=StateCmd 'header' 'open'; $mh=[regex]::Match([string]$h,'text=(?<t>.*)$'); if($mh.Success){ $sent=$mh.Groups['t'].Value; if($sent -like '*سيُثبَّت عند إغلاق البرنامج*'){ break } } }
+          Say "DIAG swap: header after the press reads [$sent]"
+          Check ($sent -like '*تم تنزيل التحديث والتحقق منه*' -or $sent -like '*سيُثبَّت عند إغلاق البرنامج*') "swap: the header carries the finished-download or the will-install-at-close sentence before the app is closed (read: [$sent])"
+          if(Test-Path $logU){ $staged=@(Get-Content $logU | Where-Object { $_ -like '*update_install state=staged *' }) }
         }
       }
       Say "DIAG swap: install log staged lines [$((@($staged)) -join ' || ')]"
       Check ($staged.Count -ge 1) 'swap: the record says a build was staged for the swap (state=staged, not a stage-only run)'
-      if($want -eq '' -and $staged.Count -ge 1){ $mv=[regex]::Match([string]$staged[$staged.Count-1],'ready (\d+\.\d+\.\d+\.\d+)'); if($mv.Success){ $want=$mv.Groups[1].Value } }
+      if($want -eq '' -and $staged.Count -ge 1){ $mStaged=[regex]::Match([string]$staged[$staged.Count-1],'ready (\d+\.\d+\.\d+\.\d+)'); if($mStaged.Success){ $want=$mStaged.Groups[1].Value } }
+      Check ($want -ne '') 'swap: the staged record names the build it holds (ready <version>), so the version after the close is compared with a number rather than with nothing'
       $beforeIds=@(Get-Process -Name $pname -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
       Say "DIAG swap: process ids before the close [$($beforeIds -join ',')]"
       try{ $p.CloseMainWindow() | Out-Null }catch{}

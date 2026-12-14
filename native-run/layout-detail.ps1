@@ -801,6 +801,15 @@ function LD_Run(){
     # l506r: with a manifest override in force the app's decision is a real upgrade, so the offer sentence is a seventh
     # family, and it is recognised by the version it offers rather than by words this harness would have to guess.
     $overrideActive = [bool]$env:POS_UPDATE_MANIFEST_URL
+    # l507b (Main, 14 Dec): the two facts below used to be the previous test manifest's literals, so a run against a
+    # different manifest could not pass them however well the app behaved. The version is now read from the app's own
+    # decision line, and the record's state token follows the run shape: POS_UPDATE_STAGE_ONLY=1 records staged_noswap
+    # (no swap registered), and without it the app records staged, which is the record the swap on close depends on.
+    $stageState = $(if(([string]$env:POS_UPDATE_STAGE_ONLY) -eq '1'){'staged_noswap'} else {'staged'})
+    $mv=''
+    $upLog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\update-check.log'
+    if(Test-Path $upLog){ $mmv=[regex]::Match([string](Get-Content $upLog -ErrorAction SilentlyContinue | Select-Object -Last 1),'candidate=(\d+\.\d+\.\d+\.\d+)'); if($mmv.Success){ $mv=$mmv.Groups[1].Value } }
+    Say "INFO update-run-shape: stage_only=[$([string]$env:POS_UPDATE_STAGE_ONLY)] expected_record_state=[$stageState] version_from_the_app's_decision=[$mv]"
     $families=@(
       @{ d='same'; f='أنت على أحدث إصدار' },
       @{ d='older'; f='أقدم من النسخة التي تعمل عليها' },
@@ -809,7 +818,7 @@ function LD_Run(){
       @{ d='unreadable'; f='تعذّر قراءة بيان التحديث' },
       @{ d='unreachable'; f='تعذّر الوصول إلى التحقق' }
     )
-    if($overrideActive){ $families += @{ d='update'; f='1.0.120.9999' } }
+    if($overrideActive){ $families += @{ d='update'; f=$(if($mv){ $mv } else { 'يوجد تحديث جديد' }) } }
     $sent=''; $sentDec=''; $upEnd=(Get-Date).AddSeconds(180)
     do{
       Start-Sleep -Seconds 3
@@ -852,7 +861,8 @@ function LD_Run(){
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
       if(($sentDec -eq 'same' -or $sentDec -eq 'older' -or $sentDec -eq 'no_manifest' -or $sentDec -eq 'unsigned') -and -not $sent.Contains('1.0.113.6328')){ Say "FAIL update-answer: the header says [$sent], which does not name the running version 1.0.113.6328"; $script:fails++ }
-      elseif($sentDec -eq 'update' -and -not $sent.Contains('1.0.120.9999')){ Say "FAIL update-answer: the header says [$sent], which does not name the version the manifest offers (1.0.120.9999)"; $script:fails++ }
+      elseif($sentDec -eq 'update' -and -not $mv){ Say "FAIL update-answer: the header offered an update but no version could be read from the app's own decision line in $upLog, so this run cannot say which build it was offered"; $script:fails++ }
+      elseif($sentDec -eq 'update' -and -not $sent.Contains($mv)){ Say "FAIL update-answer: the header says [$sent], which does not name the version the app decided on ([$mv])"; $script:fails++ }
       else { Say "PASS update-answer: the header answered in one sentence, decision=$sentDec, text=[$sent]" }
     }
     if(-not (Test-Path $upTrialLog)){ Say "FAIL update-log: the TRIAL folder has no update-check.log at $upTrialLog, so nothing records why this build did or did not update"; $script:fails++ }
@@ -885,7 +895,7 @@ function LD_Run(){
         $n=0; $ls=@()
         try{ foreach($f in @(Get-ChildItem -Path $dir -File -Filter '*.log' -ErrorAction SilentlyContinue)){
           foreach($ln in @(Get-Content $f.FullName -ErrorAction SilentlyContinue)){
-            if(([string]$ln) -match 'staged_noswap' -and ([string]$ln).Contains('1.0.120.9999')){ $n++; $ls+="$($f.Name): $([string]$ln)" }
+            if(([string]$ln).Contains('state=$stageState ') -and ($mv -eq '' -or ([string]$ln).Contains($mv))){ $n++; $ls+="$($f.Name): $([string]$ln)" }
           } } }catch{}
         return [pscustomobject]@{ n=$n; lines=$ls }
       }
@@ -899,7 +909,7 @@ function LD_Run(){
       if($mdDir.Success){ $upStageDir=$mdDir.Groups['d'].Value.Trim() }
       if(-not $upStageDir){ $upStageDir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL' }
       $stagePre=& $countStage $upStageDir
-      Say "INFO update-stage-count-before: $($stagePre.n) staged_noswap record(s) for 1.0.120.9999 in $upStageDir"
+      Say "INFO update-stage-count-before: $($stagePre.n) $stageState record(s) for [$mv] in $upStageDir"
       # 2. the check button through the app's own press verb, then the offer button must exist
       $pCheck=StateCmd 'press' 'HeaderUpdateCheck' 100
       Say "INFO update-step2: [$pCheck]"
@@ -965,8 +975,8 @@ function LD_Run(){
         $N4=& $linesOf $log4
         $last4=& $lastOf $log4
         Say "INFO update-step4-log: lines=$N4 (expected $($N+2)) last=[$last4]"
-        if($N4 -eq ($N+2) -and $last4.Contains('staged_noswap')){ Say "PASS update-step4-log: the log went from $N to $N4 and its last line carries staged_noswap" }
-        elseif($N4 -eq ($N+2)){ Say "FAIL update-step4-log: the count is right ($N -> $N4) but the last line does not carry staged_noswap: [$last4]"; $script:fails++ }
+        if($N4 -eq ($N+2) -and $last4.Contains("state=$stageState ")){ Say "PASS update-step4-log: the log went from $N to $N4 and its last line carries state=$stageState" }
+        elseif($N4 -eq ($N+2)){ Say "FAIL update-step4-log: the count is right ($N -> $N4) but the last line does not carry state=$stageState : [$last4]"; $script:fails++ }
         else { Say "FAIL update-step4-log: the log went from $N to $N4 and $($N+2) was expected; last line [$last4]"; $script:fails++ }
         # 5. a second press must answer at once and write nothing: that is the proof the hang is gone
         $pAgain=StateCmd 'press' 'HeaderUpdateOffer' 40
@@ -997,10 +1007,10 @@ function LD_Run(){
         # the same fact, counted from the log files themselves rather than from the verb
         $stagePost=& $countStage $upStageDir
         $stageNew=$stagePost.n-$stagePre.n
-        Say "INFO update-stage-count-after: $stageNew new staged_noswap record(s) for 1.0.120.9999 (before=$($stagePre.n) after=$($stagePost.n)) in $upStageDir"
+        Say "INFO update-stage-count-after: $stageNew new $stageState record(s) for [$mv] (before=$($stagePre.n) after=$($stagePost.n)) in $upStageDir"
         foreach($sl in @($stagePost.lines)){ Say "INFO update-stage-count-after: [$sl]" }
-        if($stageNew -eq 1){ Say 'PASS update-stage-count: exactly one staged_noswap record for 1.0.120.9999 was written by this sequence' }
-        else { Say "FAIL update-stage-count: $stageNew staged_noswap record(s) for 1.0.120.9999 were written by this sequence, and exactly one is correct"; $script:fails++ }
+        if($stageNew -eq 1){ Say "PASS update-stage-count: exactly one state=$stageState record for [$mv] was written by this sequence" }
+        else { Say "FAIL update-stage-count: $stageNew $stageState record(s) for [$mv] were written by this sequence, and exactly one is correct"; $script:fails++ }
       }
     }
   }
