@@ -51,6 +51,25 @@ DuplicateKeyLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
 
 
+
+def job_shape_problems(doc, label):
+    """Each job must be a mapping that can actually run."""
+    problems = []
+    jobs = doc.get("jobs")
+    if not isinstance(jobs, dict):
+        return problems
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            problems.append("%s: job %r is not a mapping" % (label, name))
+            continue
+        if "uses" not in job and "runs-on" not in job:
+            problems.append("%s: job %r has neither 'runs-on' nor 'uses', so GitHub cannot place it" % (label, name))
+        steps = job.get("steps")
+        if steps is not None and not isinstance(steps, list):
+            problems.append("%s: job %r has a 'steps' key that is not a list" % (label, name))
+    return problems
+
+
 def check(path, label):
     """Return a list of failure lines for one workflow file."""
     try:
@@ -74,6 +93,8 @@ def check(path, label):
     jobs = doc.get("jobs")
     if not isinstance(jobs, dict) or not jobs:
         problems.append("%s: no jobs" % label)
+    else:
+        problems.extend(job_shape_problems(doc, label))
     return problems
 
 
