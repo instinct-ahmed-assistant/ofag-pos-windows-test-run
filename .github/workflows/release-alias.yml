@@ -51,21 +51,34 @@ jobs:
                            | select(startswith("POS-") and endswith(".zip"))
                            | select(contains("TRIAL-candidate-win-x64"))
                            | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
-          if [ -z "$hashed" ]; then
-            # An empty name must never pass as success on the release the fixed link resolves to: that is a broken download for
-            # whoever presses it, and it is exactly what happened when l493 became latest before its stable name was attached.
-            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
-            if [ "$latest" = "$tag" ]; then
-              echo "::error::$tag is the latest release and carries no hashed candidate zip, so the fixed download URL has nothing to serve"
-              exit 1
-            fi
-            echo "$tag carries no hashed candidate zip, so there is nothing to attach under the stable name"
-            echo "skip=1" >> "$GITHUB_OUTPUT"
+          # l507d (Main, 14 Dec): the name is not the subject of this check, the bytes are. A release that already carries
+          # POS-TRIAL-win-x64.zip needs nothing attached, and the old rule failed it for not also carrying a hashed name -
+          # run 49306334111 failed on l507d for exactly that while the fixed link was serving the right bytes. Three modes:
+          # hashed (attach the stable name from the hashed bytes), stable (already carries the stable name: verify its bytes
+          # against the manifest in the same release), and neither (fail on the latest release, skip on any other).
+          stable=$(jq -r '[.assets[].name | select(. == "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
+          if [ -n "$hashed" ]; then
+            echo "mode=hashed" >> "$GITHUB_OUTPUT"
+            echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
+          if [ -n "$stable" ]; then
+            echo "mode=stable" >> "$GITHUB_OUTPUT"
+            echo "this release already carries $stable; there is nothing to attach, and its bytes are verified below"
+            exit 0
+          fi
+          # An empty release must never pass as success on the release the fixed link resolves to: that is a broken download
+          # for whoever presses it, and it is exactly what happened when l493 became latest before its stable name was attached.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
+          if [ "$latest" = "$tag" ]; then
+            echo "::error::$tag is the latest release and carries neither POS-TRIAL-win-x64.zip nor a hashed candidate zip, so the fixed download URL has nothing to serve"
+            exit 1
+          fi
+          echo "$tag carries neither the stable name nor a hashed candidate zip, so there is nothing here to verify"
+          echo "skip=1" >> "$GITHUB_OUTPUT"
+          exit 0
       - name: Download the hashed asset and hash it here, not from any line of text
-        if: steps.pick.outputs.skip != '1'
+        if: steps.pick.outputs.mode == 'hashed'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -73,13 +86,15 @@ jobs:
           mkdir -p /tmp/a
           gh release download "${{ steps.pick.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern "${{ steps.pick.outputs.hashed }}" --dir /tmp/a
           sha256sum /tmp/a/*.zip | tee /tmp/hashed.sha
+          cut -d' ' -f1 /tmp/hashed.sha > /tmp/want.sha
+          echo "the bytes this release should serve: $(cat /tmp/want.sha)" 
       # l504j gate (Main, 1:20 AM): the served name is part of the pin. On 12 December the upload attached the candidate as
       # "1-POS-l504j-...zip" and only a rename in the page made it carry its pinned name, which would have made every later
       # sha256 pin unreadable. This asks the unauthenticated URL for the bytes and the API for the name, and fails on any
       # disagreement, before the stable name is attached: a release that would publish under a name that is not the pinned
       # name never gets that far.
       - name: 'The served asset is the pinned asset: exact name, exact byte count, exact sha256'
-        if: steps.pick.outputs.skip != '1'
+        if: steps.pick.outputs.mode == 'hashed'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -93,7 +108,7 @@ jobs:
           sha="$(cut -d' ' -f1 /tmp/hashed.sha)"
           ./native-run/verify-release-asset.sh --repo "$GITHUB_REPOSITORY" --tag "$tag" --name "$name" --size "$size" --sha256 "$sha"
       - name: Put the stable name beside it when the release does not already carry it
-        if: steps.pick.outputs.skip != '1'
+        if: steps.pick.outputs.mode == 'hashed'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -108,27 +123,56 @@ jobs:
             gh release upload "$tag" /tmp/POS-TRIAL-win-x64.zip --repo "$GITHUB_REPOSITORY"
             echo "uploaded the same bytes again as POS-TRIAL-win-x64.zip"
           fi
-      - name: The stable name on this release serves the hashed asset's bytes
-        if: steps.pick.outputs.skip != '1'
+      # l507d (Main, 14 Dec): a release that already carries the stable name is verified by its bytes, not by what its assets
+      # are called. The zip the release serves by its tag must hash to the sha256 the update.json in the same release names -
+      # that is the pair a pharmacy machine actually reads - and that hash becomes the number the two steps below compare with.
+      - name: A release that already carries the stable name is checked against its own manifest
+        if: steps.pick.outputs.mode == 'stable'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${{ steps.pick.outputs.tag }}"
-          want=$(cut -d' ' -f1 /tmp/hashed.sha)
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag"
+          code=$(curl -sSL -o /tmp/stable.zip -w '%{http_code}' "$base/POS-TRIAL-win-x64.zip")
+          echo "POS-TRIAL-win-x64.zip by tag: http $code, $(stat -c%s /tmp/stable.zip) bytes"
+          [ "$code" = "200" ] || { echo "::error::$tag does not serve POS-TRIAL-win-x64.zip (http $code)"; exit 1; }
+          got=$(sha256sum /tmp/stable.zip | cut -d' ' -f1)
+          code2=$(curl -sSL -o /tmp/stable-update.json -w '%{http_code}' "$base/update.json")
+          [ "$code2" = "200" ] || { echo "::error::$tag does not serve update.json (http $code2), so the zip it carries cannot be checked against a manifest"; exit 1; }
+          named=$(jq -r '.sha256 // empty' /tmp/stable-update.json)
+          size=$(jq -r '.size // empty' /tmp/stable-update.json)
+          version=$(jq -r '.version // empty' /tmp/stable-update.json)
+          actual=$(stat -c%s /tmp/stable.zip)
+          echo "zip by tag        $got ($actual bytes)"
+          echo "manifest in $tag  $named ($size bytes, version $version)"
+          [ -n "$named" ] || { echo "::error::update.json on $tag carries no sha256, so there is nothing to check the zip against"; exit 1; }
+          [ "$got" = "$named" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag hashes to $got, which is not the sha256 its own update.json names ($named)"; exit 1; }
+          [ "$actual" = "$size" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag is $actual bytes and its own update.json says $size"; exit 1; }
+          echo "$got" > /tmp/want.sha
+          echo "PASS $tag serves the zip its manifest names: $got, version $version"
+
+      - name: The stable name on this release serves the bytes it should
+        if: steps.pick.outputs.mode != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.pick.outputs.tag }}"
+          want=$(cat /tmp/want.sha)
           curl -sSL -o /tmp/by-tag.zip "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
           got=$(sha256sum /tmp/by-tag.zip | cut -d' ' -f1)
           echo "hashed asset       $want"
           echo "stable name, tag   $got"
           [ "$want" = "$got" ] || { echo "::error::POS-TRIAL-win-x64.zip on $tag does not serve the hashed asset's bytes"; exit 1; }
       - name: When this release is the latest one, the fixed download URL serves it too
-        if: steps.pick.outputs.skip != '1'
+        if: steps.pick.outputs.mode != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${{ steps.pick.outputs.tag }}"
-          want=$(cut -d' ' -f1 /tmp/hashed.sha)
+          want=$(cat /tmp/want.sha)
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           echo "latest release is $latest"
           if [ "$latest" != "$tag" ]; then
