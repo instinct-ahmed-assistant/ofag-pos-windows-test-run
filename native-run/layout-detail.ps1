@@ -1009,10 +1009,13 @@ function LD_Run(){
         else { Say "FAIL update-step5-sentence: within 2 s of the second press none of the three correct answers appeared - not enabled=no;invoked=no on the button, not «جاهز ومتحقق», not «قيد التنزيل بالفعل»; the press answered [$pAgain] and the last header answer was [$hdr5]"; $script:fails++ }
         $log5=StateCmd 'update' 'log'
         $N5=& $linesOf $log5
-        Say "INFO update-step5-log: lines=$N5 (must still be $($N+2)) last=[$(& $lastOf $log5)]"
-        if($N5 -eq ($N+2)){ Say "PASS update-step5-log: the second press wrote nothing, so no second download ran" }
+        # l507d (Main, 14 Dec): the pass is that the count did not move, whatever the absolute number is. Run 49298412350 left
+        # it at 4 - the check decision, state=attempt and state=staged, plus the first press's own check line - and this gate
+        # called a correct no-op red because it still compared against the stage-only shape of three.
+        Say "INFO update-step5-log: lines=$N4 -> $N5 last=[$(& $lastOf $log5)]"
+        if($N5 -eq $N4){ Say "PASS update-step5-log: the second press left the count at $N5, so no second download ran" }
         elseif($N5 -gt $N4){ Say "FAIL update-step5-log: the log went from $N4 to $N5 on a second press that must write nothing, so a second download ran"; $script:fails++ }
-        else { Say "FAIL update-step5-log: the log reads $N5 where $($N+2) was expected, so the stage this sequence is built on did not complete; step 4 already named why, and this line is the same fact rather than a second download"; $script:fails++ }
+        else { Say "FAIL update-step5-log: the log reads $N5 after reading $N4, so lines disappeared between the two presses"; $script:fails++ }
         # the same fact, counted from the log files themselves rather than from the verb
         $stagePost=& $countStage $upStageDir
         $stageNew=$stagePost.n-$stagePre.n
