@@ -2094,6 +2094,77 @@ if(Login 'owner' $pwOwner 'owner'){
     }
   }
 
+  # ---- l508d (Main, 7:19 AM): the update path driven end to end against the probe, opt-in with POS_UPDATE_PROBE_TEST=1 ----
+  # The app closes itself on apply and on rollback, so every step that follows one has to relaunch the same exe path and wait for
+  # a window before it sends the next verb. A step that did not would write into a command file nobody is reading and then grade
+  # a stale answer, which is the shape of failure this whole night has been about.
+  if(([string]$env:POS_UPDATE_PROBE_TEST) -eq '1'){
+    function RelaunchProbe($tag){
+      $exited=$false; try{ $exited=$script:p.WaitForExit(90000) }catch{}
+      if(-not $exited -and -not $script:p.HasExited){ Say "FAIL ${tag}: the app did not leave the file within 90 s, so the swap cannot complete"; $script:fails++; return $false }
+      Say "PASS ${tag}: the app exited on its own (exit code $($script:p.ExitCode))"
+      Start-Sleep -Seconds 3
+      $script:p=Start-Process -FilePath $exe -PassThru
+      $script:main=$null; $end=(Get-Date).AddSeconds(90)
+      do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
+      if(-not $script:main){ Say "FAIL ${tag}: no window came up after relaunching [$exe]"; $script:fails++; return $false }
+      Say "PASS ${tag}: relaunched from [$exe] and the window is up [$($script:main.Current.Name)]"
+      Start-Sleep -Seconds 2
+      return $true
+    }
+    $ustA=StateCmd 'updatestage' '' 300
+    Say "INFO updatestage answer: [$ustA]"
+    $ustB=UpBody $ustA 'updatestage='
+    if($null -eq $ustB){ Say "FAIL updatestage: the verb answered [$ustA], which carries no updatestage= result"; $script:fails++ }
+    else{
+      $ust=UpKV $ustB 'updatestage='
+      Say "DIAG updatestage: decision=[$($ust['decision'])] manifest_version=[$($ust['manifest_version'])] running=[$($ust['running'])] key=[$($ust['key'])] state=[$($ust['state'])] why=[$($ust['why'])]"
+      Check ([string]$ust['decision'] -eq 'update') "updatestage: the probe manifest is offered as an update (decision=[$($ust['decision'])] why=[$($ust['why'])])"
+      Check ([string]$ust['manifest_version'] -eq '9.9.9.0') "updatestage: it names the probe's version (manifest_version=[$($ust['manifest_version'])])"
+      Check ([string]$ust['running'] -eq '1.0.147.8478') "updatestage: it names the build that is running (running=[$($ust['running'])])"
+      Check ([string]$ust['key'] -eq '64AD-DB21-68A8-9B98') "updatestage: the key it verified against is the pinned one (key=[$($ust['key'])])"
+    }
+    $uapA=StateCmd 'updateapply' '' 300
+    Say "INFO updateapply answer: [$uapA]"
+    $uapB=UpBody $uapA 'updateapply='
+    if($null -eq $uapB){ Say "FAIL updateapply: the verb answered [$uapA], which carries no updateapply= result"; $script:fails++ }
+    else{
+      $uap=UpKV $uapB 'updateapply='
+      Say "DIAG updateapply: state=[$($uap['state'])] running_before=[$($uap['running_before'])] why=[$($uap['why'])] path=[$($uap['path'])]"
+      Check ([string]$uap['state'] -eq 'swapped') "updateapply: the swap reported itself done (state=[$($uap['state'])] why=[$($uap['why'])])"
+      Check ([string]$uap['running_before'] -eq '1.0.147.8478') "updateapply: it swapped away from the build this run started (running_before=[$($uap['running_before'])])"
+    }
+    if(RelaunchProbe 'update-apply'){
+      $env:POS_UPDATE_MANIFEST_URL=''
+      $ab1=StateCmd 'about' '' 300
+      Say "INFO about answer after apply: [$ab1]"
+      $ab1B=UpBody $ab1 'about='
+      $ab1V=''; if($null -ne $ab1B){ $ab1V=[string](UpKV $ab1B 'about=')['version'] }
+      Say "DIAG about after apply: version=[$ab1V]"
+      Check ($ab1V -eq '9.9.9.0') "update-apply: the running build after the swap is the probe's 9.9.9.0 (version=[$ab1V])"
+      $urbA=StateCmd 'updaterollback' '' 300
+      Say "INFO updaterollback answer: [$urbA]"
+      $urbB=UpBody $urbA 'updaterollback='
+      if($null -eq $urbB){ Say "FAIL updaterollback: the verb answered [$urbA], which carries no updaterollback= result"; $script:fails++ }
+      else{
+        $urb=UpKV $urbB 'updaterollback='
+        Say "DIAG updaterollback: state=[$($urb['state'])] running_before=[$($urb['running_before'])] why=[$($urb['why'])] path=[$($urb['path'])] key=[$($urb['key'])]"
+        Check ([string]$urb['state'] -eq 'swapped') "updaterollback: the rollback reported itself done (state=[$($urb['state'])] why=[$($urb['why'])])"
+        Check ([string]$urb['running_before'] -eq '9.9.9.0') "updaterollback: it rolled back from the probe build (running_before=[$($urb['running_before'])])"
+      }
+      if(RelaunchProbe 'update-rollback'){
+        $ab2=StateCmd 'about' '' 300
+        Say "INFO about answer after rollback: [$ab2]"
+        $ab2B=UpBody $ab2 'about='
+        $ab2V=''; $ab2K=''
+        if($null -ne $ab2B){ $ab2KV=UpKV $ab2B 'about='; $ab2V=[string]$ab2KV['version']; $ab2K=[string]$ab2KV['key'] }
+        Say "DIAG about after rollback: version=[$ab2V] key=[$ab2K]"
+        Check ($ab2V -eq '1.0.147.8478') "update-rollback: the running build is the candidate again (version=[$ab2V])"
+        Check ($ab2K -eq '64AD-DB21-68A8-9B98') "update-rollback: the pinned key is unchanged after the round trip (key=[$ab2K])"
+      }
+    }
+  }
+
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
   # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
   # taking the old one's place, and the new build starting by itself. That used to need a person at a keyboard; it does not. It lives here, inside the

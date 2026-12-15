@@ -27,6 +27,10 @@ on:
         description: "1 = resize the window to the declared 1024x700 floor and measure there (scale 100 only)"
         required: false
         default: ''
+      update_probe:
+        description: "1 = drive the update path end to end against the probe manifest: stage, apply, relaunch and see 9.9.9.0, roll back, relaunch and see the candidate again"
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -207,6 +211,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
+          POS_UPDATE_PROBE_TEST: '${{ github.event.inputs.update_probe }}'
         run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508d-TRIAL-candidate-win-x64-bf9b31bb.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       # l504k gate (Main, 1:20 AM): record_failures is a hard gate. The script reads the sweep record, fails closed on a
       # missing record, an unparseable one, a missing field or no path at all, and runs its own both-ways selftest on every
