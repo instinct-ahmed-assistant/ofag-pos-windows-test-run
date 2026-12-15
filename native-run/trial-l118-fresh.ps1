@@ -1907,7 +1907,13 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$ps['adds_up'] -eq 'yes') "payslip: the slip's own lines add up to its net (adds_up=[$($ps['adds_up'])] base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])])"
       $w58=UpNum $ps 'w58'; $w80=UpNum $ps 'w80'; $w210=UpNum $ps 'w210'
       if($null -eq $w58 -or $null -eq $w80 -or $null -eq $w210){ Say "FAIL payslip: the slip carries no line count for every paper width (w58=[$($ps['w58'])] w80=[$($ps['w80'])] w210=[$($ps['w210'])])"; $script:fails++ }
-      else{ Check ($w58 -lt $w80 -and $w80 -lt $w210) "payslip: the slip's line count grows with the paper width, so it is laid out rather than clipped (w58=$w58 w80=$w80 w210=$w210)" }
+      else{
+        # Main, 8:28 AM: the premise was backwards. A reflowing slip wraps less text on wider paper, so it has FEWER lines,
+        # which is what the app answered (22 / 21 / 20). Three identical counts would be what clipping looks like, so the
+        # assertion now requires that the numbers differ and that they do not grow with the width.
+        Check (($w58 -ne $w80) -or ($w80 -ne $w210)) "payslip: the slip reflows across the three paper widths rather than printing one line count at all of them (w58=$w58 w80=$w80 w210=$w210)"
+        Check ($w58 -ge $w80 -and $w80 -ge $w210) "payslip: wider paper gives fewer lines rather than more, which is reflow and not growth (w58=$w58 w80=$w80 w210=$w210)"
+      }
     }
   }
   $puA=StateCmd 'purchase' '' 300
