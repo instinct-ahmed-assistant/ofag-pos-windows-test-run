@@ -2,7 +2,7 @@ name: "POS FULL SWEEP"
 # l493 (Main, 12:51 PM): the name has to say which run this is, because a below-minimum measurement and a gate run look the same in
 # a list. The workflow's own name stays "POS FULL SWEEP" and must not move: the publisher's workflow_run trigger matches that name,
 # not this line. This line only labels the run.
-run-name: "${{ (github.event.inputs.at_floor == '1' && format('layout {0} - AT THE 1024x700 FLOOR (floor measurement)', github.event.inputs.scales || '[125]')) || (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l508h CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
+run-name: "${{ (github.event.inputs.at_floor == '1' && format('layout {0} - AT THE 1024x700 FLOOR (floor measurement)', github.event.inputs.scales || '[125]')) || (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l508i CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
 on:
   workflow_dispatch:
     inputs:
@@ -49,8 +49,8 @@ jobs:
     # carried the previous build's hash while the pre-flight carried the new one: the download and the pre-flight both passed
     # and the script's own pre-flight then refused the app before it launched. One literal cannot disagree with itself.
     env:
-      POS_CANDIDATE_ZIP_SHA: '3b8a0e0b37b1dec032160785abb0085ba6d1e8b87ecd29df1f1fa699009738cc'
-      POS_CANDIDATE_EXE_SHA: '1c3dee2e811a463bdad0cce35ab8ac2eba58bf42ee25584a91b2cf11bf42c825'
+      POS_CANDIDATE_ZIP_SHA: '5c13357d43b530b8add5107785a3a5d0463052f5ee0c351a1f85869b148df13b'
+      POS_CANDIDATE_EXE_SHA: 'dd58fa289c52be26930d6bd2f3ebc39f83329196dbb728b48414e72c294b1963'
     steps:
       - uses: actions/checkout@v5
       - name: Source of record for this run
@@ -74,7 +74,7 @@ jobs:
           "CORRECTION, 7 December 2026, and it is written here rather than edited away: the first run of this workflow, run 47770559093, and the l413 run before it did NOT run the staff steps at all. The layout-detail flow exits before the staff block in trial-l118-fresh.ps1, so no staff line was in that log, and its RESULT line's notexecuted=0 said nothing about the staff steps because a block that is never reached prints nothing. The paragraph above claimed those two cashiers and their buttons were read off that run. That claim was wrong for those runs. From commit 039b681 the driver calls the staff steps from inside the layout-detail flow, after the print step and before the flow exits, in the same process where the owner is still signed in, and the run prints its own RESULT line for the staff step with a per-step count: an unexecuted or partly executed staff step now counts as a failure instead of a silence. A run whose log carries no 'RESULT ... staff fails=N notexecuted=N' line did not read the staff accounts, whatever else its RESULT lines say."
           "WHAT THIS RUN STILL DOES NOT SETTLE: the sign-in read sweep that names a failing area for every role lives in the build's own test program, is not in the shipped exe, and this run does not run it; and the harness does not yet construct every window under each of the fifteen personal DENYs for every role. That construction sweep is the next harness piece and not part of this run."
           "The geometry and cells checks from l408 and l409 are unchanged in this run: REACHSIDE for the six reach tables, RECORDCOLS, RECORDCELLS, RECORDCLAMP, RECORDOUTSIDE, and the gate fails by name on a sentence that contradicts its own field, on a panel viewport of 0 px quoted for a table whose parent is wider than 0, on clamps_count that does not equal its list, on a bare clamp_count key, on columns_outside_listed that differs from the total without list_capped, on a total above zero with no outside_tables entry, on a listed count that is not the sum the lists carry, on unmeasured_tables that is not empty, or on cells_known false."
-          "This run tests the l508h CANDIDATE bytes (not a release): zip and TRIAL exe whose sha256 are the two POS_CANDIDATE_* values at the top of this job, 63,997,404 and 155,770,653 bytes. Both were computed here from the published asset, and the pre-flight recomputes both from the fetched asset and stops the run if either disagrees. The commit is 7679ebd012f32c715bc75101da5fee42aa5c1807, built with -p:TrialOnly=true as a self-contained single file; the exe's own stamp is 1.0.150.8565 with informational 1.0.150.8565+7679ebd012f32c715bc75101da5fee42aa5c1807, read back out of the built file rather than out of a build log. The version is asserted from the assembly metadata and never by scanning the image for a version literal: ProductVersion's self-check cases compile 1.0.61.0, 1.0.62.0 and 1.0.63.0 into the binary on purpose, so a grep for those strings would be red forever on a good build. The pinned update key's fingerprint is 64AD-DB21-68A8-9B98: the key was rotated on 15 December and the new private scalar lives in instinct-ahmed-assistant/ofag-update-signing-key, signed through tools/sign-manifest/fetch-and-sign.sh. It is asserted where the app itself reports it: the about state-cmd answer must carry key=64AD-DB21-68A8-9B98, so a build that pinned any other key fails this run even though its bytes, commit and version would all look right.",
+          "This run tests the l508i CANDIDATE bytes (not a release): zip and TRIAL exe whose sha256 are the two POS_CANDIDATE_* values at the top of this job, 63,999,772 and 155,777,309 bytes. Both were computed here from the published asset, and the pre-flight recomputes both from the fetched asset and stops the run if either disagrees. The commit is 72589cf106340fcffb97fde9c81b667ecbabd961, built with -p:TrialOnly=true as a self-contained single file; the exe's own stamp is 1.0.151.8625 with informational 1.0.151.8625+72589cf106340fcffb97fde9c81b667ecbabd961, read back out of the built file rather than out of a build log. The version is asserted from the assembly metadata and never by scanning the image for a version literal: ProductVersion's self-check cases compile 1.0.61.0, 1.0.62.0 and 1.0.63.0 into the binary on purpose, so a grep for those strings would be red forever on a good build. The pinned update key's fingerprint is 64AD-DB21-68A8-9B98: the key was rotated on 15 December and the new private scalar lives in instinct-ahmed-assistant/ofag-update-signing-key, signed through tools/sign-manifest/fetch-and-sign.sh. It is asserted where the app itself reports it: the about state-cmd answer must carry key=64AD-DB21-68A8-9B98, so a build that pinned any other key fails this run even though its bytes, commit and version would all look right.",
           "WHAT THE PREVIOUS CANDIDATE (l506e) ADDED, and this run still makes the same four checks of it. 1. The month preview now writes its marker line to %LOCALAPPDATA%\\OneForAllGood-TRIAL\\commission-preview.log as well as to the screen, so the run reads the file and requires its first line to be the same line the preview showed. 2. The update button always answers: the run presses «تحقق من التحديث» on the main window, reads the box it opens, and requires exactly one of the app's own sentences for the six decisions, with the running version named in the four that name it; it also reads the TRIAL folder's update-check.log and requires the line the press wrote to name the same decision, and requires that no update-check.log exists in a real install's folder. 3. The startup check stays silent: no update box may be open before the press, and the startup record must already be in the log. 4. The dose sheet now says which of two facts it is, so the run reads the sheet's words out of the preview window and requires exactly one of the app's two sentences, with the second one named in the log as not exercised when the fixture carries no medicine in that state. The ops screen, the dose answer with button=yes, the preview day/rows/total, the about key and the stamp are unchanged from the previous run."
           "WHAT l506g CHANGES, and what this run reads instead. There is no dialog anywhere in the update path now: the answer to «تحقق من التحديث» is a status sentence in the header of whichever window is on screen, and an offered update is a header button rather than a modal. So the run presses the check button in the SIGNED-IN header, which l506f built (it did not exist before: the buttons sat in a panel the shell collapses after login), and requires a status line carrying exactly one of the app's six sentences with the running version named in the four that name it, plus the update-check.log line naming the same decision in the TRIAL folder. The download offer cannot be exercised here at all: the published manifest is older than these bytes, so no offer is made and the run prints that as NOTEXECUTED with its reason. The about answer now carries header=yes when both header buttons exist and are visible, and the run requires that instead of trusting a picture. The ops message keeps its text as its accessible name again, so the l451 logo cases can read their sentences; the run reads their result as the record of whether that fix landed."
           "WHAT l506h FIXES, and the gate that depends on it. The status line and the version were squeezed into a 220 px column of the header, so the answer to «تحقق من التحديث» was drawn clipped: l506g passed every check and still showed «عليها» and a dot where the sentence should be. The line now has a full-width row of its own under the title, with wrapping on and an automatic header height, and the app answers a new state-cmd verb with a measurement rather than an opinion: open=header=status;not_clipped;desired=<px>;actual=<px>;header_h=<px>;chars=<n>;text=<the whole sentence>, and CLIPPED when the height it got is smaller than the height it asked for. This run asks for that measurement twice, before the press and after it, and PASS header-fit requires not_clipped both times with a non-empty sentence; if the clipping comes back the run fails by that name with both numbers printed. The header is photographed at both points as header-idle.png and header-answered.png, and the report carries a zoomed crop of the same picture, because the sentence has to be readable in the picture and not only in the tree."
@@ -102,16 +102,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l508h/POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip'
-          Invoke-WebRequest -Uri $url -OutFile ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip).Length) bytes)"
+          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l508i/POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip'
+          Invoke-WebRequest -Uri $url -OutFile ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip).Length) bytes)"
       - name: Pre-flight (fails fast before any app launch)
         id: preflight
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
-          $zip='./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip'
+          $zip='./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip'
           # A run reported a download success and never compared a hash, because this line named a file the fetch step
           # had not written and PowerShell's own path error stood in for the pin. A missing file is now a named refusal:
           # the two steps disagreeing about a name is a fault in the harness, not a fact about the candidate.
@@ -135,7 +135,7 @@ jobs:
           # commit. l504b published an exe whose stamp read "unknown" (the desktop project sets GenerateAssemblyInfo=false, so its
           # BuildStamp read an assembly with no InformationalVersion), and that cost a 50-minute run to learn. This asks the same
           # question in seconds. The literal below is the same commit as POS_EXPECT_BUILD_SHA in the sweep step.
-          $declared='7679ebd0'
+          $declared='72589cf1'
           $exeBytes=[System.IO.File]::ReadAllBytes($tmpExe)
           $exeAscii=[System.Text.Encoding]::ASCII.GetString($exeBytes)
           $exeUtf16=[System.Text.Encoding]::Unicode.GetString($exeBytes)
@@ -148,7 +148,7 @@ jobs:
           $vi=[System.Diagnostics.FileVersionInfo]::GetVersionInfo($tmpExe)
           $informational=[string]$vi.ProductVersion
           $fileVersion=[string]$vi.FileVersion
-          if(-not $informational.StartsWith('1.0.150.8565')){ throw "STAMP MISMATCH: the exe's ProductVersion reads '$informational', which is not 1.0.150.8565 - these are not the bytes this pin names" }
+          if(-not $informational.StartsWith('1.0.151.8625')){ throw "STAMP MISMATCH: the exe's ProductVersion reads '$informational', which is not 1.0.151.8625 - these are not the bytes this pin names" }
           if(-not $informational.Contains($declared)){ throw "STAMP MISMATCH: the exe's ProductVersion reads '$informational', which does not carry the declared commit $declared" }
           "PASS the exe's own stamp reads $informational (FileVersion $fileVersion, read from the assembly metadata)"
           Get-ChildItem ./native-run -Recurse -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(),$_.FullName.Substring($PWD.Path.Length+1) } | Sort-Object | Set-Content "$env:RUNNER_TEMP/native-run-sums.txt"
@@ -191,19 +191,19 @@ jobs:
           # and gridtop appear twice each in a TRIAL_ONLY build and zero times in one built without it.
           # The release tag on this repo is the harness commit, not the app commit: the source commit is POS_EXPECT_BUILD_SHA below,
           # stamped inside the exe by the build, and a list that reads the tag as the source commit is reading the wrong thing.
-          POS_EXPECT_BUILD_SHA: '7679ebd0'
+          POS_EXPECT_BUILD_SHA: '72589cf1'
           # the shift-bar picture names the scale it was taken at, so the 100 and the 125 pictures are
           # told apart by their own line as well as by the evidence directory they land in.
           POS_DISPLAY_SCALE: '${{ matrix.scale }}'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
-          POS_CANDIDATE_TAG: 'l508h'
+          POS_CANDIDATE_TAG: 'l508i'
           # the manifest named here is the signed probe published with this same release, and its download_url points at that
-          # release's own probe zip, not at latest, so the app under test (1.0.150.8565) is offered a genuinely newer build
+          # release's own probe zip, not at latest, so the app under test (1.0.151.8625) is offered a genuinely newer build
           # (9.9.9.0). The pinned key is still the gate: the manifest is verified before anything is downloaded. Nothing here is
           # set by an installed app: these variables exist for this step's child process only.
-          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l508h/update-probe.json'
-          # l508h (Main, 8:47 AM, 15 Dec): the manifest is this release's own probe, and it offers 9.9.9.0 against a candidate of
-          # 1.0.150.8565, so the check decides "update" and the five offer steps really run. POS_UPDATE_STAGE_ONLY=1 is what keeps
+          POS_UPDATE_MANIFEST_URL: 'https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l508i/update-probe.json'
+          # l508i (Main, 9:47 AM, 15 Dec): the manifest is this release's own probe, and it offers 9.9.9.0 against a candidate of
+          # 1.0.151.8625, so the check decides "update" and the five offer steps really run. POS_UPDATE_STAGE_ONLY=1 is what keeps
           # them from turning this layout gate into an install: the app stages and records staged_noswap and never swaps the build
           # under the run that is measuring it. POS_UPDATE_SWAP_TEST stays absent for the same reason, and the probe block is the
           # only thing in this workflow that is allowed to swap, gated by the update_probe input.
@@ -213,7 +213,7 @@ jobs:
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
           POS_UPDATE_PROBE_TEST: '${{ github.event.inputs.update_probe }}'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       # l504k gate (Main, 1:20 AM): record_failures is a hard gate. The script reads the sweep record, fails closed on a
       # missing record, an unparseable one, a missing field or no path at all, and runs its own both-ways selftest on every
       # invocation so the proof it can fail is in the log without anyone asking. It is PowerShell and has no PowerShell in
@@ -248,7 +248,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 exports: the workbooks this run read row 1 from, uploaded so a header that does not match is a file to open and not a sentence'
         if: matrix.scale == 100 && !cancelled() && steps.preflight.outcome == 'success'
         uses: actions/upload-artifact@v5
@@ -285,7 +285,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), both scales'
         if: ${{ !cancelled() && steps.preflight.outcome == 'success' }}
         shell: pwsh
@@ -309,7 +309,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508h-TRIAL-candidate-win-x64-1c3dee2e.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l508i-TRIAL-candidate-win-x64-dd58fa28.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha $env:POS_CANDIDATE_ZIP_SHA -ExpectExeSha $env:POS_CANDIDATE_EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v5
         if: always()
         with:

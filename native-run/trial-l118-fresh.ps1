@@ -2176,8 +2176,22 @@ if(Login 'owner' $pwOwner 'owner'){
         Say "DIAG updaterollback: state=[$($urb['state'])] running_before=[$($urb['running_before'])] why=[$($urb['why'])] path=[$($urb['path'])] key=[$($urb['key'])]"
         Check ([string]$urb['state'] -eq 'swapped') "updaterollback: the rollback reported itself done (state=[$($urb['state'])] why=[$($urb['why'])])"
         Check ([string]$urb['running_before'] -eq '9.9.9.0') "updaterollback: it rolled back from the probe build (running_before=[$($urb['running_before'])])"
+        # l508i (Main, 9:47 AM, 15 December): the rollback is its own operation now, so its answer carries kept= and the disk carries the
+        # three files the operation is about. Asserting only the version would leave the shape of the swap unproved.
+        Check ([string]$urb['kept'] -eq 'yes') "updaterollback: it reports the replaced build kept (kept=[$($urb['kept'])])"
       }
       if(RelaunchProbe 'update-rollback'){
+        # the three files, read off the disk rather than taken from the answer: the build that was replaced sits beside the exe as
+        # .rejected, the backup was consumed by the rollback so .old is gone, and the exe in place is the candidate again.
+        $rejPath=$exe + '.rejected'; $oldPath=$exe + '.old'
+        $rejOk=Test-Path -LiteralPath $rejPath
+        $rejVer=''
+        if($rejOk){ try{ $rejVer=[string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($rejPath)).ProductVersion }catch{ $rejVer='' }; if($rejVer -match '^\d+\.\d+\.\d+\.\d+'){ $rejVer=$Matches[0] } }
+        $oldLeft=Test-Path -LiteralPath $oldPath
+        Say "DIAG update-rollback on disk: rejected=[$rejOk] rejected_version=[$rejVer] old_left=[$oldLeft] exe=[$exe]"
+        Check $rejOk "update-rollback: the replaced build was kept beside the exe as .rejected"
+        Check ($rejVer -eq '9.9.9.0') "update-rollback: the file kept as .rejected is the probe build (rejected_version=[$rejVer])"
+        Check (-not $oldLeft) "update-rollback: .old is gone, so the backup was consumed by the rollback instead of being left behind"
         $ab2=StateCmd 'about' '' 300
         Say "INFO about answer after rollback: [$ab2]"
         $ab2B=UpBody $ab2 'about='
