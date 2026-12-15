@@ -2,7 +2,7 @@ name: "POS FULL SWEEP"
 # l493 (Main, 12:51 PM): the name has to say which run this is, because a below-minimum measurement and a gate run look the same in
 # a list. The workflow's own name stays "POS FULL SWEEP" and must not move: the publisher's workflow_run trigger matches that name,
 # not this line. This line only labels the run.
-run-name: "${{ (github.event.inputs.at_floor == '1' && format('layout {0} - AT THE 1024x700 FLOOR (floor measurement)', github.event.inputs.scales || '[125]')) || (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l507c CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
+run-name: "${{ (github.event.inputs.at_floor == '1' && format('layout {0} - AT THE 1024x700 FLOOR (floor measurement)', github.event.inputs.scales || '[125]')) || (github.event.inputs.below_min_measure == '1' && 'layout [below minimum] - BELOW MINIMUM MEASUREMENT (not a gate run)') || format('layout {0} - l507k CANDIDATE bytes', github.event.inputs.scales || '[125]') }}"
 on:
   workflow_dispatch:
     inputs:
@@ -188,6 +188,9 @@ jobs:
           # The release tag on this repo is the harness commit, not the app commit: the source commit is POS_EXPECT_BUILD_SHA below,
           # stamped inside the exe by the build, and a list that reads the tag as the source commit is reading the wrong thing.
           POS_EXPECT_BUILD_SHA: '9f500b1c'
+          # l507k (Main, 15 Dec): the shift-bar picture names the scale it was taken at, so the 100 and the 125 pictures are
+          # told apart by their own line as well as by the evidence directory they land in.
+          POS_DISPLAY_SCALE: '${{ matrix.scale }}'
           # the release whose description is the second place the build's commit must be written, and the token to read it.
           POS_CANDIDATE_TAG: 'l507k'
           # l507d (Main, 14 Dec): the manifest named here is the signed one published with the l507d pre-release, and its

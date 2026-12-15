@@ -1606,6 +1606,11 @@ if(Login 'owner' $pwOwner 'owner'){
   #   drawer   -> drawer=shift=<id>;opened=yes|no;before=<n>;expense=<n>;after=<n>;delta=<n>;expenses=<n>;ok=yes|no
   #   handover -> handover=shift=<id>;cashier=<name>;open=yes|no;expected=<n>;expenses=<n>;notes=<n>;w58=<n>;w80=<n>;w210=<n>;
   #               reason_on_paper=yes|no;note_on_paper=yes|no;signed=yes
+  function UpBody($answer,$prefix){
+    $s=[string]$answer
+    $i=$s.IndexOf($prefix)
+    if($i -lt 0){ return $null }
+    return $s.Substring($i) }
   function UpKV($answer,$prefix){
     $h=@{}
     $s=[string]$answer
@@ -1617,11 +1622,14 @@ if(Login 'owner' $pwOwner 'owner'){
     return $h }
   function UpNum($h,$k){ $v=[string]$h[$k]; if($v -match '^-?[0-9]+(\.[0-9]+)?$'){ return [double]$v }; return $null }
   # 1. payroll: the number it previews is the number it writes
-  $pay=StateCmd 'payroll' '' 300
+  # a month this flow never drafts into: the seeded export page drafts the current month, and the app refuses a second payroll
+  # for the same employee and month, which is correct behaviour that would read as a harness failure if the months collided.
+  $pay=StateCmd 'payroll' '2020-01' 300
   Say "INFO payroll answer: [$pay]"
-  if($pay -notmatch '^payroll='){ Say "FAIL payroll: the verb answered [$pay], which is not a payroll= line, so the screen cannot be graded from this run"; $script:fails++ }
+  $payBody=UpBody $pay 'payroll='
+  if($null -eq $payBody){ Say "FAIL payroll: the verb answered [$pay], which carries no payroll= result, so the screen cannot be graded from this run"; $script:fails++ }
   else{
-    $pv=UpKV $pay 'payroll='
+    $pv=UpKV $payBody 'payroll='
     Say "DIAG payroll: employee=[$($pv['employee'])] month=[$($pv['month'])] base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])] match=[$($pv['match'])]"
     if($pv.ContainsKey('error')){ Say "FAIL payroll: the app answered an error instead of numbers: [$pay]"; $script:fails++ }
     else{
@@ -1639,9 +1647,10 @@ if(Login 'owner' $pwOwner 'owner'){
   # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that
   $drw=StateCmd 'drawer' '2500' 300
   Say "INFO drawer answer: [$drw]"
-  if($drw -notmatch '^drawer='){ Say "FAIL drawer: the verb answered [$drw], which is not a drawer= line, so the expense cannot be graded from this run"; $script:fails++ }
+  $drwBody=UpBody $drw 'drawer='
+  if($null -eq $drwBody){ Say "FAIL drawer: the verb answered [$drw], which carries no drawer= result, so the expense cannot be graded from this run"; $script:fails++ }
   else{
-    $dv=UpKV $drw 'drawer='
+    $dv=UpKV $drwBody 'drawer='
     Say "DIAG drawer: shift=[$($dv['shift'])] opened=[$($dv['opened'])] before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])] expenses=[$($dv['expenses'])] ok=[$($dv['ok'])]"
     if($dv.ContainsKey('error')){ Say "FAIL drawer: the app answered an error instead of numbers: [$drw]"; $script:fails++ }
     else{
@@ -1658,9 +1667,10 @@ if(Login 'owner' $pwOwner 'owner'){
   # 3. handover: the sheet's lines at all three paper widths, and whether the reason and the note reached the paper
   $hnd=StateCmd 'handover' 'x' 300
   Say "INFO handover answer: [$hnd]"
-  if($hnd -notmatch '^handover='){ Say "FAIL handover: the verb answered [$hnd], which is not a handover= line, so the sheet cannot be graded from this run"; $script:fails++ }
+  $hndBody=UpBody $hnd 'handover='
+  if($null -eq $hndBody){ Say "FAIL handover: the verb answered [$hnd], which carries no handover= result, so the sheet cannot be graded from this run"; $script:fails++ }
   else{
-    $hv=UpKV $hnd 'handover='
+    $hv=UpKV $hndBody 'handover='
     Say "DIAG handover: shift=[$($hv['shift'])] cashier=[$($hv['cashier'])] open=[$($hv['open'])] expected=[$($hv['expected'])] expenses=[$($hv['expenses'])] notes=[$($hv['notes'])] w58=[$($hv['w58'])] w80=[$($hv['w80'])] w210=[$($hv['w210'])] reason_on_paper=[$($hv['reason_on_paper'])] note_on_paper=[$($hv['note_on_paper'])] signed=[$($hv['signed'])]"
     if($hv.ContainsKey('error')){ Say "FAIL handover: the app answered an error instead of numbers: [$hnd]"; $script:fails++ }
     else{
@@ -1678,6 +1688,29 @@ if(Login 'owner' $pwOwner 'owner'){
     }
   }
   Say "RESULT-DONE l507k: payroll, drawer and handover driven through the command channel (see the three DIAG lines for the numbers)"
+
+  # ---- l507k (Main, 15 Dec): the shift bar, photographed ----
+  # Its controls were measured as rectangles and never seen. The ids are the app's own: ShiftLabel, ShiftStatusLabel,
+  # ShiftExpected, ShiftEq, ShiftButton, ShiftNoteButton. The rectangles are printed beside the picture, so the overlap claim
+  # can be read as numbers and checked as pixels, and the file is named for the scale this job runs at.
+  $sbIds=@('ShiftLabel','ShiftStatusLabel','ShiftExpected','ShiftEq','ShiftButton','ShiftNoteButton')
+  $sbFound=@(); $sbRects=@()
+  foreach($sbId in $sbIds){
+    $sbEl=$null; try{ $sbEl=ById $main $sbId 2 }catch{}
+    if($sbEl){ $sbFound+=$sbId; $r=$sbEl.Current.BoundingRectangle; $sbRects+="$sbId=$((SafeI $r.X)),$((SafeI $r.Y)) $((SafeI $r.Width))x$((SafeI $r.Height))" }
+  }
+  $sbScale=[string]$env:POS_DISPLAY_SCALE
+  Say "DIAG shiftbar: scale=[$sbScale] found $($sbFound.Count) of 6 controls [$($sbFound -join ', ')]"
+  Say "DIAG shiftbar: rects [$($sbRects -join ' | ')]"
+  if($sbFound.Count -lt 4){
+    Say "FAIL shiftbar-picture: only $($sbFound.Count) of the six shift-bar controls were in the window tree [$($sbFound -join ', ')], so the bar was not photographed and the overlap claim stays measured rather than seen"
+    $script:fails++
+  }
+  else{
+    try{ $sbLead=ById $main $sbFound[0] 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 600 } }catch{ Say "INFO shiftbar: ScrollIntoView on $($sbFound[0]) did not answer: $($_.Exception.Message)" }
+    Shot 'shiftbar'
+    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its six controls present"
+  }
 
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
   # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
