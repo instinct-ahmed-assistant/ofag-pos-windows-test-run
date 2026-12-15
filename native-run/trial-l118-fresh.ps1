@@ -1690,11 +1690,28 @@ if(Login 'owner' $pwOwner 'owner'){
   # open, prove nothing is open, then let the drawer verb itself open the shift (its open path), then expense again on that
   # open shift (its existing-shift path), then close and read the reconciliation back after the handover. Every line names the
   # path it came from, so a green run cannot hide one path behind the other.
-  $cl0=StateCmd 'closure' 'close=0' 120
-  Say "INFO drawer path: clearing whatever shift was open -> [$cl0]"
-  $cl1=StateCmd 'closure' 'close=0' 120
+  # Main, 5:06 AM: a cleanup must not leave invented variance behind. Closing an inherited shift with counted=0 wrote a
+  # -1631.00 shortfall into the trial database that nobody asked for, so the run now reads what the shift expects and closes it
+  # on exactly that number, which leaves a variance of zero. It proves the drawer is clean with a read, and with a close that
+  # the app refuses (a refusal writes nothing), not with a close that records a shortfall.
+  $clRead0=StateCmd 'closure' 'read' 60
+  Say "INFO drawer path: the drawer before clearing -> [$clRead0]"
+  if([string]$clRead0 -match 'state=open'){
+    $exp0=[regex]::Match([string]$clRead0,'expected=(?<v>-?[0-9]+)').Groups['v'].Value
+    if($exp0 -match '^-?[0-9]+$'){
+      $clClear=StateCmd 'closure' ("close=$exp0") 180
+      Say "INFO drawer path: closing the inherited shift on its own expected amount ($exp0 minor) so no invented variance is recorded -> [$clClear]"
+      Check ([string]$clClear -match 'variance=0') "drawer-state: clearing the inherited shift left no shortfall behind (answer [$clClear])"
+    }
+    else{ Say "INFO drawer path: the read gave no expected amount [$clRead0], so the run closes nothing and reports whatever state it finds" }
+  }
+  else{ Say "INFO drawer path: no shift was open, so there is nothing to clear [$clRead0]" }
+  $cl1=StateCmd 'closure' 'read' 60
   Say "INFO drawer path: the state after clearing -> [$cl1]"
-  Check ([string]$cl1 -match 'closure=close=refused;reason=no_open_shift') "drawer-state: the run put the drawer on a clean state itself, so the next call cannot inherit an open shift (clearing answered [$cl0], the second clear answered [$cl1])"
+  Check ([string]$cl1 -match 'closure=none|closure=closed') "drawer-state: the drawer holds no open shift before the run opens its own, so the next call cannot inherit one ([$cl1])"
+  $clRefuse=StateCmd 'closure' 'close=0' 120
+  Say "INFO drawer path: a close on the clean drawer -> [$clRefuse]"
+  Check ([string]$clRefuse -match 'reason=no_open_shift') "drawer-state: a close on a clean drawer is refused rather than closing anything, and a refusal writes no record ([$clRefuse])"
   $clOpen2=StateCmd 'closure' 'open=20000' 120
   Say "INFO drawer-state: opening a shift with 200.00 in it -> [$clOpen2]"
   Check ([string]$clOpen2 -match 'closure=open=opened') "drawer-state: closure opens a shift on a clean drawer (answer [$clOpen2])"
