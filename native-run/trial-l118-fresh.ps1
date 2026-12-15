@@ -1776,38 +1776,6 @@ if(Login 'owner' $pwOwner 'owner'){
   }
   Say "RESULT-DONE l507n: payroll, drawer (state set by the run, existing-shift path, close and record, open path) and handover driven through the command channel (see the DIAG lines for the numbers)"
 
-  # ---- l507n (Main, 15 Dec): the shift bar, photographed ----
-  # The bar is SalesShiftPanel on the sale tab. Its ids are the app's own, read out of MainWindow.xaml at this pin:
-  # ShiftTitle, ShiftStatusLabel, OpenShiftButton, OpeningCash, CountedCash, CloseShiftButton, ShiftHandoverButton,
-  # ShiftNoteButton, DrawerExpenseAmount, DrawerExpenseReason, DrawerExpenseButton. The first version of this step named
-  # ShiftLabel, ShiftExpected and ShiftEq, which the app has never had, so it could not have passed whatever the app did - that
-  # was this harness's error, not the app's. The bar also lives on a tab whose content is only in the tree while that tab is
-  # selected, so the step selects the sale tab first and says whether it could.
-  $sbIds=@('ShiftTitle','ShiftStatusLabel','OpenShiftButton','OpeningCash','CountedCash','CloseShiftButton','ShiftHandoverButton','ShiftNoteButton','DrawerExpenseAmount','DrawerExpenseReason','DrawerExpenseButton')
-  $sbRequired=@('ShiftStatusLabel','CloseShiftButton','ShiftNoteButton','DrawerExpenseButton')
-  $sbTab=$null; try{ $sbTab=ById $main 'SalesTab' 6 }catch{}
-  if($sbTab){
-    Say "INFO shiftbar: the sale tab is in the tree as [$($sbTab.Current.Name)]; selecting it so the bar is realised"
-    try{ $sbTab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1500; Say 'INFO shiftbar: the sale tab was selected' }catch{ Say "INFO shiftbar: selecting the sale tab threw [$($_.Exception.Message)]" }
-  } else { Say 'INFO shiftbar: no SalesTab was in the tree, so the tab could not be selected first' }
-  $sbFound=@(); $sbRects=@()
-  foreach($sbId in $sbIds){
-    $sbEl=$null; try{ $sbEl=ById $main $sbId 3 }catch{}
-    if($sbEl){ $sbFound+=$sbId; $r=$sbEl.Current.BoundingRectangle; $sbRects+="$sbId=$((SafeI $r.X)),$((SafeI $r.Y)) $((SafeI $r.Width))x$((SafeI $r.Height))" }
-  }
-  $sbScale=[string]$env:POS_DISPLAY_SCALE
-  Say "DIAG shiftbar: scale=[$sbScale] found $($sbFound.Count) of $($sbIds.Count) controls [$($sbFound -join ', ')]"
-  Say "DIAG shiftbar: rects [$($sbRects -join ' | ')]"
-  $sbMissing=@($sbRequired | Where-Object { $sbFound -notcontains $_ })
-  if($sbMissing.Count -gt 0){
-    Say "FAIL shiftbar-picture: $($sbMissing.Count) of the four controls the bar cannot do without are not in the window tree [$($sbMissing -join ', ')] (found $($sbFound.Count) of $($sbIds.Count): [$($sbFound -join ', ')]), so the bar was not photographed and the overlap claim stays measured rather than seen"
-    $script:fails++
-  }
-  else{
-    try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
-    Shot 'shiftbar'
-    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present [$($sbFound -join ', ')]"
-  }
 
   # 3b. close the shift the drawer verb opened, with the counted amount equal to what the app itself says is expected, and read
   # the reconciliation back. This is the path a cashier takes at the end of a shift, and it is the last of the drawer steps
@@ -1816,7 +1784,10 @@ if(Login 'owner' $pwOwner 'owner'){
   if($null -ne $hndBody){ $hExpMinor=UpNum (UpKV $hndBody 'handover=') 'expected' }
   if($null -eq $hExpMinor){ Say "FAIL drawer-close: the handover answer carries no expected amount this run can read, so the close has no counted figure to assert against"; $script:fails++ }
   else{
-    $counted=[long][Math]::Round($hExpMinor)
+    # the close verb takes counted cash in minor units, and the handover sheet reports major units, so the run converts
+    # instead of handing 160.00 to a parameter that means 160 minor. That mistake was in the first version of this step: it
+    # closed on 1.60 against an expected 160.00 and the app wrote a closure with a variance of -15840.
+    $counted=[long][Math]::Round($hExpMinor*100.0)
     $clClose=StateCmd 'closure' ("close=$counted") 180
     Say "INFO drawer-close path: closing with counted=$counted -> [$clClose]"
     if([string]$clClose -notmatch 'closure=close=closed'){
@@ -1828,7 +1799,7 @@ if(Login 'owner' $pwOwner 'owner'){
       $cMode=[regex]::Match([string]$clClose,'mode=(?<v>[^;]+)').Groups['v'].Value
       $cShift=[regex]::Match([string]$clClose,'shift=(?<v>[^;]+)').Groups['v'].Value
       Check ([string]$cShift -eq [string]$script:dShift1) "drawer-close: the shift it closed is the one the drawer verb opened (closed=[$cShift] opened=[$script:dShift1])"
-      Check ([string]$cExp -eq [string]$counted) "drawer-close: the expected amount it closed on is the amount the handover sheet reported (closed expected=[$cExp] handover expected=[$counted])"
+      Check ([string]$cExp -eq [string]$counted) "drawer-close: the expected it closed on is the amount the handover sheet reported, in the same minor units (closed expected=[$cExp] handover expected=[$($hExpMinor)] major = [$counted] minor)"
       Check ([string]$cCounted -eq [string]$counted) "drawer-close: it closed on the counted amount this run gave it (counted=[$cCounted] given=[$counted])"
       Check ([string]$cVar -eq '0') "drawer-close: counting the expected amount leaves a variance of zero (variance=[$cVar])"
       Check ([string]$cMode -ne '') "drawer-close: the reconciliation names the mode it was closed in (mode=[$cMode])"
@@ -1864,6 +1835,46 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$dv3['shift'] -ne [string]$script:dShift1) "drawer-open: it is a new shift, not the one the run closed ([$($dv3['shift'])] vs closed [$script:dShift1])"
     }
   }
+  # ---- l507p (Main, 15 Dec): the shift bar, photographed ----
+  # The bar is SalesShiftPanel on the sale tab, and its ids are the app's own, read out of MainWindow.xaml at this pin:
+  # ShiftTitle, ShiftStatusLabel, OpenShiftButton, OpeningCash, CountedCash, CloseShiftButton, ShiftHandoverButton,
+  # ShiftNoteButton, DrawerExpenseAmount, DrawerExpenseReason, DrawerExpenseButton.
+  # Two harness errors are fixed here and both were mine. The first version named ShiftLabel, ShiftExpected and ShiftEq, which
+  # the app has never had, so it could not pass whatever the app did. The second looked for a tab called SalesTab and, when it
+  # found none, looked for the controls anyway and found 0 of 11 - because the app was not on the sale page at that moment and a
+  # tab's content is only in the tree while that tab is up. It now brings the sale page up the way the V7 steps already do
+  # (NavTo on the rail's own label), looks again, and only then decides. It runs last so that a navigation that halts cannot
+  # hide a later step.
+  $sbIds=@('ShiftTitle','ShiftStatusLabel','OpenShiftButton','OpeningCash','CountedCash','CloseShiftButton','ShiftHandoverButton','ShiftNoteButton','DrawerExpenseAmount','DrawerExpenseReason','DrawerExpenseButton')
+  $sbRequired=@('ShiftStatusLabel','CloseShiftButton','ShiftNoteButton','DrawerExpenseButton')
+  $sbScale=[string]$env:POS_DISPLAY_SCALE
+  $sbFound=@(); $sbRects=@(); $sbMissing=@($sbRequired)
+  foreach($sbTry in 1,2){
+    $sbFound=@(); $sbRects=@()
+    foreach($sbId in $sbIds){
+      $sbEl=$null; try{ $sbEl=ById $main $sbId 3 }catch{}
+      if($sbEl){ $sbFound+=$sbId; $r=$sbEl.Current.BoundingRectangle; $sbRects+="$sbId=$((SafeI $r.X)),$((SafeI $r.Y)) $((SafeI $r.Width))x$((SafeI $r.Height))" }
+    }
+    Say "DIAG shiftbar: attempt $sbTry at scale [$sbScale] found $($sbFound.Count) of $($sbIds.Count) controls [$($sbFound -join ', ')]"
+    Say "DIAG shiftbar: attempt $sbTry rects [$($sbRects -join ' | ')]"
+    $sbMissing=@($sbRequired | Where-Object { $sbFound -notcontains $_ })
+    if($sbMissing.Count -eq 0){ break }
+    if($sbTry -eq 1){
+      Say "INFO shiftbar: the bar is not in the tree, so the sale page is not up; bringing it up through the rail the way the V7 steps do and looking again"
+      $sbNav=$false; try{ $sbNav=NavTo @('البيع','Sales') 'shiftbar' 'StockGrid' }catch{ Say "INFO shiftbar: the navigation threw [$($_.Exception.Message)]" }
+      Say "INFO shiftbar: the sale page navigation answered [$sbNav]"
+    }
+  }
+  if($sbMissing.Count -gt 0){
+    Say "FAIL shiftbar-picture: after bringing the sale page up, $($sbMissing.Count) of the four controls the bar cannot do without are still not in the window tree [$($sbMissing -join ', ')] (found $($sbFound.Count) of $($sbIds.Count): [$($sbFound -join ', ')]), so the bar was not photographed and the overlap claim stays measured rather than seen"
+    $script:fails++
+  }
+  else{
+    try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
+    Shot 'shiftbar'
+    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present [$($sbFound -join ', ')]"
+  }
+
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
   # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
   # taking the old one's place, and the new build starting by itself. That used to need a person at a keyboard; it does not. It lives here, inside the
