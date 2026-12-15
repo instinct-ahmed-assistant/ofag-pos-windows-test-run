@@ -2109,11 +2109,19 @@ if(Login 'owner' $pwOwner 'owner'){
       $exited=$false; try{ $exited=$script:p.WaitForExit(90000) }catch{}
       if(-not $exited -and -not $script:p.HasExited){ Say "FAIL ${tag}: the app did not leave the file within 90 s, so the swap cannot complete"; $script:fails++; return $false }
       Say "PASS ${tag}: the app exited on its own (exit code $($script:p.ExitCode))"
+      # the manifest variable is cleared BEFORE the relaunch so the new build starts without an update check in force; the
+      # first version cleared it after, which meant the relaunched app checked for an update at startup during the very step
+      # that is supposed to be testing the swapped build.
+      if($tag -eq 'update-apply'){ $env:POS_UPDATE_MANIFEST_URL='' }
       Start-Sleep -Seconds 3
       $script:p=Start-Process -FilePath $exe -PassThru
       $script:main=$null; $end=(Get-Date).AddSeconds(90)
       do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
-      if(-not $script:main){ Say "FAIL ${tag}: no window came up after relaunching [$exe]"; $script:fails++; return $false }
+      if(-not $script:main){
+        $seen=@(); try{ foreach($w in (TopWins $script:p.Id)){ $seen+="class=[$([string]$w.Current.ClassName)] name=[$([string]$w.Current.Name)]" } }catch{}
+        $exitedNow='no'; try{ $exitedNow=[string]$script:p.HasExited }catch{}
+        Say "DIAG ${tag}: after the relaunch the process exited=[$exitedNow] and the top-level windows were [$($seen -join ' | ')]"
+        Say "FAIL ${tag}: no window came up after relaunching [$exe]"; $script:fails++; return $false }
       Say "PASS ${tag}: relaunched from [$exe] and the window is up [$($script:main.Current.Name)]"
       Start-Sleep -Seconds 2
       return $true
