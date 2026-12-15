@@ -1653,7 +1653,29 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     }
   }
+  # 1b. the same month again: at l507l the verb reports a month that is already drafted instead of throwing on the unique row,
+  # so the second call must answer existing=yes and must report the same stored bonus without drafting a second row.
+  $pay2=StateCmd 'payroll' '2020-01' 300
+  Say "INFO payroll answer (second call, already-drafted path): [$pay2]"
+  $pay2Body=UpBody $pay2 'payroll='
+  if($null -eq $pay2Body){ Say "FAIL payroll-existing: the second call answered [$pay2], which carries no payroll= result, so the already-drafted path cannot be graded"; $script:fails++ }
+  else{
+    $pv2=UpKV $pay2Body 'payroll='
+    Say "DIAG payroll-existing: employee=[$($pv2['employee'])] existing=[$($pv2['existing'])] month=[$($pv2['month'])] base=[$($pv2['base'])] commission=[$($pv2['commission'])] net=[$($pv2['net'])] written_bonus=[$($pv2['written_bonus'])] match=[$($pv2['match'])]"
+    if($pv2.ContainsKey('error')){ Say "FAIL payroll-existing: the app answered an error on a month it had already drafted: [$pay2]"; $script:fails++ }
+    else{
+      Check ([string]$pv2['existing'] -eq 'yes') "payroll-existing: a month that is already drafted is reported as existing rather than thrown on (existing=[$($pv2['existing'])] month=[$($pv2['month'])])"
+      $pWritten2=UpNum $pv2 'written_bonus'
+      if($null -eq $pWritten2){ Say "FAIL payroll-existing: the answer carries no written_bonus this run can read (written_bonus=[$($pv2['written_bonus'])])"; $script:fails++ }
+      else{ Check ([Math]::Abs($pWritten2-$pWritten) -le 0.01) "payroll-existing: it reports the bonus already stored, unchanged by the second call (first=$pWritten second=$pWritten2)" }
+    }
+  }
   # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that
+  # which path this exercises is a fact about the state, not a choice: the verb opens a shift only when none is open, so the
+  # run reads the state first and labels the assertion with the path it took. A green line must never let one path hide the
+  # other.
+  $clBefore=StateCmd 'closure' 'open' 60
+  Say "INFO drawer path: before the expense the shift state reads [$clBefore]"
   $drw=StateCmd 'drawer' '2500' 300
   Say "INFO drawer answer: [$drw]"
   $drwBody=UpBody $drw 'drawer='
@@ -1666,11 +1688,27 @@ if(Login 'owner' $pwOwner 'owner'){
       $dBefore=UpNum $dv 'before'; $dExpense=UpNum $dv 'expense'; $dAfter=UpNum $dv 'after'; $dDelta=UpNum $dv 'delta'
       if($null -eq $dBefore -or $null -eq $dExpense -or $null -eq $dAfter -or $null -eq $dDelta){ Say "FAIL drawer: the answer carries a number this run cannot read (before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])])"; $script:fails++ }
       else{
-        Check ([string]$dv['ok'] -eq 'yes') "drawer: the expectation fell by exactly the expense (before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
+        Check ([string]$dv['ok'] -eq 'yes') "drawer: the expectation fell by exactly the expense (path=$(if([string]$dv['opened'] -eq 'yes'){'opened-a-shift'}else{'existing-shift'}) before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
         Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
         Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
         Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
       }
+    }
+  }
+  # 2b. the same verb again on a shift that is already open: the first call has just left one open, so this call can only be
+  # the existing-shift path, and it is asserted separately rather than folded into the first.
+  $drw2=StateCmd 'drawer' '1500' 300
+  Say "INFO drawer answer (second call, existing-shift path): [$drw2]"
+  $drw2Body=UpBody $drw2 'drawer='
+  if($null -eq $drw2Body){ Say "FAIL drawer-existing: the second call answered [$drw2], which carries no drawer= result, so the existing-shift path cannot be graded"; $script:fails++ }
+  else{
+    $dv2=UpKV $drw2Body 'drawer='
+    Say "DIAG drawer-existing: shift=[$($dv2['shift'])] opened=[$($dv2['opened'])] before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] expenses=[$($dv2['expenses'])] ok=[$($dv2['ok'])]"
+    if($dv2.ContainsKey('error')){ Say "FAIL drawer-existing: the app answered an error instead of numbers: [$drw2]"; $script:fails++ }
+    else{
+      Check ([string]$dv2['opened'] -eq 'no') "drawer-existing: the second call used the shift that was already open rather than opening another (opened=[$($dv2['opened'])] shift=[$($dv2['shift'])])"
+      Check ([string]$dv2['ok'] -eq 'yes') "drawer-existing: on an open shift the expectation again fell by exactly the expense (before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] ok=[$($dv2['ok'])])"
+      Check ([string]$dv2['expenses'] -match '^[0-9]+$' -and [int]$dv2['expenses'] -ge 2) "drawer-existing: the shift now carries both expenses (expenses=[$($dv2['expenses'])])"
     }
   }
   # 3. handover: the sheet's lines at all three paper widths, and whether the reason and the note reached the paper
