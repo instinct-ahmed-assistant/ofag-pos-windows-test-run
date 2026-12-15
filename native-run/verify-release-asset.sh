@@ -54,9 +54,12 @@ else
     # A promoted release carries four assets, not two: the candidate, the stable name, and the manifest the app reads
     # with its signature. All four are expected; a fifth name is not. (Until l505n this only allowed the first two, and
     # it failed the first promoted release for carrying exactly what the promotion procedure puts there.)
-    extra="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | grep -c . || true)"
+    # l508n (Main, 2:10 PM, 15 December): the probe trio is deliberate on every candidate release, so a check that accepts
+    # only the candidate, the stable name and the manifest is red on every release that carries a probe, which is all of
+    # them. The three probe names are known auxiliary assets beside the candidate; anything else is still an asset nobody pinned.
+    extra="$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | grep -Fxv 'POS-PROBE-update-target.zip' | grep -Fxv 'update-probe.json' | grep -Fxv 'update-probe.json.sig' | grep -c . || true)"
     if [ "$extra" -gt 0 ]; then
-      echo "FAIL verify-release-asset: the release holds assets that are not the pinned candidate, POS-TRIAL-win-x64.zip, update.json or update.json.sig: [$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | tr '\n' ' ')]"; fails=$((fails+1))
+      echo "FAIL verify-release-asset: the release holds assets that are not the pinned candidate, POS-TRIAL-win-x64.zip, update.json, update.json.sig or the probe trio (POS-PROBE-update-target.zip, update-probe.json, update-probe.json.sig): [$(printf '%s\n' "$names" | grep -Fxv "$name" | grep -Fxv 'POS-TRIAL-win-x64.zip' | grep -Fxv 'update.json' | grep -Fxv 'update.json.sig' | grep -Fxv 'POS-PROBE-update-target.zip' | grep -Fxv 'update-probe.json' | grep -Fxv 'update-probe.json.sig' | tr '\n' ' ')]"; fails=$((fails+1))
     fi
     # The manifest is what the app actually reads, so when it is there it has to describe this candidate and no other.
     if printf '%s\n' "$names" | grep -Fxq 'update.json'; then
