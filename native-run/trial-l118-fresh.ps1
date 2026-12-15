@@ -1891,6 +1891,100 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$dv3['shift'] -ne [string]$script:dShift1) "drawer-open: it is a new shift, not the one the run closed ([$($dv3['shift'])] vs closed [$script:dShift1])"
     }
   }
+  # 3e. the five command-channel verbs that had only ever been unit-tested, driven in a row and graded on their own numbers.
+  # Each is called with an empty name so the app takes its own default - the first supplier, the first product, the most recent
+  # payroll draft - rather than a name this harness invented. payslip comes after the payroll seed above because it issues a
+  # slip for the most recent draft, and a run that called it before the seed would grade an empty database.
+  $psA=StateCmd 'payslip' '' 300
+  Say "INFO payslip answer: [$psA]"
+  $psB=UpBody $psA 'payslip='
+  if($null -eq $psB){ Say "FAIL payslip: the verb answered [$psA], which carries no payslip= result, so the slip cannot be graded"; $script:fails++ }
+  else{
+    $ps=UpKV $psB 'payslip='
+    Say "DIAG payslip: payroll=[$($ps['payroll'])] employee=[$($ps['employee'])] month=[$($ps['month'])] base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])]"
+    if($ps.ContainsKey('error')){ Say "FAIL payslip: the app answered an error instead of a slip: [$psA]"; $script:fails++ }
+    else{
+      Check ([string]$ps['employee'] -ne '' -and [string]$ps['month'] -match '^[0-9]{4}-[0-9]{2}$') "payslip: the slip names the employee and the month it belongs to (employee=[$($ps['employee'])] month=[$($ps['month'])])"
+      $psBase=UpNum $ps 'base'; $psComm=UpNum $ps 'commission'; $psDed=UpNum $ps 'deduction'; $psNet=UpNum $ps 'net'
+      if($null -eq $psBase -or $null -eq $psComm -or $null -eq $psDed -or $null -eq $psNet){ Say "FAIL payslip: the slip carries a number this run cannot read (base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])])"; $script:fails++ }
+      else{
+        Check ([Math]::Abs(($psBase+$psComm-$psDed)-$psNet) -le 0.01) "payslip: the net is the base plus the commission less the deduction to the cent (base=$psBase commission=$psComm deduction=$psDed net=$psNet computed=$([Math]::Round($psBase+$psComm-$psDed,2)))"
+        Check ($psBase -gt 0) "payslip: the slip carries a real base rather than zeros (base=$psBase)"
+      }
+    }
+  }
+  $puA=StateCmd 'purchase' '' 300
+  Say "INFO purchase answer: [$puA]"
+  $puB=UpBody $puA 'purchase='
+  if($null -eq $puB){ Say "FAIL purchase: the verb answered [$puA], which carries no purchase= result, so the order cannot be graded"; $script:fails++ }
+  else{
+    $pu=UpKV $puB 'purchase='
+    Say "DIAG purchase: po=[$($pu['po'])] supplier=[$($pu['supplier'])] product=[$($pu['product'])] ordered=[$($pu['ordered'])] received=[$($pu['received'])] outstanding=[$($pu['outstanding'])] state=[$($pu['state'])] replay=[$($pu['replay'])]"
+    if($pu.ContainsKey('error')){ Say "FAIL purchase: the app answered an error instead of an order: [$puA]"; $script:fails++ }
+    else{
+      $puOrd=UpNum $pu 'ordered'; $puRec=UpNum $pu 'received'; $puOut=UpNum $pu 'outstanding'
+      Check ([string]$pu['po'] -ne '' -and [string]$pu['state'] -ne '') "purchase: the order has an id and a state (po=[$($pu['po'])] state=[$($pu['state'])])"
+      if($null -eq $puOrd -or $null -eq $puRec -or $null -eq $puOut){ Say "FAIL purchase: the order carries a count this run cannot read (ordered=[$($pu['ordered'])] received=[$($pu['received'])] outstanding=[$($pu['outstanding'])])"; $script:fails++ }
+      else{
+        Check ($puOrd -gt 0) "purchase: the order asks for a real quantity (ordered=$puOrd product=[$($pu['product'])])"
+        Check ([Math]::Abs(($puOrd-$puRec)-$puOut) -le 0.01) "purchase: outstanding is ordered minus received (ordered=$puOrd received=$puRec outstanding=$puOut)"
+      }
+    }
+  }
+  $rvA=StateCmd 'receive' '' 300
+  Say "INFO receive answer: [$rvA]"
+  $rvB=UpBody $rvA 'receive='
+  if($null -eq $rvB){ Say "FAIL receive: the verb answered [$rvA], which carries no receive= result, so the receipt cannot be graded"; $script:fails++ }
+  else{
+    $rv=UpKV $rvB 'receive='
+    Say "DIAG receive: product=[$($rv['product'])] units=[$($rv['units'])] stock=[$($rv['stock'])] delta=[$($rv['delta'])] cost=[$($rv['cost'])]"
+    if($rv.ContainsKey('error')){ Say "FAIL receive: the app answered an error instead of a receipt: [$rvA]"; $script:fails++ }
+    else{
+      $rvU=UpNum $rv 'units'; $rvD=UpNum $rv 'delta'
+      $rvM=[regex]::Match([string]$rv['stock'],'^(?<a>-?[0-9]+)->(?<b>-?[0-9]+)$')
+      if($null -eq $rvU -or $null -eq $rvD -or -not $rvM.Success){ Say "FAIL receive: the answer carries a number this run cannot read (units=[$($rv['units'])] delta=[$($rv['delta'])] stock=[$($rv['stock'])])"; $script:fails++ }
+      else{
+        Check ([Math]::Abs($rvD-$rvU) -le 0.01) "receive: stock rose by exactly the units received (units=$rvU delta=$rvD)"
+        Check ([Math]::Abs(([double]$rvM.Groups['b'].Value-[double]$rvM.Groups['a'].Value)-$rvD) -le 0.01) "receive: the stock before and after differ by the delta it reports (stock=[$($rv['stock'])] delta=$rvD)"
+      }
+    }
+  }
+  $rdA=StateCmd 'receivedraft' '' 300
+  Say "INFO receivedraft answer: [$rdA]"
+  $rdB=UpBody $rdA 'receivedraft='
+  if($null -eq $rdB){ Say "FAIL receivedraft: the verb answered [$rdA], which carries no receivedraft= result, so the draft cannot be graded"; $script:fails++ }
+  else{
+    $rd=UpKV $rdB 'receivedraft='
+    Say "DIAG receivedraft: supplier=[$($rd['supplier'])] product=[$($rd['product'])] lines=[$($rd['lines'])] units=[$($rd['units'])] stock=[$($rd['stock'])] delta=[$($rd['delta'])]"
+    if($rd.ContainsKey('error')){ Say "FAIL receivedraft: the app answered an error instead of a draft: [$rdA]"; $script:fails++ }
+    else{
+      $rdL=UpNum $rd 'lines'; $rdD=UpNum $rd 'delta'
+      if($null -eq $rdL -or $null -eq $rdD){ Say "FAIL receivedraft: the answer carries a number this run cannot read (lines=[$($rd['lines'])] delta=[$($rd['delta'])])"; $script:fails++ }
+      else{
+        Check ($rdL -ge 1) "receivedraft: the draft was written with at least one line (lines=$rdL supplier=[$($rd['supplier'])])"
+        Check ([Math]::Abs($rdD-7) -le 0.01) "receivedraft: the draft moved stock by exactly the seven units the verb asks for (delta=$rdD stock=[$($rd['stock'])])"
+      }
+    }
+  }
+  $rxA=StateCmd 'reportexport' 'salesshifts' 300
+  Say "INFO reportexport answer: [$rxA]"
+  $rxB=UpBody $rxA 'reportexport='
+  if($null -eq $rxB){ Say "FAIL reportexport: the verb answered [$rxA], which carries no reportexport= result, so the workbook cannot be graded"; $script:fails++ }
+  else{
+    $rx=UpKV $rxB 'reportexport='
+    Say "DIAG reportexport: report=[$($rx['report'])] file=[$($rx['file'])] sheets=[$($rx['sheets'])] sheet=[$($rx['sheet'])] rows=[$($rx['rows'])] cols=[$($rx['cols'])] header=[$($rx['header'])]"
+    if($rx.ContainsKey('error')){ Say "FAIL reportexport: the app answered an error instead of a workbook: [$rxA]"; $script:fails++ }
+    else{
+      $rxRows=UpNum $rx 'rows'; $rxCols=UpNum $rx 'cols'; $rxSheets=UpNum $rx 'sheets'
+      Check ([string]$rx['file'] -ne '' -and [string]$rx['sheet'] -ne '') "reportexport: the workbook was written and it names the sheet this run read back (file=[$($rx['file'])] sheet=[$($rx['sheet'])])"
+      if($null -eq $rxRows -or $null -eq $rxCols -or $null -eq $rxSheets){ Say "FAIL reportexport: the answer carries a count this run cannot read (sheets=[$($rx['sheets'])] rows=[$($rx['rows'])] cols=[$($rx['cols'])])"; $script:fails++ }
+      else{
+        Check ($rxSheets -ge 1 -and $rxRows -ge 1 -and $rxCols -ge 1) "reportexport: the workbook holds a sheet with rows and columns (sheets=$rxSheets rows=$rxRows cols=$rxCols)"
+        Check ([string]$rx['header'] -ne '') "reportexport: the sheet's header row was read back rather than assumed (header=[$($rx['header'])])"
+      }
+    }
+  }
+
   # ---- l507r (Main, 15 Dec): the shift bar, photographed, and the picture itself checked ----
   # The bar is SalesShiftPanel on the sale tab, and its ids are the app's own, read out of MainWindow.xaml at this pin.
   # Three harness errors are fixed here and all three were mine. The first version named ShiftLabel, ShiftExpected and ShiftEq,
@@ -1944,7 +2038,9 @@ if(Login 'owner' $pwOwner 'owner'){
       $script:fails++
     }
     else{
-      try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
+      # Main, 7:11 AM: the row count has to be read on a freshly opened page with no scrolling, so the step no longer
+      # scrolls anything into view. The bar is docked in the sale tab's own row now, so it is on screen without help.
+      Start-Sleep -Milliseconds 800
       Shot 'shiftbar'
       $sbPng=Join-Path $OutDir 'shiftbar.png'
       if(-not (Test-Path $sbPng)){ Say "FAIL shiftbar-picture: the screenshot step wrote no file at [$sbPng], so there is no picture to look at"; $script:fails++ }
@@ -1987,6 +2083,20 @@ if(Login 'owner' $pwOwner 'owner'){
               $grd=& $sample $gr.X $gr.Y ($gr.X+$gr.Width) ($gr.Y+$gr.Height)
               Say "DIAG shiftbar: the grid's box in the picture is x=[$($grd.bx)] y=[$($grd.by)] w=[$($grd.bw)] h=[$($grd.bh)]; $($grd.distinct) distinct colours over $($grd.total) sampled pixels"
               if(-not $gIn){ Say 'FAIL shiftbar-picture: the stock grid is in the tree but not inside the window rectangle, so a picture of the window cannot show it'; $script:fails++ }
+              else{
+                # Main, 7:11 AM: two product rows have to be on screen above the bar at 100 scale, on a freshly opened page
+                # with no scrolling. Presence of the grid is not enough - the rows are the thing a cashier reads.
+                $rowEls=@(); try{ $rowCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem); $rowEls=@($gEl.FindAll($TS::Descendants,$rowCond)) }catch{ Say "INFO shiftbar: reading the grid's rows threw [$($_.Exception.Message)]" }
+                $visRows=@()
+                foreach($re in $rowEls){
+                  try{ $rr=$re.Current.BoundingRectangle }catch{ continue }
+                  if($rr.Height -gt 4 -and $rr.Width -gt 4 -and $rr.Y -ge $wr.Y -and ($rr.Y+$rr.Height) -le ($wr.Y+$wr.Height) -and ($rr.Y+$rr.Height) -le ($sbBoxT+2)){ $visRows+="$((SafeI $rr.X)),$((SafeI $rr.Y)) $((SafeI $rr.Width))x$((SafeI $rr.Height))" }
+                }
+                Say "DIAG shiftbar: the grid holds $($rowEls.Count) row element(s); $($visRows.Count) of them are on screen above the bar [$($visRows -join ' | ')]"
+                $needRows=1; if([string]$sbScale -eq '100'){ $needRows=2 }
+                if($visRows.Count -lt $needRows){ Say "FAIL shiftbar-rows: $($visRows.Count) product row(s) are on screen above the bar at scale [$sbScale] and this run needs $needRows; the grid is present but a cashier cannot read the stock from it"; $script:fails++ }
+                else{ Say "PASS shiftbar-rows: $($visRows.Count) product row(s) are on screen above the bar at scale [$sbScale] on a freshly opened page with no scrolling (needed $needRows)" }
+              }
               elseif($grd.distinct -lt 6){ Say "FAIL shiftbar-picture: the grid's box in the picture holds $($grd.distinct) distinct colours, so the page above the bar is blank and the stock list is not on screen"; $script:fails++ }
               else{ Say "PASS shiftbar-picture: at scale [$sbScale] the bar is in the picture with $($bar.distinct) distinct colours in its own box and the stock grid above it with $($grd.distinct), $($sbFound.Count) of $($sbIds.Count) controls present and all four required controls inside the window" }
             }
