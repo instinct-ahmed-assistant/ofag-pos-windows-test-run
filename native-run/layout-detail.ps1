@@ -868,6 +868,18 @@ function LD_Run(){
       }
     }
     $mv=& $readVer
+    # Main, 6:56 AM: run 49460741694 passed while the update path was broken. The app's own log said
+    # update_check decision=bad_signature why=[the signature does not verify against the pinned key over these bytes], the header
+    # sentence was not one of the six families, and nothing graded it. A decision the app itself calls bad_signature is now a
+    # named failure that quotes the app's why sentence, so no run can pass again while the manifest does not verify.
+    $upDecLog=''; $upDec=''; $upWhy=''
+    try{ if(Test-Path $upLog){ $ll=@(Get-Content $upLog | Where-Object { $_ -match 'update_check decision=' }); if($ll.Count -gt 0){ $upDecLog=[string]$ll[-1] } } }catch{}
+    if($upDecLog -match 'decision=(?<d>[A-Za-z_]+)'){ $upDec=$Matches['d'] }
+    if($upDecLog -match 'why=\[(?<w>.*)\]'){ $upWhy=$Matches['w'] }
+    if($upDec -match '^bad_signature'){
+      Say "FAIL update-signature: the app's own update log answers [$upDecLog], so the manifest in force does not verify against the key pinned in this build and the update path cannot be driven; it needs a manifest signed with the pinned key. The app's reason: [$upWhy]"
+      $script:fails++
+    }
     if(-not $sent -and $overrideActive){ Say 'DIAG update-answer: with the manifest override in force the header sentence is not one of the six non-offer families, so its wording is not graded here; the check verb answer below carries the decision, and header-fit still requires a sentence drawn in full' }
     elseif(-not $sent){ Say 'FAIL update-answer: pressing «تحقق من التحديث» left no status sentence in the header within 180 s, so the button still says nothing a person can see'; $script:fails++ }
     else {
