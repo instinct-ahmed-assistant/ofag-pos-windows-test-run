@@ -1634,9 +1634,18 @@ if(Login 'owner' $pwOwner 'owner'){
   else{
     $pv=UpKV $payBody 'payroll='
     Say "DIAG payroll-seed: seed=[$($pv['seed'])] rule=[$($pv['rule'])] rule_changed=[$($pv['rule_changed'])] seed_commission=[$($pv['seed_commission'])] employee=[$($pv['employee'])] existing=[$($pv['existing'])] month=[$($pv['month'])] nonzero=[$($pv['nonzero'])] base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])] match=[$($pv['match'])]"
-    if($pv.ContainsKey('error')){ Say "FAIL payroll-seed: the app refused to seed a month with a real commission, and said why: [$pay]"; $script:fails++ }
+    if([string]$pv['seed'] -eq 'refused'){
+      # l507p: a seed that cannot find a month worth proving now answers with a reason field instead of an exception. That is an
+      # answer and it is graded as one, but it is still a red run: without a seeded month there is no non-zero commission and the
+      # assertion this step exists for cannot be made.
+      Say "FAIL payroll-seed: the seed refused as an answer rather than throwing, reason=[$($pv['reason'])] detail=[$($pv['detail'])] (no month with a real commission was found, so the written-bonus comparison cannot be made this run)"
+      $script:fails++
+    }
+    elseif($pv.ContainsKey('error')){ Say "FAIL payroll-seed: the app answered an error instead of a seed answer: [$pay]"; $script:fails++ }
     else{
       Check ([string]$pv['seed'] -eq 'yes') "payroll-seed: the verb seeded a month instead of being handed one (seed=[$($pv['seed'])] rule=[$($pv['rule'])] rule_changed=[$($pv['rule_changed'])])"
+      Check ([string]$pv['existing'] -eq 'no') "payroll-seed: the seeded month was not already drafted, and this field is now computed after the seed resolves the month rather than against the word seed (existing=[$($pv['existing'])] month=[$($pv['month'])])"
+
       $pSeedComm=UpNum $pv 'seed_commission'; $pComm=UpNum $pv 'commission'; $pBase=UpNum $pv 'base'; $pNet=UpNum $pv 'net'; $pWritten=UpNum $pv 'written_bonus'
       Check ([string]$pv['nonzero'] -eq 'yes') "payroll-seed: the seeded month carries a commission that is not zero (nonzero=[$($pv['nonzero'])] seed_commission=[$($pv['seed_commission'])] commission=[$($pv['commission'])])"
       if($null -eq $pSeedComm -or $null -eq $pComm -or $null -eq $pBase -or $null -eq $pNet -or $null -eq $pWritten){ Say "FAIL payroll-seed: the answer carries a number this run cannot read (seed_commission=[$($pv['seed_commission'])] commission=[$($pv['commission'])] base=[$($pv['base'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])])"; $script:fails++ }
