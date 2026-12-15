@@ -2070,9 +2070,11 @@ if(Login 'owner' $pwOwner 'owner'){
               $grd=& $sample $gr.X $gr.Y ($gr.X+$gr.Width) ($gr.Y+$gr.Height)
               Say "DIAG shiftbar: the grid's box in the picture is x=[$($grd.bx)] y=[$($grd.by)] w=[$($grd.bw)] h=[$($grd.bh)]; $($grd.distinct) distinct colours over $($grd.total) sampled pixels"
               if(-not $gIn){ Say 'FAIL shiftbar-picture: the stock grid is in the tree but not inside the window rectangle, so a picture of the window cannot show it'; $script:fails++ }
+              elseif($grd.distinct -lt 6){ Say "FAIL shiftbar-picture: the grid's box in the picture holds $($grd.distinct) distinct colours, so the page above the bar is blank and the stock list is not on screen"; $script:fails++ }
               else{
-                # Main, 7:11 AM: two product rows have to be on screen above the bar at 100 scale, on a freshly opened page
-                # with no scrolling. Presence of the grid is not enough - the rows are the thing a cashier reads.
+                Say "PASS shiftbar-picture: at scale [$sbScale] the bar is in the picture with $($bar.distinct) distinct colours in its own box and the stock grid above it with $($grd.distinct), $($sbFound.Count) of $($sbIds.Count) controls present and all four required controls inside the window"
+                # Main, 7:11 AM: two product rows have to be on screen above the bar at 100 scale, on a freshly opened page with no
+                # scrolling. Presence of the grid is not enough - the rows are the thing a cashier reads.
                 $rowEls=@(); try{ $rowCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem); $rowEls=@($gEl.FindAll($TS::Descendants,$rowCond)) }catch{ Say "INFO shiftbar: reading the grid's rows threw [$($_.Exception.Message)]" }
                 $visRows=@()
                 foreach($re in $rowEls){
@@ -2084,8 +2086,6 @@ if(Login 'owner' $pwOwner 'owner'){
                 if($visRows.Count -lt $needRows){ Say "FAIL shiftbar-rows: $($visRows.Count) product row(s) are on screen above the bar at scale [$sbScale] and this run needs $needRows; the grid is present but a cashier cannot read the stock from it"; $script:fails++ }
                 else{ Say "PASS shiftbar-rows: $($visRows.Count) product row(s) are on screen above the bar at scale [$sbScale] on a freshly opened page with no scrolling (needed $needRows)" }
               }
-              elseif($grd.distinct -lt 6){ Say "FAIL shiftbar-picture: the grid's box in the picture holds $($grd.distinct) distinct colours, so the page above the bar is blank and the stock list is not on screen"; $script:fails++ }
-              else{ Say "PASS shiftbar-picture: at scale [$sbScale] the bar is in the picture with $($bar.distinct) distinct colours in its own box and the stock grid above it with $($grd.distinct), $($sbFound.Count) of $($sbIds.Count) controls present and all four required controls inside the window" }
             }
           }
           $bmp2.Dispose(); $img.Dispose()
