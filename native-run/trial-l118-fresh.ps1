@@ -1831,6 +1831,45 @@ if(Login 'owner' $pwOwner 'owner'){
     Check ([string]$clAgain -match 'reason=no_open_shift') "drawer-close: with the shift closed, a further close is refused as no_open_shift rather than closing anything twice ([$clAgain])"
   }
 
+  # 3c. the short close: a till counted short of its expectation, closed, and read back. This is the defect Ahmed reported
+  # himself, and it has only ever been unit-tested - a genuine shortfall could not be recorded at all, because the read hook
+  # treated a non-zero variance as a corrupt snapshot. So the run drives the real path: open with 100.00, take 20.00 out,
+  # count 70.00 against an expected 80.00, close, assert the variance the app itself reports, then read the record back and
+  # require the same numbers in an immutable snapshot. A shortfall is the one case where zero variance is the wrong answer.
+  $clOpen3=StateCmd 'closure' 'open=10000' 120
+  Say "INFO drawer-short: opening a shift with 100.00 for the short-close case -> [$clOpen3]"
+  Check ([string]$clOpen3 -match 'closure=open=opened') "drawer-short: a clean drawer opens a shift for the short-close case ([$clOpen3])"
+  $drwS=StateCmd 'drawer' '2000' 300
+  Say "INFO drawer-short: the expense that makes the count short -> [$drwS]"
+  $drwSBody=UpBody $drwS 'drawer='
+  $afterS=$null
+  if($null -ne $drwSBody){ $afterS=UpNum (UpKV $drwSBody 'drawer=') 'after' }
+  if($null -eq $afterS){ Say "FAIL drawer-short: the expense answer carries no after amount this run can read, so there is no expected to be short of (answer [$drwS])"; $script:fails++ }
+  else{
+    $expS=[long][Math]::Round($afterS*100.0)
+    $cntS=$expS-1000
+    Check ($expS -eq 8000) "drawer-short: the shift expects 80.00 after the 20.00 expense, so the short count is 10.00 (expected=[$expS] minor from after=[$afterS])"
+    $clShort=StateCmd 'closure' ("close=$cntS") 180
+    Say "INFO drawer-short: closing on $cntS minor ($([Math]::Round($cntS/100.0,2))) against an expected $expS minor -> [$clShort]"
+    if([string]$clShort -notmatch 'closure=close=closed'){
+      Say "FAIL drawer-short: the app did not close the short till, it answered [$clShort]"; $script:fails++ }
+    else{
+      $sExp=[regex]::Match([string]$clShort,'expected=(?<v>-?[0-9]+)').Groups['v'].Value
+      $sCnt=[regex]::Match([string]$clShort,'counted=(?<v>-?[0-9]+)').Groups['v'].Value
+      $sVar=[regex]::Match([string]$clShort,'variance=(?<v>-?[0-9]+)').Groups['v'].Value
+      $sMode=[regex]::Match([string]$clShort,'mode=(?<v>[^;]+)').Groups['v'].Value
+      Check ([string]$sExp -eq [string]$expS) "drawer-short: the close reports the expected it was short of (expected=[$sExp] run expected=[$expS])"
+      Check ([string]$sCnt -eq [string]$cntS) "drawer-short: the close reports the counted amount the cashier gave it (counted=[$sCnt] given=[$cntS])"
+      Check ([string]$sVar -eq '-1000') "drawer-short: the close records the shortfall as a negative variance of exactly 10.00 (variance=[$sVar] mode=[$sMode])"
+      $clShortRead=StateCmd 'closure' 'read' 60
+      Say "INFO drawer-short: the short close read back -> [$clShortRead]"
+      Check ([string]$clShortRead -match 'closure=closed') "drawer-short: a till closed short reads back as a closed shift rather than as corruption ([$clShortRead])"
+      Check ([string]$clShortRead -match 'state=RECORDED_V1') "drawer-short: the short close is stored in the immutable record state (state read as [$clShortRead])"
+      Check ([string]$clShortRead -match 'variance=-1000') "drawer-short: the record still carries the shortfall it was closed on ([$clShortRead])"
+      Check ([string]$clShortRead -match 'expected=8000' -and [string]$clShortRead -match 'counted=7000') "drawer-short: the record carries the same expected and counted the close reported ([$clShortRead])"
+      Check ([string]$clShortRead -match 'immutable=1') "drawer-short: the record reports itself immutable ([$clShortRead])"
+    }
+  }
   # 3d. the drawer verb's own open path, now that the close above left the drawer clean. This is the one path the first run
   # could not reach, because it inherited whatever the credit block left open: with nothing open the verb must open the shift
   # itself. It runs last and its shift is left open on purpose, so no negative counted amount is ever handed to the close.
@@ -1914,32 +1953,45 @@ if(Login 'owner' $pwOwner 'owner'){
           Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
           $vs=[System.Windows.Forms.SystemInformation]::VirtualScreen
           $img=[System.Drawing.Image]::FromFile($sbPng)
-          $bx=[int]([Math]::Max(0,$sbBoxL-$vs.Left)); $by=[int]([Math]::Max(0,$sbBoxT-$vs.Top))
-          $bw=[int]([Math]::Min($img.Width-$bx,$sbBoxR-$sbBoxL)); $bh=[int]([Math]::Min($img.Height-$by,$sbBoxB-$sbBoxT))
-          Say "DIAG shiftbar: picture [$sbPng] is $($img.Width)x$($img.Height); the bar's box in it is x=[$bx] y=[$by] w=[$bw] h=[$bh]"
-          if($bw -le 4 -or $bh -le 4){
-            Say "FAIL shiftbar-picture: the bar's box falls outside the picture (box x=[$bx] y=[$by] w=[$bw] h=[$bh] in a $($img.Width)x$($img.Height) image), so the picture cannot show the bar"
+          $bmp2=New-Object System.Drawing.Bitmap $img
+          $sample={
+            param($L,$T,$R,$B)
+            $bx=[int]([Math]::Max(0,$L-$vs.Left)); $by=[int]([Math]::Max(0,$T-$vs.Top))
+            $bw=[int]([Math]::Min($img.Width-$bx,$R-$L)); $bh=[int]([Math]::Min($img.Height-$by,$B-$T))
+            $seen=@{}; $tot=0
+            if($bw -gt 4 -and $bh -gt 4){
+              for($py=$by; $py -lt ($by+$bh); $py+=3){ for($px=$bx; $px -lt ($bx+$bw); $px+=3){ $c=$bmp2.GetPixel($px,$py); $k="$($c.R),$($c.G),$($c.B)"; $seen[$k]=1; $tot++ } }
+            }
+            return @{ bx=$bx; by=$by; bw=$bw; bh=$bh; distinct=$seen.Count; total=$tot }
+          }
+          Say "DIAG shiftbar: picture [$sbPng] is $($img.Width)x$($img.Height)"
+          $bar=& $sample $sbBoxL $sbBoxT $sbBoxR $sbBoxB
+          Say "DIAG shiftbar: the bar's box in the picture is x=[$($bar.bx)] y=[$($bar.by)] w=[$($bar.bw)] h=[$($bar.bh)]; $($bar.distinct) distinct colours over $($bar.total) sampled pixels"
+          if($bar.bw -le 4 -or $bar.bh -le 4 -or $bar.distinct -lt 6){
+            Say "FAIL shiftbar-picture: the bar's own box in the picture is x=[$($bar.bx)] y=[$($bar.by)] w=[$($bar.bw)] h=[$($bar.bh)] with $($bar.distinct) distinct colours, which is a blank area and not the bar, so the overlap claim is still unseen"
             $script:fails++
           }
           else{
-            $bmp2=New-Object System.Drawing.Bitmap $img
-            $seen=@{}; $tot=0
-            for($py=$by; $py -lt ($by+$bh); $py+=3){
-              for($px=$bx; $px -lt ($bx+$bw); $px+=3){
-                $c=$bmp2.GetPixel($px,$py); $k="$($c.R),$($c.G),$($c.B)"; $seen[$k]=1; $tot++
-              }
-            }
-            $bmp2.Dispose(); $img.Dispose()
-            $distinct=$seen.Count
-            Say "DIAG shiftbar: inside the bar's box the picture holds $distinct distinct colours over $tot sampled pixels"
-            if($distinct -lt 6){
-              Say "FAIL shiftbar-picture: the picture shows $distinct distinct colours inside the bar's own box, which is a blank area and not the bar, so the overlap claim is still unseen"
+            # Main, 6:08 AM: the picture has to show the stock grid as well, because the two-row bar exists so that the grid is
+            # visible again on the sale tab. A bar photographed over an empty page would pass a bar-only check and still lose the
+            # thing the change was made for, so the grid gets the same treatment: inside the window, and ink inside its own box.
+            $gEl=$null; try{ $gEl=ById $main 'StockGrid' 4 }catch{}
+            if(-not $gEl){
+              Say 'FAIL shiftbar-picture: the stock grid (StockGrid) is not in the window tree at all, so the picture cannot show that the sale page still lists stock'
               $script:fails++
             }
             else{
-              Say "PASS shiftbar-picture: the shift bar is in the picture at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present, all four required controls inside the window, and $distinct distinct colours inside its own box"
+              $gr=$gEl.Current.BoundingRectangle
+              $gIn=($gr.Width -gt 0 -and $gr.Height -gt 0 -and $gr.Y -ge $wr.Y -and ($gr.Y+$gr.Height) -le ($wr.Y+$wr.Height) -and ($gr.X+$gr.Width) -le ($wr.X+$wr.Width))
+              Say "DIAG shiftbar: StockGrid at $((SafeI $gr.X)),$((SafeI $gr.Y)) $((SafeI $gr.Width))x$((SafeI $gr.Height)) inside-window=[$(if($gIn){'yes'}else{'no'})]"
+              $grd=& $sample $gr.X $gr.Y ($gr.X+$gr.Width) ($gr.Y+$gr.Height)
+              Say "DIAG shiftbar: the grid's box in the picture is x=[$($grd.bx)] y=[$($grd.by)] w=[$($grd.bw)] h=[$($grd.bh)]; $($grd.distinct) distinct colours over $($grd.total) sampled pixels"
+              if(-not $gIn){ Say 'FAIL shiftbar-picture: the stock grid is in the tree but not inside the window rectangle, so a picture of the window cannot show it'; $script:fails++ }
+              elseif($grd.distinct -lt 6){ Say "FAIL shiftbar-picture: the grid's box in the picture holds $($grd.distinct) distinct colours, so the page above the bar is blank and the stock list is not on screen"; $script:fails++ }
+              else{ Say "PASS shiftbar-picture: at scale [$sbScale] the bar is in the picture with $($bar.distinct) distinct colours in its own box and the stock grid above it with $($grd.distinct), $($sbFound.Count) of $($sbIds.Count) controls present and all four required controls inside the window" }
             }
           }
+          $bmp2.Dispose(); $img.Dispose()
         }catch{ Say "FAIL shiftbar-picture: the picture could not be read back to check it for ink: [$($_.Exception.Message)]"; $script:fails++ }
       }
     }

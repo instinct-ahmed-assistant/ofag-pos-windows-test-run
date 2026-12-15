@@ -760,7 +760,13 @@ function LD_Run(){
   # different key would pass every other check in this run - the bytes, the commit and the version would all be right, and the
   # app would still be unable to accept a manifest signed with the real key. So the fingerprint is asserted from the app's own
   # state-cmd answer, in the app's own words, and not read off the pixels of the picture.
-  if($about -notmatch 'key=DE37-3848-9966-4CFB'){ Say "FAIL about-key: the about state-cmd answered [$about], which does not carry key=DE37-3848-9966-4CFB, so the key pinned in this build is not the key the release is signed with"; $script:fails++ } else { Say 'PASS about-key: the app reports the pinned update key DE37-3848-9966-4CFB' }
+  # Main, 15 Dec: the fingerprint changed because the update signing key was rotated on 15 December 2026. The private scalar
+  # now lives in the private repository instinct-ahmed-assistant/ofag-update-signing-key and signing runs through
+  # tools/sign-manifest/fetch-and-sign.sh with no vault tap; the app's pinned public key changed from DE37-3848-9966-4CFB to
+  # 64AD-DB21-68A8-9B98, and no build after l507r carries the old one. Only the expected value moved: the check, its wording and
+  # its failure branch are unchanged.
+  Say 'DIAG about-key: the expected fingerprint is 64AD-DB21-68A8-9B98 because the update signing key was rotated on 15 Dec 2026; the new private key lives in instinct-ahmed-assistant/ofag-update-signing-key and is used by tools/sign-manifest/fetch-and-sign.sh'
+  if($about -notmatch 'key=64AD-DB21-68A8-9B98'){ Say "FAIL about-key: the about state-cmd answered [$about], which does not carry key=64AD-DB21-68A8-9B98, so the key pinned in this build is not the key the release is signed with"; $script:fails++ } else { Say 'PASS about-key: the app reports the pinned update key 64AD-DB21-68A8-9B98' }
   # l506f/l506g: the signed-in window has a header of its own now, and the app says whether both buttons are really in the visible panel.
   # That is the thing that was missing on l506e, where the buttons sat in a panel the shell collapses after login, so the run reads it from
   # the app's own answer rather than from a picture.
