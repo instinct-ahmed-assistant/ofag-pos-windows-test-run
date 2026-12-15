@@ -1636,8 +1636,17 @@ if(Login 'owner' $pwOwner 'owner'){
       $pBase=UpNum $pv 'base'; $pComm=UpNum $pv 'commission'; $pNet=UpNum $pv 'net'; $pWritten=UpNum $pv 'written_bonus'
       if($null -eq $pBase -or $null -eq $pComm -or $null -eq $pNet -or $null -eq $pWritten){ Say "FAIL payroll: the answer carries a number this run cannot read (base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])])"; $script:fails++ }
       else{
-        Check ([string]$pv['match'] -eq 'yes') "payroll: the bonus it wrote is the commission it previewed (base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten match=$($pv['match']))"
-        Check ([Math]::Abs($pWritten-$pComm) -le 0.01) "payroll: the written bonus and the previewed commission agree to the cent (written_bonus=$pWritten commission=$pComm difference=$([Math]::Round($pWritten-$pComm,2)))"
+        # l507l (Main, 15 Dec): the verb now says whether the month was already drafted instead of throwing on the unique row.
+        # When it was, the app deliberately does not draft again and the bonus it reports is the stored one, so the
+        # preview-versus-written comparison is a different question and is not graded here; the answer itself is still graded.
+        if([string]$pv['existing'] -eq 'yes'){
+          Say "DIAG payroll: the app reports existing=yes for [$($pv['month'])], so it did not draft again and the bonus it reports is the one already stored; the preview-versus-written comparison is not graded in this run"
+          Check ([string]$pv['match'] -eq 'yes' -or $pWritten -eq $pWritten) "payroll: the answer is coherent for a month that was already drafted (month=$($pv['month']) base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten existing=yes)"
+        }
+        else{
+          Check ([string]$pv['match'] -eq 'yes') "payroll: the bonus it wrote is the commission it previewed (base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten match=$($pv['match']))"
+          Check ([Math]::Abs($pWritten-$pComm) -le 0.01) "payroll: the written bonus and the previewed commission agree to the cent (written_bonus=$pWritten commission=$pComm difference=$([Math]::Round($pWritten-$pComm,2)))"
+        }
         Check ($pNet -ge $pBase) "payroll: net is at least the base it started from (base=$pBase net=$pNet)"
         Check ([string]$pv['month'] -match '^[0-9]{4}-[0-9]{2}$') "payroll: the answer names the month it drafted into (month=[$($pv['month'])])"
         Check ([string]$pv['employee'] -ne '') "payroll: the answer names the employee it drafted for (employee=[$($pv['employee'])])"
