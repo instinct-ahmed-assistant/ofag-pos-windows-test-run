@@ -1597,7 +1597,7 @@ if(Login 'owner' $pwOwner 'owner'){
   # l434 (Main, 2:17 PM: keep the closed-gate lines in every config): the journey block is the one gated step past this exit that had no line here, so in a
   # layout-detail dispatch its absence printed nothing. It says so now, by its own flag, and stays a closed gate rather than a skipped step.
   if($env:OFAG_JOURNEYS -ne '1'){ GateOff 'OFAG_JOURNEYS' 'the journey step (its call sits past this block exit)' }
-  # ---- l507k (Main, 15 Dec): payroll, drawer and handover, driven through the app's own command channel ----
+  # ---- l507m (Main, 15 Dec): payroll, drawer and handover, driven through the app's own command channel ----
   # A run cannot read a promise off a picture, so each of the three verbs the app added answers numbers and each gate below
   # prints the numbers it got. A red line here says whether the app answered wrongly or the harness could not read the answer:
   # an unparsable answer, an error answer and a wrong number are three different lines.
@@ -1670,28 +1670,35 @@ if(Login 'owner' $pwOwner 'owner'){
       else{ Check ([Math]::Abs($pWritten2-$pWritten) -le 0.01) "payroll-existing: it reports the bonus already stored, unchanged by the second call (first=$pWritten second=$pWritten2)" }
     }
   }
-  # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that
-  # which path this exercises is a fact about the state, not a choice: the verb opens a shift only when none is open, so the
-  # run reads the state first and labels the assertion with the path it took. A green line must never let one path hide the
-  # other.
-  $clBefore=StateCmd 'closure' 'open' 60
-  Say "INFO drawer path: before the expense the shift state reads [$clBefore]"
+  $script:dShift1=''
+  # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that.
+  # l507m gives closure a write side, so this run sets the drawer's starting state instead of inheriting it: close whatever is
+  # open, prove nothing is open, then let the drawer verb itself open the shift (its open path), then expense again on that
+  # open shift (its existing-shift path), then close and read the reconciliation back after the handover. Every line names the
+  # path it came from, so a green run cannot hide one path behind the other.
+  $cl0=StateCmd 'closure' 'close=0' 120
+  Say "INFO drawer-open path: clearing whatever shift was open -> [$cl0]"
+  $cl1=StateCmd 'closure' 'close=0' 120
+  Say "INFO drawer-open path: the state after clearing -> [$cl1]"
+  Check ([string]$cl1 -match 'closure=close=refused;reason=no_open_shift') "drawer-open: the run put the drawer on a clean state itself, so the next call cannot inherit an open shift (clearing answered [$cl0], the second clear answered [$cl1])"
   $drw=StateCmd 'drawer' '2500' 300
   Say "INFO drawer answer: [$drw]"
   $drwBody=UpBody $drw 'drawer='
   if($null -eq $drwBody){ Say "FAIL drawer: the verb answered [$drw], which carries no drawer= result, so the expense cannot be graded from this run"; $script:fails++ }
   else{
     $dv=UpKV $drwBody 'drawer='
+    $script:dShift1=[string]$dv['shift']
     Say "DIAG drawer: shift=[$($dv['shift'])] opened=[$($dv['opened'])] before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])] expenses=[$($dv['expenses'])] ok=[$($dv['ok'])]"
     if($dv.ContainsKey('error')){ Say "FAIL drawer: the app answered an error instead of numbers: [$drw]"; $script:fails++ }
     else{
       $dBefore=UpNum $dv 'before'; $dExpense=UpNum $dv 'expense'; $dAfter=UpNum $dv 'after'; $dDelta=UpNum $dv 'delta'
       if($null -eq $dBefore -or $null -eq $dExpense -or $null -eq $dAfter -or $null -eq $dDelta){ Say "FAIL drawer: the answer carries a number this run cannot read (before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])])"; $script:fails++ }
       else{
-        Check ([string]$dv['ok'] -eq 'yes') "drawer: the expectation fell by exactly the expense (path=$(if([string]$dv['opened'] -eq 'yes'){'opened-a-shift'}else{'existing-shift'}) before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
-        Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
-        Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
-        Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
+        Check ([string]$dv['opened'] -eq 'yes') "drawer-open: with nothing open, the drawer verb opened the shift itself (opened=[$($dv['opened'])] shift=[$($dv['shift'])] before=$dBefore expense=$dExpense after=$dAfter)"
+        Check ([string]$dv['ok'] -eq 'yes') "drawer-open: the expectation fell by exactly the expense (path=opened-a-shift before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
+        Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer-open: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
+        Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer-open: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
+        Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer-open: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
       }
     }
   }
@@ -1706,11 +1713,21 @@ if(Login 'owner' $pwOwner 'owner'){
     Say "DIAG drawer-existing: shift=[$($dv2['shift'])] opened=[$($dv2['opened'])] before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] expenses=[$($dv2['expenses'])] ok=[$($dv2['ok'])]"
     if($dv2.ContainsKey('error')){ Say "FAIL drawer-existing: the app answered an error instead of numbers: [$drw2]"; $script:fails++ }
     else{
-      Check ([string]$dv2['opened'] -eq 'no') "drawer-existing: the second call used the shift that was already open rather than opening another (opened=[$($dv2['opened'])] shift=[$($dv2['shift'])])"
+      Check ([string]$dv2['opened'] -eq 'no') "drawer-existing: the second call used the shift that was already open rather than opening another (opened=[$($dv2['opened'])] shift=[$($dv2['shift'])] first-call shift=[$script:dShift1])"
+      Check ([string]$dv2['shift'] -eq [string]$script:dShift1) "drawer-existing: it is the same shift the first call opened, not a second one (second=[$($dv2['shift'])] first=[$script:dShift1])"
+      Check ($null -ne (UpNum $dv2 'before') -and $null -ne (UpNum $dv 'after') -and [Math]::Abs((UpNum $dv2 'before')-(UpNum $dv 'after')) -le 0.01) "drawer-existing: the second call started from where the first left the expectation (first after=$(UpNum $dv 'after') second before=$(UpNum $dv2 'before'))"
       Check ([string]$dv2['ok'] -eq 'yes') "drawer-existing: on an open shift the expectation again fell by exactly the expense (before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] ok=[$($dv2['ok'])])"
       Check ([string]$dv2['expenses'] -match '^[0-9]+$' -and [int]$dv2['expenses'] -ge 2) "drawer-existing: the shift now carries both expenses (expenses=[$($dv2['expenses'])])"
     }
   }
+  # 2c. closure's open= refusal while a shift is open: the refusal is an answer, and it must not disturb the shift the drawer
+  # verb opened. The shift stays open through the handover step and is closed after it, so the handover still has its expenses.
+  $clOpen=StateCmd 'closure' 'open=10000' 120
+  Say "INFO closure open= while a shift is open -> [$clOpen]"
+  Check ([string]$clOpen -match 'closure=open=refused;reason=already_open') "closure-open: opening a second shift while one is open is refused as an answer rather than thrown, and the open shift is untouched ([$clOpen])"
+  $clRead=StateCmd 'closure' 'read' 60
+  Say "INFO closure read after the refusal -> [$clRead]"
+  Check ([string]$clRead -match 'closure=open state=open') "closure-open: after the refused open the drawer still holds the open shift ([$clRead])"
   # 3. handover: the sheet's lines at all three paper widths, and whether the reason and the note reached the paper
   $hnd=StateCmd 'handover' 'x' 300
   Say "INFO handover answer: [$hnd]"
@@ -1734,9 +1751,9 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     }
   }
-  Say "RESULT-DONE l507k: payroll, drawer and handover driven through the command channel (see the three DIAG lines for the numbers)"
+  Say "RESULT-DONE l507m: payroll, drawer and handover driven through the command channel (see the three DIAG lines for the numbers)"
 
-  # ---- l507k (Main, 15 Dec): the shift bar, photographed ----
+  # ---- l507m (Main, 15 Dec): the shift bar, photographed ----
   # Its controls were measured as rectangles and never seen. The ids are the app's own: ShiftLabel, ShiftStatusLabel,
   # ShiftExpected, ShiftEq, ShiftButton, ShiftNoteButton. The rectangles are printed beside the picture, so the overlap claim
   # can be read as numbers and checked as pixels, and the file is named for the scale this job runs at.
@@ -1757,6 +1774,40 @@ if(Login 'owner' $pwOwner 'owner'){
     try{ $sbLead=ById $main $sbFound[0] 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 600 } }catch{ Say "INFO shiftbar: ScrollIntoView on $($sbFound[0]) did not answer: $($_.Exception.Message)" }
     Shot 'shiftbar'
     Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its six controls present"
+  }
+
+  # 3b. close the shift the drawer verb opened, with the counted amount equal to what the app itself says is expected, and read
+  # the reconciliation back. This is the path a cashier takes at the end of a shift, and it is the last of the drawer steps
+  # because the handover sheet above needs the shift still open and its expenses still on it.
+  $hExpMinor=$null
+  if($null -ne $hndBody){ $hExpMinor=UpNum (UpKV $hndBody 'handover=') 'expected' }
+  if($null -eq $hExpMinor){ Say "FAIL drawer-close: the handover answer carries no expected amount this run can read, so the close has no counted figure to assert against"; $script:fails++ }
+  else{
+    $counted=[long][Math]::Round($hExpMinor)
+    $clClose=StateCmd 'closure' ("close=$counted") 180
+    Say "INFO drawer-close path: closing with counted=$counted -> [$clClose]"
+    if([string]$clClose -notmatch 'closure=close=closed'){
+      Say "FAIL drawer-close: the app did not close the shift, it answered [$clClose]"; $script:fails++ }
+    else{
+      $cExp=[regex]::Match([string]$clClose,'expected=(?<v>-?[0-9]+)').Groups['v'].Value
+      $cCounted=[regex]::Match([string]$clClose,'counted=(?<v>-?[0-9]+)').Groups['v'].Value
+      $cVar=[regex]::Match([string]$clClose,'variance=(?<v>-?[0-9]+)').Groups['v'].Value
+      $cMode=[regex]::Match([string]$clClose,'mode=(?<v>[^;]+)').Groups['v'].Value
+      $cShift=[regex]::Match([string]$clClose,'shift=(?<v>[^;]+)').Groups['v'].Value
+      Check ([string]$cShift -eq [string]$script:dShift1) "drawer-close: the shift it closed is the one the drawer verb opened (closed=[$cShift] opened=[$script:dShift1])"
+      Check ([string]$cExp -eq [string]$counted) "drawer-close: the expected amount it closed on is the amount the handover sheet reported (closed expected=[$cExp] handover expected=[$counted])"
+      Check ([string]$cCounted -eq [string]$counted) "drawer-close: it closed on the counted amount this run gave it (counted=[$cCounted] given=[$counted])"
+      Check ([string]$cVar -eq '0') "drawer-close: counting the expected amount leaves a variance of zero (variance=[$cVar])"
+      Check ([string]$cMode -ne '') "drawer-close: the reconciliation names the mode it was closed in (mode=[$cMode])"
+    }
+    $clAfter=StateCmd 'closure' 'read' 60
+    Say "INFO drawer-close path: the record after the close -> [$clAfter]"
+    Check ([string]$clAfter -match 'closure=closed') "drawer-close: the drawer now holds a closed shift rather than an open one ([$clAfter])"
+    Check ([string]$clAfter -match 'state=RECORDED_V1') "drawer-close: the closed record is in its immutable state (state read as [$clAfter])"
+    Check ([string]$clAfter -match 'immutable=1') "drawer-close: the record reports itself immutable after the close ([$clAfter])"
+    $clAgain=StateCmd 'closure' 'close=0' 120
+    Say "INFO drawer-close path: closing again once closed -> [$clAgain]"
+    Check ([string]$clAgain -match 'reason=no_open_shift') "drawer-close: with the shift closed, a further close is refused as no_open_shift rather than closing anything twice ([$clAgain])"
   }
 
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
