@@ -1891,26 +1891,23 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$dv3['shift'] -ne [string]$script:dShift1) "drawer-open: it is a new shift, not the one the run closed ([$($dv3['shift'])] vs closed [$script:dShift1])"
     }
   }
-  # 3e. the five command-channel verbs that had only ever been unit-tested, driven in a row and graded on their own numbers.
-  # Each is called with an empty name so the app takes its own default - the first supplier, the first product, the most recent
-  # payroll draft - rather than a name this harness invented. payslip comes after the payroll seed above because it issues a
-  # slip for the most recent draft, and a run that called it before the seed would grade an empty database.
+  # 3e. the five command-channel verbs that had only ever been unit-tested, driven in a row and graded on the numbers each
+  # one answers. Main, 7:19 AM, gave the protocol and the assertions: the driver writes "<verb>:<name>" into POS_UI_STATE.cmd,
+  # the app deletes it and answers in .cmdresult, and the name may be empty. payslip needs the payroll row the seed above
+  # drafted, so it comes after it.
   $psA=StateCmd 'payslip' '' 300
   Say "INFO payslip answer: [$psA]"
   $psB=UpBody $psA 'payslip='
   if($null -eq $psB){ Say "FAIL payslip: the verb answered [$psA], which carries no payslip= result, so the slip cannot be graded"; $script:fails++ }
   else{
     $ps=UpKV $psB 'payslip='
-    Say "DIAG payslip: payroll=[$($ps['payroll'])] employee=[$($ps['employee'])] month=[$($ps['month'])] base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])]"
+    Say "DIAG payslip: payroll=[$($ps['payroll'])] employee=[$($ps['employee'])] month=[$($ps['month'])] base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])] adds_up=[$($ps['adds_up'])] rule=[$($ps['rule'])] w58=[$($ps['w58'])] w80=[$($ps['w80'])] w210=[$($ps['w210'])]"
     if($ps.ContainsKey('error')){ Say "FAIL payslip: the app answered an error instead of a slip: [$psA]"; $script:fails++ }
     else{
-      Check ([string]$ps['employee'] -ne '' -and [string]$ps['month'] -match '^[0-9]{4}-[0-9]{2}$') "payslip: the slip names the employee and the month it belongs to (employee=[$($ps['employee'])] month=[$($ps['month'])])"
-      $psBase=UpNum $ps 'base'; $psComm=UpNum $ps 'commission'; $psDed=UpNum $ps 'deduction'; $psNet=UpNum $ps 'net'
-      if($null -eq $psBase -or $null -eq $psComm -or $null -eq $psDed -or $null -eq $psNet){ Say "FAIL payslip: the slip carries a number this run cannot read (base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])])"; $script:fails++ }
-      else{
-        Check ([Math]::Abs(($psBase+$psComm-$psDed)-$psNet) -le 0.01) "payslip: the net is the base plus the commission less the deduction to the cent (base=$psBase commission=$psComm deduction=$psDed net=$psNet computed=$([Math]::Round($psBase+$psComm-$psDed,2)))"
-        Check ($psBase -gt 0) "payslip: the slip carries a real base rather than zeros (base=$psBase)"
-      }
+      Check ([string]$ps['adds_up'] -eq 'yes') "payslip: the slip's own lines add up to its net (adds_up=[$($ps['adds_up'])] base=[$($ps['base'])] commission=[$($ps['commission'])] deduction=[$($ps['deduction'])] net=[$($ps['net'])])"
+      $w58=UpNum $ps 'w58'; $w80=UpNum $ps 'w80'; $w210=UpNum $ps 'w210'
+      if($null -eq $w58 -or $null -eq $w80 -or $null -eq $w210){ Say "FAIL payslip: the slip carries no line count for every paper width (w58=[$($ps['w58'])] w80=[$($ps['w80'])] w210=[$($ps['w210'])])"; $script:fails++ }
+      else{ Check ($w58 -lt $w80 -and $w80 -lt $w210) "payslip: the slip's line count grows with the paper width, so it is laid out rather than clipped (w58=$w58 w80=$w80 w210=$w210)" }
     }
   }
   $puA=StateCmd 'purchase' '' 300
@@ -1919,15 +1916,16 @@ if(Login 'owner' $pwOwner 'owner'){
   if($null -eq $puB){ Say "FAIL purchase: the verb answered [$puA], which carries no purchase= result, so the order cannot be graded"; $script:fails++ }
   else{
     $pu=UpKV $puB 'purchase='
-    Say "DIAG purchase: po=[$($pu['po'])] supplier=[$($pu['supplier'])] product=[$($pu['product'])] ordered=[$($pu['ordered'])] received=[$($pu['received'])] outstanding=[$($pu['outstanding'])] state=[$($pu['state'])] replay=[$($pu['replay'])]"
+    Say "DIAG purchase: po=[$($pu['po'])] supplier=[$($pu['supplier'])] product=[$($pu['product'])] ordered=[$($pu['ordered'])] received=[$($pu['received'])] outstanding=[$($pu['outstanding'])] state=[$($pu['state'])] replay=[$($pu['replay'])] stock=[$($pu['stock'])] cost=[$($pu['cost'])]"
     if($pu.ContainsKey('error')){ Say "FAIL purchase: the app answered an error instead of an order: [$puA]"; $script:fails++ }
     else{
-      $puOrd=UpNum $pu 'ordered'; $puRec=UpNum $pu 'received'; $puOut=UpNum $pu 'outstanding'
-      Check ([string]$pu['po'] -ne '' -and [string]$pu['state'] -ne '') "purchase: the order has an id and a state (po=[$($pu['po'])] state=[$($pu['state'])])"
-      if($null -eq $puOrd -or $null -eq $puRec -or $null -eq $puOut){ Say "FAIL purchase: the order carries a count this run cannot read (ordered=[$($pu['ordered'])] received=[$($pu['received'])] outstanding=[$($pu['outstanding'])])"; $script:fails++ }
+      Check ([string]$pu['received'] -eq '12') "purchase: the order came back with twelve received (received=[$($pu['received'])] ordered=[$($pu['ordered'])])"
+      Check ([string]$pu['outstanding'] -eq '0') "purchase: nothing is left outstanding on it (outstanding=[$($pu['outstanding'])])"
+      $puM=[regex]::Match([string]$pu['stock'],'^(?<a>-?[0-9]+)->(?<b>-?[0-9]+)$')
+      if(-not $puM.Success){ Say "FAIL purchase: the answer carries no stock before-and-after this run can read (stock=[$($pu['stock'])])"; $script:fails++ }
       else{
-        Check ($puOrd -gt 0) "purchase: the order asks for a real quantity (ordered=$puOrd product=[$($pu['product'])])"
-        Check ([Math]::Abs(($puOrd-$puRec)-$puOut) -le 0.01) "purchase: outstanding is ordered minus received (ordered=$puOrd received=$puRec outstanding=$puOut)"
+        $puDelta=[double]$puM.Groups['b'].Value-[double]$puM.Groups['a'].Value
+        Check ([Math]::Abs($puDelta-12) -le 0.01) "purchase: stock rose by exactly the twelve it received (stock=[$($pu['stock'])] delta=$puDelta)"
       }
     }
   }
@@ -1939,15 +1937,7 @@ if(Login 'owner' $pwOwner 'owner'){
     $rv=UpKV $rvB 'receive='
     Say "DIAG receive: product=[$($rv['product'])] units=[$($rv['units'])] stock=[$($rv['stock'])] delta=[$($rv['delta'])] cost=[$($rv['cost'])]"
     if($rv.ContainsKey('error')){ Say "FAIL receive: the app answered an error instead of a receipt: [$rvA]"; $script:fails++ }
-    else{
-      $rvU=UpNum $rv 'units'; $rvD=UpNum $rv 'delta'
-      $rvM=[regex]::Match([string]$rv['stock'],'^(?<a>-?[0-9]+)->(?<b>-?[0-9]+)$')
-      if($null -eq $rvU -or $null -eq $rvD -or -not $rvM.Success){ Say "FAIL receive: the answer carries a number this run cannot read (units=[$($rv['units'])] delta=[$($rv['delta'])] stock=[$($rv['stock'])])"; $script:fails++ }
-      else{
-        Check ([Math]::Abs($rvD-$rvU) -le 0.01) "receive: stock rose by exactly the units received (units=$rvU delta=$rvD)"
-        Check ([Math]::Abs(([double]$rvM.Groups['b'].Value-[double]$rvM.Groups['a'].Value)-$rvD) -le 0.01) "receive: the stock before and after differ by the delta it reports (stock=[$($rv['stock'])] delta=$rvD)"
-      }
-    }
+    else{ Check ([string]$rv['delta'] -eq '10') "receive: the receipt moved stock by exactly the ten units it received (delta=[$($rv['delta'])] units=[$($rv['units'])] stock=[$($rv['stock'])])" }
   }
   $rdA=StateCmd 'receivedraft' '' 300
   Say "INFO receivedraft answer: [$rdA]"
@@ -1957,14 +1947,7 @@ if(Login 'owner' $pwOwner 'owner'){
     $rd=UpKV $rdB 'receivedraft='
     Say "DIAG receivedraft: supplier=[$($rd['supplier'])] product=[$($rd['product'])] lines=[$($rd['lines'])] units=[$($rd['units'])] stock=[$($rd['stock'])] delta=[$($rd['delta'])]"
     if($rd.ContainsKey('error')){ Say "FAIL receivedraft: the app answered an error instead of a draft: [$rdA]"; $script:fails++ }
-    else{
-      $rdL=UpNum $rd 'lines'; $rdD=UpNum $rd 'delta'
-      if($null -eq $rdL -or $null -eq $rdD){ Say "FAIL receivedraft: the answer carries a number this run cannot read (lines=[$($rd['lines'])] delta=[$($rd['delta'])])"; $script:fails++ }
-      else{
-        Check ($rdL -ge 1) "receivedraft: the draft was written with at least one line (lines=$rdL supplier=[$($rd['supplier'])])"
-        Check ([Math]::Abs($rdD-7) -le 0.01) "receivedraft: the draft moved stock by exactly the seven units the verb asks for (delta=$rdD stock=[$($rd['stock'])])"
-      }
-    }
+    else{ Check ([string]$rd['delta'] -eq '7') "receivedraft: the draft moved stock by exactly the seven units it asks for (delta=[$($rd['delta'])] lines=[$($rd['lines'])] stock=[$($rd['stock'])])" }
   }
   $rxA=StateCmd 'reportexport' 'salesshifts' 300
   Say "INFO reportexport answer: [$rxA]"
@@ -1972,18 +1955,22 @@ if(Login 'owner' $pwOwner 'owner'){
   if($null -eq $rxB){ Say "FAIL reportexport: the verb answered [$rxA], which carries no reportexport= result, so the workbook cannot be graded"; $script:fails++ }
   else{
     $rx=UpKV $rxB 'reportexport='
-    Say "DIAG reportexport: report=[$($rx['report'])] file=[$($rx['file'])] sheets=[$($rx['sheets'])] sheet=[$($rx['sheet'])] rows=[$($rx['rows'])] cols=[$($rx['cols'])] header=[$($rx['header'])]"
+    Say "DIAG reportexport: report=[$($rx['report'])] file=[$($rx['file'])] sheets=[$($rx['sheets'])] sheet=[$($rx['sheet'])] rows=[$($rx['rows'])] cols=[$($rx['cols'])] bytes=[$($rx['bytes'])] header=[$($rx['header'])]"
     if($rx.ContainsKey('error')){ Say "FAIL reportexport: the app answered an error instead of a workbook: [$rxA]"; $script:fails++ }
     else{
-      $rxRows=UpNum $rx 'rows'; $rxCols=UpNum $rx 'cols'; $rxSheets=UpNum $rx 'sheets'
-      Check ([string]$rx['file'] -ne '' -and [string]$rx['sheet'] -ne '') "reportexport: the workbook was written and it names the sheet this run read back (file=[$($rx['file'])] sheet=[$($rx['sheet'])])"
-      if($null -eq $rxRows -or $null -eq $rxCols -or $null -eq $rxSheets){ Say "FAIL reportexport: the answer carries a count this run cannot read (sheets=[$($rx['sheets'])] rows=[$($rx['rows'])] cols=[$($rx['cols'])])"; $script:fails++ }
+      $rxRows=UpNum $rx 'rows'; $rxCols=UpNum $rx 'cols'; $rxBytes=UpNum $rx 'bytes'
+      if($null -eq $rxRows -or $null -eq $rxCols -or $null -eq $rxBytes){ Say "FAIL reportexport: the answer carries a count this run cannot read (rows=[$($rx['rows'])] cols=[$($rx['cols'])] bytes=[$($rx['bytes'])])"; $script:fails++ }
       else{
-        Check ($rxSheets -ge 1 -and $rxRows -ge 1 -and $rxCols -ge 1) "reportexport: the workbook holds a sheet with rows and columns (sheets=$rxSheets rows=$rxRows cols=$rxCols)"
-        Check ([string]$rx['header'] -ne '') "reportexport: the sheet's header row was read back rather than assumed (header=[$($rx['header'])])"
+        Check ($rxRows -gt 0) "reportexport: the workbook holds rows (rows=$rxRows sheet=[$($rx['sheet'])])"
+        Check ($rxCols -gt 0) "reportexport: the workbook holds columns (cols=$rxCols)"
+        Check ($rxBytes -gt 0) "reportexport: the workbook was written to disk with a real size (bytes=$rxBytes file=[$($rx['file'])])"
       }
     }
   }
+  # an unknown report name must refuse rather than write an empty workbook that reads like a pass
+  $rxBad=StateCmd 'reportexport' 'notareport' 300
+  Say "INFO reportexport answer (unknown name): [$rxBad]"
+  Check ([string]$rxBad -match 'error:|unknown|غير معروف|refused') "reportexport-unknown: an unknown report name is refused rather than exported as an empty workbook ([$rxBad])"
 
   # ---- l507r (Main, 15 Dec): the shift bar, photographed, and the picture itself checked ----
   # The bar is SalesShiftPanel on the sale tab, and its ids are the app's own, read out of MainWindow.xaml at this pin.
