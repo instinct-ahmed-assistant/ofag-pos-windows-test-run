@@ -1677,47 +1677,56 @@ if(Login 'owner' $pwOwner 'owner'){
   # open shift (its existing-shift path), then close and read the reconciliation back after the handover. Every line names the
   # path it came from, so a green run cannot hide one path behind the other.
   $cl0=StateCmd 'closure' 'close=0' 120
-  Say "INFO drawer-open path: clearing whatever shift was open -> [$cl0]"
+  Say "INFO drawer path: clearing whatever shift was open -> [$cl0]"
   $cl1=StateCmd 'closure' 'close=0' 120
-  Say "INFO drawer-open path: the state after clearing -> [$cl1]"
-  Check ([string]$cl1 -match 'closure=close=refused;reason=no_open_shift') "drawer-open: the run put the drawer on a clean state itself, so the next call cannot inherit an open shift (clearing answered [$cl0], the second clear answered [$cl1])"
+  Say "INFO drawer path: the state after clearing -> [$cl1]"
+  Check ([string]$cl1 -match 'closure=close=refused;reason=no_open_shift') "drawer-state: the run put the drawer on a clean state itself, so the next call cannot inherit an open shift (clearing answered [$cl0], the second clear answered [$cl1])"
+  $clOpen2=StateCmd 'closure' 'open=20000' 120
+  Say "INFO drawer-state: opening a shift with 200.00 in it -> [$clOpen2]"
+  Check ([string]$clOpen2 -match 'closure=open=opened') "drawer-state: closure opens a shift on a clean drawer (answer [$clOpen2])"
+  $oOpening=[regex]::Match([string]$clOpen2,'opening=(?<v>-?[0-9]+)').Groups['v'].Value
+  $oExpected=[regex]::Match([string]$clOpen2,'expected=(?<v>-?[0-9]+)').Groups['v'].Value
+  $oShift=[regex]::Match([string]$clOpen2,'shift=(?<v>[^;]+)').Groups['v'].Value
+  Check ([string]$oOpening -eq '20000' -and [string]$oExpected -eq '20000') "drawer-state: the shift it opened carries the float it was given (opening=[$oOpening] expected=[$oExpected] shift=[$oShift])"
+  $script:dShift1=[string]$oShift
   $drw=StateCmd 'drawer' '2500' 300
   Say "INFO drawer answer: [$drw]"
   $drwBody=UpBody $drw 'drawer='
   if($null -eq $drwBody){ Say "FAIL drawer: the verb answered [$drw], which carries no drawer= result, so the expense cannot be graded from this run"; $script:fails++ }
   else{
     $dv=UpKV $drwBody 'drawer='
-    $script:dShift1=[string]$dv['shift']
     Say "DIAG drawer: shift=[$($dv['shift'])] opened=[$($dv['opened'])] before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])] expenses=[$($dv['expenses'])] ok=[$($dv['ok'])]"
     if($dv.ContainsKey('error')){ Say "FAIL drawer: the app answered an error instead of numbers: [$drw]"; $script:fails++ }
     else{
       $dBefore=UpNum $dv 'before'; $dExpense=UpNum $dv 'expense'; $dAfter=UpNum $dv 'after'; $dDelta=UpNum $dv 'delta'
       if($null -eq $dBefore -or $null -eq $dExpense -or $null -eq $dAfter -or $null -eq $dDelta){ Say "FAIL drawer: the answer carries a number this run cannot read (before=[$($dv['before'])] expense=[$($dv['expense'])] after=[$($dv['after'])] delta=[$($dv['delta'])])"; $script:fails++ }
       else{
-        Check ([string]$dv['opened'] -eq 'yes') "drawer-open: with nothing open, the drawer verb opened the shift itself (opened=[$($dv['opened'])] shift=[$($dv['shift'])] before=$dBefore expense=$dExpense after=$dAfter)"
-        Check ([string]$dv['ok'] -eq 'yes') "drawer-open: the expectation fell by exactly the expense (path=opened-a-shift before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
-        Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer-open: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
-        Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer-open: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
-        Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer-open: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
+        Check ([string]$dv['opened'] -eq 'no') "drawer-existing: with a shift the run opened, the drawer verb uses it rather than opening another (opened=[$($dv['opened'])] shift=[$($dv['shift'])] run-opened=[$script:dShift1])"
+        Check ([string]$dv['shift'] -eq [string]$script:dShift1) "drawer-existing: it is the shift the run opened (verb shift=[$($dv['shift'])] run shift=[$script:dShift1])"
+        Check ([Math]::Abs($dBefore-200.00) -le 0.01) "drawer-existing: the expectation started at the float the run opened with (before=$dBefore expected-from-open=[$oExpected])"
+        Check ([string]$dv['ok'] -eq 'yes') "drawer-existing: the expectation fell by exactly the expense (path=existing-shift before=$dBefore expense=$dExpense after=$dAfter delta=$dDelta ok=$($dv['ok']))"
+        Check ([Math]::Abs(($dAfter-$dBefore)+$dExpense) -le 0.01) "drawer-existing: before minus after is the expense (before=$dBefore after=$dAfter expense=$dExpense computed=$([Math]::Round($dBefore-$dAfter,2)))"
+        Check ([Math]::Abs($dDelta+$dExpense) -le 0.01) "drawer-existing: the delta it reports is the negative of the expense (delta=$dDelta expense=$dExpense)"
+        Check ([string]$dv['expenses'] -match '^[0-9]+$' -and [int]$dv['expenses'] -ge 1) "drawer-existing: the expense is on the shift's record (expenses=[$($dv['expenses'])])"
       }
     }
   }
   # 2b. the same verb again on a shift that is already open: the first call has just left one open, so this call can only be
   # the existing-shift path, and it is asserted separately rather than folded into the first.
   $drw2=StateCmd 'drawer' '1500' 300
-  Say "INFO drawer answer (second call, existing-shift path): [$drw2]"
+  Say "INFO drawer answer (second call, same shift): [$drw2]"
   $drw2Body=UpBody $drw2 'drawer='
-  if($null -eq $drw2Body){ Say "FAIL drawer-existing: the second call answered [$drw2], which carries no drawer= result, so the existing-shift path cannot be graded"; $script:fails++ }
+  if($null -eq $drw2Body){ Say "FAIL drawer-existing-2: the second call answered [$drw2], which carries no drawer= result, so the existing-shift path cannot be graded"; $script:fails++ }
   else{
     $dv2=UpKV $drw2Body 'drawer='
-    Say "DIAG drawer-existing: shift=[$($dv2['shift'])] opened=[$($dv2['opened'])] before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] expenses=[$($dv2['expenses'])] ok=[$($dv2['ok'])]"
-    if($dv2.ContainsKey('error')){ Say "FAIL drawer-existing: the app answered an error instead of numbers: [$drw2]"; $script:fails++ }
+    Say "DIAG drawer-existing-2: shift=[$($dv2['shift'])] opened=[$($dv2['opened'])] before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] expenses=[$($dv2['expenses'])] ok=[$($dv2['ok'])]"
+    if($dv2.ContainsKey('error')){ Say "FAIL drawer-existing-2: the app answered an error instead of numbers: [$drw2]"; $script:fails++ }
     else{
-      Check ([string]$dv2['opened'] -eq 'no') "drawer-existing: the second call used the shift that was already open rather than opening another (opened=[$($dv2['opened'])] shift=[$($dv2['shift'])] first-call shift=[$script:dShift1])"
-      Check ([string]$dv2['shift'] -eq [string]$script:dShift1) "drawer-existing: it is the same shift the first call opened, not a second one (second=[$($dv2['shift'])] first=[$script:dShift1])"
-      Check ($null -ne (UpNum $dv2 'before') -and $null -ne (UpNum $dv 'after') -and [Math]::Abs((UpNum $dv2 'before')-(UpNum $dv 'after')) -le 0.01) "drawer-existing: the second call started from where the first left the expectation (first after=$(UpNum $dv 'after') second before=$(UpNum $dv2 'before'))"
-      Check ([string]$dv2['ok'] -eq 'yes') "drawer-existing: on an open shift the expectation again fell by exactly the expense (before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] ok=[$($dv2['ok'])])"
-      Check ([string]$dv2['expenses'] -match '^[0-9]+$' -and [int]$dv2['expenses'] -ge 2) "drawer-existing: the shift now carries both expenses (expenses=[$($dv2['expenses'])])"
+      Check ([string]$dv2['opened'] -eq 'no') "drawer-existing-2: the second call used the shift that was already open rather than opening another (opened=[$($dv2['opened'])] shift=[$($dv2['shift'])] first-call shift=[$script:dShift1])"
+      Check ([string]$dv2['shift'] -eq [string]$script:dShift1) "drawer-existing-2: it is the same shift the first call used, not a second one (second=[$($dv2['shift'])] first=[$script:dShift1])"
+      Check ($null -ne (UpNum $dv2 'before') -and $null -ne (UpNum $dv 'after') -and [Math]::Abs((UpNum $dv2 'before')-(UpNum $dv 'after')) -le 0.01) "drawer-existing-2: the second call started from where the first left the expectation (first after=$(UpNum $dv 'after') second before=$(UpNum $dv2 'before'))"
+      Check ([string]$dv2['ok'] -eq 'yes') "drawer-existing-2: on an open shift the expectation again fell by exactly the expense (before=[$($dv2['before'])] expense=[$($dv2['expense'])] after=[$($dv2['after'])] delta=[$($dv2['delta'])] ok=[$($dv2['ok'])])"
+      Check ([string]$dv2['expenses'] -match '^[0-9]+$' -and [int]$dv2['expenses'] -ge 2) "drawer-existing-2: the shift now carries both expenses (expenses=[$($dv2['expenses'])])"
     }
   }
   # 2c. closure's open= refusal while a shift is open: the refusal is an answer, and it must not disturb the shift the drawer
@@ -1751,29 +1760,39 @@ if(Login 'owner' $pwOwner 'owner'){
       }
     }
   }
-  Say "RESULT-DONE l507m: payroll, drawer and handover driven through the command channel (see the three DIAG lines for the numbers)"
+  Say "RESULT-DONE l507n: payroll, drawer (state set by the run, existing-shift path, close and record, open path) and handover driven through the command channel (see the DIAG lines for the numbers)"
 
-  # ---- l507m (Main, 15 Dec): the shift bar, photographed ----
-  # Its controls were measured as rectangles and never seen. The ids are the app's own: ShiftLabel, ShiftStatusLabel,
-  # ShiftExpected, ShiftEq, ShiftButton, ShiftNoteButton. The rectangles are printed beside the picture, so the overlap claim
-  # can be read as numbers and checked as pixels, and the file is named for the scale this job runs at.
-  $sbIds=@('ShiftLabel','ShiftStatusLabel','ShiftExpected','ShiftEq','ShiftButton','ShiftNoteButton')
+  # ---- l507n (Main, 15 Dec): the shift bar, photographed ----
+  # The bar is SalesShiftPanel on the sale tab. Its ids are the app's own, read out of MainWindow.xaml at this pin:
+  # ShiftTitle, ShiftStatusLabel, OpenShiftButton, OpeningCash, CountedCash, CloseShiftButton, ShiftHandoverButton,
+  # ShiftNoteButton, DrawerExpenseAmount, DrawerExpenseReason, DrawerExpenseButton. The first version of this step named
+  # ShiftLabel, ShiftExpected and ShiftEq, which the app has never had, so it could not have passed whatever the app did - that
+  # was this harness's error, not the app's. The bar also lives on a tab whose content is only in the tree while that tab is
+  # selected, so the step selects the sale tab first and says whether it could.
+  $sbIds=@('ShiftTitle','ShiftStatusLabel','OpenShiftButton','OpeningCash','CountedCash','CloseShiftButton','ShiftHandoverButton','ShiftNoteButton','DrawerExpenseAmount','DrawerExpenseReason','DrawerExpenseButton')
+  $sbRequired=@('ShiftStatusLabel','CloseShiftButton','ShiftNoteButton','DrawerExpenseButton')
+  $sbTab=$null; try{ $sbTab=ById $main 'SalesTab' 6 }catch{}
+  if($sbTab){
+    Say "INFO shiftbar: the sale tab is in the tree as [$($sbTab.Current.Name)]; selecting it so the bar is realised"
+    try{ $sbTab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 1500; Say 'INFO shiftbar: the sale tab was selected' }catch{ Say "INFO shiftbar: selecting the sale tab threw [$($_.Exception.Message)]" }
+  } else { Say 'INFO shiftbar: no SalesTab was in the tree, so the tab could not be selected first' }
   $sbFound=@(); $sbRects=@()
   foreach($sbId in $sbIds){
-    $sbEl=$null; try{ $sbEl=ById $main $sbId 2 }catch{}
+    $sbEl=$null; try{ $sbEl=ById $main $sbId 3 }catch{}
     if($sbEl){ $sbFound+=$sbId; $r=$sbEl.Current.BoundingRectangle; $sbRects+="$sbId=$((SafeI $r.X)),$((SafeI $r.Y)) $((SafeI $r.Width))x$((SafeI $r.Height))" }
   }
   $sbScale=[string]$env:POS_DISPLAY_SCALE
-  Say "DIAG shiftbar: scale=[$sbScale] found $($sbFound.Count) of 6 controls [$($sbFound -join ', ')]"
+  Say "DIAG shiftbar: scale=[$sbScale] found $($sbFound.Count) of $($sbIds.Count) controls [$($sbFound -join ', ')]"
   Say "DIAG shiftbar: rects [$($sbRects -join ' | ')]"
-  if($sbFound.Count -lt 4){
-    Say "FAIL shiftbar-picture: only $($sbFound.Count) of the six shift-bar controls were in the window tree [$($sbFound -join ', ')], so the bar was not photographed and the overlap claim stays measured rather than seen"
+  $sbMissing=@($sbRequired | Where-Object { $sbFound -notcontains $_ })
+  if($sbMissing.Count -gt 0){
+    Say "FAIL shiftbar-picture: $($sbMissing.Count) of the four controls the bar cannot do without are not in the window tree [$($sbMissing -join ', ')] (found $($sbFound.Count) of $($sbIds.Count): [$($sbFound -join ', ')]), so the bar was not photographed and the overlap claim stays measured rather than seen"
     $script:fails++
   }
   else{
-    try{ $sbLead=ById $main $sbFound[0] 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 600 } }catch{ Say "INFO shiftbar: ScrollIntoView on $($sbFound[0]) did not answer: $($_.Exception.Message)" }
+    try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
     Shot 'shiftbar'
-    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its six controls present"
+    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present [$($sbFound -join ', ')]"
   }
 
   # 3b. close the shift the drawer verb opened, with the counted amount equal to what the app itself says is expected, and read
@@ -1810,6 +1829,27 @@ if(Login 'owner' $pwOwner 'owner'){
     Check ([string]$clAgain -match 'reason=no_open_shift') "drawer-close: with the shift closed, a further close is refused as no_open_shift rather than closing anything twice ([$clAgain])"
   }
 
+  # 3d. the drawer verb's own open path, now that the close above left the drawer clean. This is the one path the first run
+  # could not reach, because it inherited whatever the credit block left open: with nothing open the verb must open the shift
+  # itself. It runs last and its shift is left open on purpose, so no negative counted amount is ever handed to the close.
+  $clClean=StateCmd 'closure' 'read' 60
+  Say "INFO drawer-open path: the drawer before the open -> [$clClean]"
+  Check ([string]$clClean -match 'closure=none|closure=closed') "drawer-open: the drawer holds no open shift before this step, so the open path is not being hidden by an inherited one ([$clClean])"
+  $drw3=StateCmd 'drawer' '2000' 300
+  Say "INFO drawer answer (third call, drawer opens the shift itself): [$drw3]"
+  $drw3Body=UpBody $drw3 'drawer='
+  if($null -eq $drw3Body){ Say "FAIL drawer-open: the call answered [$drw3], which carries no drawer= result, so the open path cannot be graded"; $script:fails++ }
+  else{
+    $dv3=UpKV $drw3Body 'drawer='
+    Say "DIAG drawer-open: shift=[$($dv3['shift'])] opened=[$($dv3['opened'])] before=[$($dv3['before'])] expense=[$($dv3['expense'])] after=[$($dv3['after'])] delta=[$($dv3['delta'])] expenses=[$($dv3['expenses'])] ok=[$($dv3['ok'])]"
+    if($dv3.ContainsKey('error')){ Say "FAIL drawer-open: the app answered an error instead of numbers: [$drw3]"; $script:fails++ }
+    else{
+      Check ([string]$dv3['opened'] -eq 'yes') "drawer-open: with nothing open the verb opened the shift itself (opened=[$($dv3['opened'])] shift=[$($dv3['shift'])])"
+      Check ([string]$dv3['ok'] -eq 'yes') "drawer-open: the expectation fell by exactly the expense on a shift it opened (before=[$($dv3['before'])] expense=[$($dv3['expense'])] after=[$($dv3['after'])] delta=[$($dv3['delta'])] ok=[$($dv3['ok'])])"
+      Check ([string]$dv3['expenses'] -match '^[0-9]+$' -and [int]$dv3['expenses'] -eq 1) "drawer-open: the new shift carries this one expense and none of the closed shift's (expenses=[$($dv3['expenses'])])"
+      Check ([string]$dv3['shift'] -ne [string]$script:dShift1) "drawer-open: it is a new shift, not the one the run closed ([$($dv3['shift'])] vs closed [$script:dShift1])"
+    }
+  }
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
   # Everything above proves the download, the signature and the staging. None of it proves the step a pharmacist feels: the program closing, the new exe
   # taking the old one's place, and the new build starting by itself. That used to need a person at a keyboard; it does not. It lives here, inside the
