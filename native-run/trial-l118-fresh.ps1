@@ -2105,6 +2105,14 @@ if(Login 'owner' $pwOwner 'owner'){
   # a window before it sends the next verb. A step that did not would write into a command file nobody is reading and then grade
   # a stale answer, which is the shape of failure this whole night has been about.
   if(([string]$env:POS_UPDATE_PROBE_TEST) -eq '1'){
+    # l508g (Main, 8:41 AM, 15 December): the build this probe run started is read off the exe it launches instead of being written
+    # into three checks. The three checks below named 1.0.147.8478, the l508d candidate, so any later pin would have failed all three
+    # on a build that was right - the same fault the pin block was fixed for, a gate that names one build's literal.
+    $probeCand=''
+    try{ $probeCand=[string]([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion }catch{ $probeCand='' }
+    if($probeCand -match '^\d+\.\d+\.\d+\.\d+'){ $probeCand=$Matches[0] }
+    if($probeCand.Length -eq 0){ Say "FAIL update-probe: the exe at [$exe] reported no ProductVersion, so this block has no build of its own to assert the round trip against and every version check below would be graded against nothing"; $script:fails++ }
+    else{ Say "DIAG update-probe: the build this run started reads [$probeCand] from its own ProductVersion, and the probe manifest is expected to offer 9.9.9.0"; }
     function RelaunchProbe($tag){
       $exited=$false; try{ $exited=$script:p.WaitForExit(90000) }catch{}
       if(-not $exited -and -not $script:p.HasExited){ Say "FAIL ${tag}: the app did not leave the file within 90 s, so the swap cannot complete"; $script:fails++; return $false }
@@ -2135,7 +2143,7 @@ if(Login 'owner' $pwOwner 'owner'){
       Say "DIAG updatestage: decision=[$($ust['decision'])] manifest_version=[$($ust['manifest_version'])] running=[$($ust['running'])] key=[$($ust['key'])] state=[$($ust['state'])] why=[$($ust['why'])]"
       Check ([string]$ust['decision'] -eq 'update') "updatestage: the probe manifest is offered as an update (decision=[$($ust['decision'])] why=[$($ust['why'])])"
       Check ([string]$ust['manifest_version'] -eq '9.9.9.0') "updatestage: it names the probe's version (manifest_version=[$($ust['manifest_version'])])"
-      Check ([string]$ust['running'] -eq '1.0.147.8478') "updatestage: it names the build that is running (running=[$($ust['running'])])"
+      Check ([string]$ust['running'] -eq $probeCand) "updatestage: it names the build that is running (running=[$($ust['running'])] expected=[$probeCand])"
       Check ([string]$ust['key'] -eq '64AD-DB21-68A8-9B98') "updatestage: the key it verified against is the pinned one (key=[$($ust['key'])])"
     }
     $uapA=StateCmd 'updateapply' '' 300
@@ -2146,7 +2154,7 @@ if(Login 'owner' $pwOwner 'owner'){
       $uap=UpKV $uapB 'updateapply='
       Say "DIAG updateapply: state=[$($uap['state'])] running_before=[$($uap['running_before'])] why=[$($uap['why'])] path=[$($uap['path'])]"
       Check ([string]$uap['state'] -eq 'swapped') "updateapply: the swap reported itself done (state=[$($uap['state'])] why=[$($uap['why'])])"
-      Check ([string]$uap['running_before'] -eq '1.0.147.8478') "updateapply: it swapped away from the build this run started (running_before=[$($uap['running_before'])])"
+      Check ([string]$uap['running_before'] -eq $probeCand) "updateapply: it swapped away from the build this run started (running_before=[$($uap['running_before'])] expected=[$probeCand])"
     }
     if(RelaunchProbe 'update-apply'){
       $env:POS_UPDATE_MANIFEST_URL=''
@@ -2173,7 +2181,7 @@ if(Login 'owner' $pwOwner 'owner'){
         $ab2V=''; $ab2K=''
         if($null -ne $ab2B){ $ab2KV=UpKV $ab2B 'about='; $ab2V=[string]$ab2KV['version']; $ab2K=[string]$ab2KV['key'] }
         Say "DIAG about after rollback: version=[$ab2V] key=[$ab2K]"
-        Check ($ab2V -eq '1.0.147.8478') "update-rollback: the running build is the candidate again (version=[$ab2V])"
+        Check ($ab2V -eq $probeCand) "update-rollback: the running build is the candidate again (version=[$ab2V] expected=[$probeCand])"
         Check ($ab2K -eq '64AD-DB21-68A8-9B98') "update-rollback: the pinned key is unchanged after the round trip (key=[$ab2K])"
       }
     }
