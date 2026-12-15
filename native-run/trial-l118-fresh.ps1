@@ -1835,16 +1835,15 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$dv3['shift'] -ne [string]$script:dShift1) "drawer-open: it is a new shift, not the one the run closed ([$($dv3['shift'])] vs closed [$script:dShift1])"
     }
   }
-  # ---- l507p (Main, 15 Dec): the shift bar, photographed ----
-  # The bar is SalesShiftPanel on the sale tab, and its ids are the app's own, read out of MainWindow.xaml at this pin:
-  # ShiftTitle, ShiftStatusLabel, OpenShiftButton, OpeningCash, CountedCash, CloseShiftButton, ShiftHandoverButton,
-  # ShiftNoteButton, DrawerExpenseAmount, DrawerExpenseReason, DrawerExpenseButton.
-  # Two harness errors are fixed here and both were mine. The first version named ShiftLabel, ShiftExpected and ShiftEq, which
-  # the app has never had, so it could not pass whatever the app did. The second looked for a tab called SalesTab and, when it
-  # found none, looked for the controls anyway and found 0 of 11 - because the app was not on the sale page at that moment and a
-  # tab's content is only in the tree while that tab is up. It now brings the sale page up the way the V7 steps already do
-  # (NavTo on the rail's own label), looks again, and only then decides. It runs last so that a navigation that halts cannot
-  # hide a later step.
+  # ---- l507r (Main, 15 Dec): the shift bar, photographed, and the picture itself checked ----
+  # The bar is SalesShiftPanel on the sale tab, and its ids are the app's own, read out of MainWindow.xaml at this pin.
+  # Three harness errors are fixed here and all three were mine. The first version named ShiftLabel, ShiftExpected and ShiftEq,
+  # which the app has never had. The second looked for a control called SalesTab, which does not exist either, so it never
+  # brought the sale page up and found 0 of 11. The third is the one that matters most: it would have called the bar present
+  # while it sat at y=1212 on a 1080 screen, because presence in the tree is not visibility on screen. So this step now
+  # (a) brings the sale page up through the rail the way the V7 steps do, (b) requires each of the four controls the bar
+  # cannot do without to be inside the window's own rectangle, and (c) after the picture is taken, reads the picture back and
+  # requires ink inside the bar's own box. A picture of a blank area fails, which is the whole point of taking it.
   $sbIds=@('ShiftTitle','ShiftStatusLabel','OpenShiftButton','OpeningCash','CountedCash','CloseShiftButton','ShiftHandoverButton','ShiftNoteButton','DrawerExpenseAmount','DrawerExpenseReason','DrawerExpenseButton')
   $sbRequired=@('ShiftStatusLabel','CloseShiftButton','ShiftNoteButton','DrawerExpenseButton')
   $sbScale=[string]$env:POS_DISPLAY_SCALE
@@ -1870,9 +1869,63 @@ if(Login 'owner' $pwOwner 'owner'){
     $script:fails++
   }
   else{
-    try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
-    Shot 'shiftbar'
-    Say "PASS shiftbar-picture: the shift bar was photographed at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present [$($sbFound -join ', ')]"
+    $wr=$main.Current.BoundingRectangle
+    Say "DIAG shiftbar: window x=$((SafeI $wr.X)) y=$((SafeI $wr.Y)) w=$((SafeI $wr.Width)) h=$((SafeI $wr.Height))"
+    $sbOutside=@(); $sbBoxL=[double]::MaxValue; $sbBoxT=[double]::MaxValue; $sbBoxR=[double]::MinValue; $sbBoxB=[double]::MinValue
+    foreach($sbId in $sbRequired){
+      $e=$null; try{ $e=ById $main $sbId 3 }catch{}
+      if(-not $e){ $sbOutside+=$sbId; Say "DIAG shiftbar: $sbId vanished between the scan and the visibility check"; continue }
+      $r=$e.Current.BoundingRectangle
+      $inWin=($r.Width -gt 0 -and $r.Height -gt 0 -and $r.X -ge $wr.X -and $r.Y -ge $wr.Y -and ($r.X+$r.Width) -le ($wr.X+$wr.Width) -and ($r.Y+$r.Height) -le ($wr.Y+$wr.Height))
+      Say "DIAG shiftbar: $sbId at $((SafeI $r.X)),$((SafeI $r.Y)) $((SafeI $r.Width))x$((SafeI $r.Height)) inside-window=[$(if($inWin){'yes'}else{'no'})]"
+      if(-not $inWin){ $sbOutside+=$sbId }
+      if($r.X -lt $sbBoxL){ $sbBoxL=$r.X }; if($r.Y -lt $sbBoxT){ $sbBoxT=$r.Y }
+      if(($r.X+$r.Width) -gt $sbBoxR){ $sbBoxR=$r.X+$r.Width }; if(($r.Y+$r.Height) -gt $sbBoxB){ $sbBoxB=$r.Y+$r.Height }
+    }
+    Say "DIAG shiftbar: the bar's own box is x=[$([int]$sbBoxL)] y=[$([int]$sbBoxT)] to x=[$([int]$sbBoxR)] y=[$([int]$sbBoxB)]"
+    if($sbOutside.Count -gt 0){
+      Say "FAIL shiftbar-visible: $($sbOutside.Count) of the four controls are in the tree but not inside the window's rectangle [$($sbOutside -join ', ')], so a picture of the window cannot show them and presence was being read as visibility"
+      $script:fails++
+    }
+    else{
+      try{ $sbLead=ById $main 'ShiftStatusLabel' 3; if($sbLead){ $sbLead.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 800 } }catch{ Say "INFO shiftbar: scrolling the bar into view threw [$($_.Exception.Message)]" }
+      Shot 'shiftbar'
+      $sbPng=Join-Path $OutDir 'shiftbar.png'
+      if(-not (Test-Path $sbPng)){ Say "FAIL shiftbar-picture: the screenshot step wrote no file at [$sbPng], so there is no picture to look at"; $script:fails++ }
+      else{
+        try{
+          Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+          $vs=[System.Windows.Forms.SystemInformation]::VirtualScreen
+          $img=[System.Drawing.Image]::FromFile($sbPng)
+          $bx=[int]([Math]::Max(0,$sbBoxL-$vs.Left)); $by=[int]([Math]::Max(0,$sbBoxT-$vs.Top))
+          $bw=[int]([Math]::Min($img.Width-$bx,$sbBoxR-$sbBoxL)); $bh=[int]([Math]::Min($img.Height-$by,$sbBoxB-$sbBoxT))
+          Say "DIAG shiftbar: picture [$sbPng] is $($img.Width)x$($img.Height); the bar's box in it is x=[$bx] y=[$by] w=[$bw] h=[$bh]"
+          if($bw -le 4 -or $bh -le 4){
+            Say "FAIL shiftbar-picture: the bar's box falls outside the picture (box x=[$bx] y=[$by] w=[$bw] h=[$bh] in a $($img.Width)x$($img.Height) image), so the picture cannot show the bar"
+            $script:fails++
+          }
+          else{
+            $bmp2=New-Object System.Drawing.Bitmap $img
+            $seen=@{}; $tot=0
+            for($py=$by; $py -lt ($by+$bh); $py+=3){
+              for($px=$bx; $px -lt ($bx+$bw); $px+=3){
+                $c=$bmp2.GetPixel($px,$py); $k="$($c.R),$($c.G),$($c.B)"; $seen[$k]=1; $tot++
+              }
+            }
+            $bmp2.Dispose(); $img.Dispose()
+            $distinct=$seen.Count
+            Say "DIAG shiftbar: inside the bar's box the picture holds $distinct distinct colours over $tot sampled pixels"
+            if($distinct -lt 6){
+              Say "FAIL shiftbar-picture: the picture shows $distinct distinct colours inside the bar's own box, which is a blank area and not the bar, so the overlap claim is still unseen"
+              $script:fails++
+            }
+            else{
+              Say "PASS shiftbar-picture: the shift bar is in the picture at scale [$sbScale] with $($sbFound.Count) of its $($sbIds.Count) controls present, all four required controls inside the window, and $distinct distinct colours inside its own box"
+            }
+          }
+        }catch{ Say "FAIL shiftbar-picture: the picture could not be read back to check it for ink: [$($_.Exception.Message)]"; $script:fails++ }
+      }
+    }
   }
 
   # ---- l506w/l507a: the swap on close, on a real Windows machine (opt-in: POS_UPDATE_SWAP_TEST=1) ----
