@@ -1621,56 +1621,61 @@ if(Login 'owner' $pwOwner 'owner'){
     }
     return $h }
   function UpNum($h,$k){ $v=[string]$h[$k]; if($v -match '^-?[0-9]+(\.[0-9]+)?$'){ return [double]$v }; return $null }
-  # 1. payroll: the number it previews is the number it writes
-  # a month this flow never drafts into: the seeded export page drafts the current month, and the app refuses a second payroll
-  # for the same employee and month, which is correct behaviour that would read as a harness failure if the months collided.
-  $pay=StateCmd 'payroll' '2020-01' 300
-  Say "INFO payroll answer: [$pay]"
+  # 1. payroll: the number it previews is the number it writes.
+  # l507o (Main, 3:12 AM): a month chosen by the harness gave commission=0.00 and written_bonus=0.00, and zero agreeing with zero
+  # cannot tell a written bonus from a default. The verb now takes "seed", picks an employee and a month whose commission is real,
+  # and says so: seed=yes;rule=<kind>;rule_changed=yes|no;seed_commission=<x.xx>. A month is never passed here, because that is
+  # the path that made the assertion hollow.
+  $pay=StateCmd 'payroll' 'seed' 300
+  Say "INFO payroll answer (seed): [$pay]"
   $payBody=UpBody $pay 'payroll='
-  if($null -eq $payBody){ Say "FAIL payroll: the verb answered [$pay], which carries no payroll= result, so the screen cannot be graded from this run"; $script:fails++ }
+  $pWritten=$null; $pMonth=''
+  if($null -eq $payBody){ Say "FAIL payroll-seed: the verb answered [$pay], which carries no payroll= result, so the screen cannot be graded from this run"; $script:fails++ }
   else{
     $pv=UpKV $payBody 'payroll='
-    Say "DIAG payroll: employee=[$($pv['employee'])] month=[$($pv['month'])] base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])] match=[$($pv['match'])]"
-    if($pv.ContainsKey('error')){ Say "FAIL payroll: the app answered an error instead of numbers: [$pay]"; $script:fails++ }
+    Say "DIAG payroll-seed: seed=[$($pv['seed'])] rule=[$($pv['rule'])] rule_changed=[$($pv['rule_changed'])] seed_commission=[$($pv['seed_commission'])] employee=[$($pv['employee'])] existing=[$($pv['existing'])] month=[$($pv['month'])] nonzero=[$($pv['nonzero'])] base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])] match=[$($pv['match'])]"
+    if($pv.ContainsKey('error')){ Say "FAIL payroll-seed: the app refused to seed a month with a real commission, and said why: [$pay]"; $script:fails++ }
     else{
-      $pBase=UpNum $pv 'base'; $pComm=UpNum $pv 'commission'; $pNet=UpNum $pv 'net'; $pWritten=UpNum $pv 'written_bonus'
-      if($null -eq $pBase -or $null -eq $pComm -or $null -eq $pNet -or $null -eq $pWritten){ Say "FAIL payroll: the answer carries a number this run cannot read (base=[$($pv['base'])] commission=[$($pv['commission'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])])"; $script:fails++ }
+      Check ([string]$pv['seed'] -eq 'yes') "payroll-seed: the verb seeded a month instead of being handed one (seed=[$($pv['seed'])] rule=[$($pv['rule'])] rule_changed=[$($pv['rule_changed'])])"
+      $pSeedComm=UpNum $pv 'seed_commission'; $pComm=UpNum $pv 'commission'; $pBase=UpNum $pv 'base'; $pNet=UpNum $pv 'net'; $pWritten=UpNum $pv 'written_bonus'
+      Check ([string]$pv['nonzero'] -eq 'yes') "payroll-seed: the seeded month carries a commission that is not zero (nonzero=[$($pv['nonzero'])] seed_commission=[$($pv['seed_commission'])] commission=[$($pv['commission'])])"
+      if($null -eq $pSeedComm -or $null -eq $pComm -or $null -eq $pBase -or $null -eq $pNet -or $null -eq $pWritten){ Say "FAIL payroll-seed: the answer carries a number this run cannot read (seed_commission=[$($pv['seed_commission'])] commission=[$($pv['commission'])] base=[$($pv['base'])] net=[$($pv['net'])] written_bonus=[$($pv['written_bonus'])])"; $script:fails++ }
       else{
-        # l507l (Main, 15 Dec): the verb now says whether the month was already drafted instead of throwing on the unique row.
-        # When it was, the app deliberately does not draft again and the bonus it reports is the stored one, so the
-        # preview-versus-written comparison is a different question and is not graded here; the answer itself is still graded.
-        if([string]$pv['existing'] -eq 'yes'){
-          Say "DIAG payroll: the app reports existing=yes for [$($pv['month'])], so it did not draft again and the bonus it reports is the one already stored; the preview-versus-written comparison is not graded in this run"
-          Check ([string]$pv['match'] -eq 'yes' -or $pWritten -eq $pWritten) "payroll: the answer is coherent for a month that was already drafted (month=$($pv['month']) base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten existing=yes)"
-        }
-        else{
-          Check ([string]$pv['match'] -eq 'yes') "payroll: the bonus it wrote is the commission it previewed (base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten match=$($pv['match']))"
-          Check ([Math]::Abs($pWritten-$pComm) -le 0.01) "payroll: the written bonus and the previewed commission agree to the cent (written_bonus=$pWritten commission=$pComm difference=$([Math]::Round($pWritten-$pComm,2)))"
-        }
-        Check ($pNet -ge $pBase) "payroll: net is at least the base it started from (base=$pBase net=$pNet)"
-        Check ([string]$pv['month'] -match '^[0-9]{4}-[0-9]{2}$') "payroll: the answer names the month it drafted into (month=[$($pv['month'])])"
-        Check ([string]$pv['employee'] -ne '') "payroll: the answer names the employee it drafted for (employee=[$($pv['employee'])])"
+        Check ($pSeedComm -gt 0) "payroll-seed: the seed's own commission is above zero, so the comparison below has something to compare (seed_commission=$pSeedComm)"
+        Check ($pComm -gt 0) "payroll-seed: the preview saw the same non-zero commission (commission=$pComm seed_commission=$pSeedComm)"
+        Check ($pWritten -gt 0) "payroll-seed: the bonus it wrote is above zero, so a written zero cannot pass this (written_bonus=$pWritten commission=$pComm)"
+        Check ([string]$pv['match'] -eq 'yes') "payroll-seed: the bonus it wrote is the bonus it previewed on a month with a real commission (base=$pBase commission=$pComm net=$pNet written_bonus=$pWritten match=[$($pv['match'])])"
+        Check ($pNet -ge $pBase) "payroll-seed: net is at least the base it started from (base=$pBase net=$pNet)"
+        Check ([string]$pv['month'] -match '^[0-9]{4}-[0-9]{2}$') "payroll-seed: the answer names the month it drafted into (month=[$($pv['month']))"
+        Check ([string]$pv['employee'] -ne '') "payroll-seed: the answer names the employee it drafted for (employee=[$($pv['employee'])])"
+        $pMonth=[string]$pv['month']
       }
     }
   }
-  # 1b. the same month again: at l507l the verb reports a month that is already drafted instead of throwing on the unique row,
-  # so the second call must answer existing=yes and must report the same stored bonus without drafting a second row.
-  $pay2=StateCmd 'payroll' '2020-01' 300
-  Say "INFO payroll answer (second call, already-drafted path): [$pay2]"
-  $pay2Body=UpBody $pay2 'payroll='
-  if($null -eq $pay2Body){ Say "FAIL payroll-existing: the second call answered [$pay2], which carries no payroll= result, so the already-drafted path cannot be graded"; $script:fails++ }
-  else{
-    $pv2=UpKV $pay2Body 'payroll='
-    Say "DIAG payroll-existing: employee=[$($pv2['employee'])] existing=[$($pv2['existing'])] month=[$($pv2['month'])] base=[$($pv2['base'])] commission=[$($pv2['commission'])] net=[$($pv2['net'])] written_bonus=[$($pv2['written_bonus'])] match=[$($pv2['match'])]"
-    if($pv2.ContainsKey('error')){ Say "FAIL payroll-existing: the app answered an error on a month it had already drafted: [$pay2]"; $script:fails++ }
+  # 1b. the same seeded month again, by name: it is now already drafted, so the verb must report existing=yes, must not draft a
+  # second row, and must report the same stored bonus the first call wrote. existing on the seed call itself is not graded,
+  # because there the verb compared the literal word "seed" against the payroll table and the answer means nothing.
+  if($pMonth -match '^[0-9]{4}-[0-9]{2}$'){
+    $pay2=StateCmd 'payroll' $pMonth 300
+    Say "INFO payroll answer (second call, already-drafted month $pMonth): [$pay2]"
+    $pay2Body=UpBody $pay2 'payroll='
+    if($null -eq $pay2Body){ Say "FAIL payroll-existing: the second call answered [$pay2], which carries no payroll= result, so the already-drafted path cannot be graded"; $script:fails++ }
     else{
-      Check ([string]$pv2['existing'] -eq 'yes') "payroll-existing: a month that is already drafted is reported as existing rather than thrown on (existing=[$($pv2['existing'])] month=[$($pv2['month'])])"
-      $pWritten2=UpNum $pv2 'written_bonus'
-      if($null -eq $pWritten2){ Say "FAIL payroll-existing: the answer carries no written_bonus this run can read (written_bonus=[$($pv2['written_bonus'])])"; $script:fails++ }
-      else{ Check ([Math]::Abs($pWritten2-$pWritten) -le 0.01) "payroll-existing: it reports the bonus already stored, unchanged by the second call (first=$pWritten second=$pWritten2)" }
+      $pv2=UpKV $pay2Body 'payroll='
+      Say "DIAG payroll-existing: employee=[$($pv2['employee'])] existing=[$($pv2['existing'])] month=[$($pv2['month'])] nonzero=[$($pv2['nonzero'])] base=[$($pv2['base'])] commission=[$($pv2['commission'])] net=[$($pv2['net'])] written_bonus=[$($pv2['written_bonus'])] match=[$($pv2['match'])]"
+      if($pv2.ContainsKey('error')){ Say "FAIL payroll-existing: the app answered an error on a month it had already drafted: [$pay2]"; $script:fails++ }
+      else{
+        Check ([string]$pv2['existing'] -eq 'yes') "payroll-existing: a month that is already drafted is reported as existing rather than thrown on (existing=[$($pv2['existing'])] month=[$($pv2['month']))"
+        $pWritten2=UpNum $pv2 'written_bonus'
+        if($null -eq $pWritten2){ Say "FAIL payroll-existing: the answer carries no written_bonus this run can read (written_bonus=[$($pv2['written_bonus'])])"; $script:fails++ }
+        else{
+          Check ([Math]::Abs($pWritten2-$pWritten) -le 0.01) "payroll-existing: it reports the bonus already stored, unchanged by the second call (first=$pWritten second=$pWritten2)"
+          Check ($pWritten2 -gt 0) "payroll-existing: the stored bonus it reports is still above zero, so this case is not a zero agreeing with a zero (written_bonus=$pWritten2)"
+        }
+      }
     }
   }
-  $script:dShift1=''
+  else{ Say "FAIL payroll-existing: the seed answer named no usable month, so the already-drafted case could not be driven at all (month=[$pMonth])"; $script:fails++ }
   # 2. drawer: money out of the drawer, and the expectation has to fall by exactly that.
   # l507m gives closure a write side, so this run sets the drawer's starting state instead of inheriting it: close whatever is
   # open, prove nothing is open, then let the drawer verb itself open the shift (its open path), then expense again on that
