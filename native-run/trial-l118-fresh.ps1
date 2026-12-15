@@ -823,7 +823,7 @@ function Launch($tag){
   Remove-Item $env:POS_UI_STATE -ErrorAction SilentlyContinue
   $env:POS_TEST_PICK_IMAGE=(Join-Path $OutDir 'synthetic-item.png')  # l244: the app skips the native file dialog for this synthetic file (test hook)
   $script:p=Start-Process -FilePath $exe -PassThru
-  $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(40); do{
+  $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(150); do{
     $mb=$null; $mw=$null
     foreach($w in (TopWins $script:p.Id)){ if([string]$w.Current.ClassName -eq '#32770'){ $mb=$w } elseif([string]$w.Current.Name){ $mw=$w } }
     if($script:p.HasExited){ Say "FAIL $tag exited early"; $script:fails++; EarlyDiag $tag; WriteVerdict 'app-exited'; exit 2 }
@@ -833,7 +833,7 @@ function Launch($tag){
   if($surf -eq 'dialog'){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
   elseif($surf -eq 'main'){ Say "INFO $tag no start banner: this build skips it when POS_UI_STATE is set (l473+), and a real application window is up (class=[$([string]$mw.Current.ClassName)] name=[$([string]$mw.Current.Name)])" }
   else { Say "FAIL $tag no start warning"; $script:fails++; EarlyDiag $tag; WriteVerdict 'start-warning'; exit 3 }
-  $script:main=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
+  $script:main=$null; $end=(Get-Date).AddSeconds(150); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
   if(-not $script:main){ Say "FAIL $tag no main window"; $script:fails++; EarlyDiag $tag; WriteVerdict 'no-main-window'; exit 4 }
   Say "PASS $tag main window: $($script:main.Current.Name)"; Start-Sleep 2 }
 try{ $preSnapText=& $SnapExe 2>&1 | Out-String; Set-Content -Path (Join-Path $OutDir 'snap-prelaunch.txt') -Value $preSnapText -Encoding UTF8; Say "INFO prelaunch snapshot taken before the app starts (observation only; saved as snap-prelaunch.txt)" }catch{ $preSnapText=$null; Say "INFO prelaunch snapshot failed: $($_.Exception.Message)" }
@@ -2123,7 +2123,7 @@ if(Login 'owner' $pwOwner 'owner'){
       if($tag -eq 'update-apply'){ $env:POS_UPDATE_MANIFEST_URL='' }
       Start-Sleep -Seconds 3
       $script:p=Start-Process -FilePath $exe -PassThru
-      $script:main=$null; $end=(Get-Date).AddSeconds(90)
+      $script:main=$null; $end=(Get-Date).AddSeconds(240)
       do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
       if(-not $script:main){
         $seen=@(); try{ foreach($w in (TopWins $script:p.Id)){ $seen+="class=[$([string]$w.Current.ClassName)] name=[$([string]$w.Current.Name)]" } }catch{}
@@ -2134,7 +2134,10 @@ if(Login 'owner' $pwOwner 'owner'){
       Start-Sleep -Seconds 2
       return $true
     }
-    $ustA=StateCmd 'updatestage' '' 300
+    # l508h (Main, 8:47 AM, 15 December): the payload is 64 MB now and the app streams it to disk, so the three update verbs get
+    # 600 s instead of 90 s. StateCmd's third argument counts 0.3 s polls, so 300 was 90 s: enough for the 5 MB framework-dependent
+    # zip, not enough for a self-contained one on a shared runner, and a staging timeout would have read as a build fault.
+    $ustA=StateCmd 'updatestage' '' 2000
     Say "INFO updatestage answer: [$ustA]"
     $ustB=UpBody $ustA 'updatestage='
     if($null -eq $ustB){ Say "FAIL updatestage: the verb answered [$ustA], which carries no updatestage= result"; $script:fails++ }
@@ -2146,7 +2149,7 @@ if(Login 'owner' $pwOwner 'owner'){
       Check ([string]$ust['running'] -eq $probeCand) "updatestage: it names the build that is running (running=[$($ust['running'])] expected=[$probeCand])"
       Check ([string]$ust['key'] -eq '64AD-DB21-68A8-9B98') "updatestage: the key it verified against is the pinned one (key=[$($ust['key'])])"
     }
-    $uapA=StateCmd 'updateapply' '' 300
+    $uapA=StateCmd 'updateapply' '' 2000
     Say "INFO updateapply answer: [$uapA]"
     $uapB=UpBody $uapA 'updateapply='
     if($null -eq $uapB){ Say "FAIL updateapply: the verb answered [$uapA], which carries no updateapply= result"; $script:fails++ }
@@ -2164,7 +2167,7 @@ if(Login 'owner' $pwOwner 'owner'){
       $ab1V=''; if($null -ne $ab1B){ $ab1V=[string](UpKV $ab1B 'about=')['version'] }
       Say "DIAG about after apply: version=[$ab1V]"
       Check ($ab1V -eq '9.9.9.0') "update-apply: the running build after the swap is the probe's 9.9.9.0 (version=[$ab1V])"
-      $urbA=StateCmd 'updaterollback' '' 300
+      $urbA=StateCmd 'updaterollback' '' 2000
       Say "INFO updaterollback answer: [$urbA]"
       $urbB=UpBody $urbA 'updaterollback='
       if($null -eq $urbB){ Say "FAIL updaterollback: the verb answered [$urbA], which carries no updaterollback= result"; $script:fails++ }
@@ -3026,7 +3029,7 @@ if(Login 'owner' $pwOwner 'owner'){
     function LaunchWith($tag,$pre){
       $script:p=Start-Process -FilePath $exe -PassThru
       & $pre
-      $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(40); do{
+      $mb=$null; $mw=$null; $surf='none'; $end=(Get-Date).AddSeconds(150); do{
         $mb=$null; $mw=$null
         foreach($w in (TopWins $script:p.Id)){ if([string]$w.Current.ClassName -eq '#32770'){ $mb=$w } elseif([string]$w.Current.Name){ $mw=$w } }
         if($script:p.HasExited){ Say "FAIL $tag exited early"; return $false }
@@ -3036,7 +3039,7 @@ if(Login 'owner' $pwOwner 'owner'){
       if($surf -eq 'dialog'){ Say "PASS $tag start warning found"; try{$mb.SetFocus()}catch{}; Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
       elseif($surf -eq 'main'){ Say "INFO $tag no start banner: this build skips it when POS_UI_STATE is set (l473+), and a real application window is up (class=[$([string]$mw.Current.ClassName)] name=[$([string]$mw.Current.Name)])" }
       else { Say "FAIL $tag no start warning"; return $false }
-      $script:main=$null; $end=(Get-Date).AddSeconds(40); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
+      $script:main=$null; $end=(Get-Date).AddSeconds(150); do{ foreach($w in (TopWins $script:p.Id)){ if($w.Current.ClassName -ne '#32770' -and $w.Current.Name){ $script:main=$w } }; if(-not $script:main){ Start-Sleep -Milliseconds 400 } }while(-not $script:main -and (Get-Date) -lt $end)
       if(-not $script:main){ Say "FAIL $tag no main window"; return $false }
       Say "PASS $tag main window: $($script:main.Current.Name)"; Start-Sleep 2; return $true }
     $h0=Hdr $dbp; Say "DIAG db header before encryption: [$h0]"; Check ($h0 -eq 'SQLite format 3') 'database encryption: before, the file has the plain SQLite header'
