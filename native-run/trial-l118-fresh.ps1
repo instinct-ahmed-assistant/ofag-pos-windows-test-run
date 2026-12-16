@@ -1519,7 +1519,10 @@ function LayoutSweep($lt){
           $sb2=[double]$sch.search_top + [double]$sch.search_h
           Check ($sb2 -le [double]$sch.viewport) "layout ${lt}: the sale search box is fully on screen without scrolling (box $($sch.search_top) to $sb2 px in a $($sch.viewport) viewport)"
         } else { Say "NOTEXECUTED layout ${lt}: the record carries no search_h, so whether the search box is wholly on screen cannot be read on this build" }
-        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px of $($ct.grid_height), list top $($stk.top) px, at-rest rows $rowsAtRest, rows when scrolled $rowsShown, search box on screen $($sch.search_on)"
+        $hr=0.0; try{ $hr=[double]$sch.header_real }catch{}
+        $rr=0.0; try{ $rr=[double]$sch.row_real }catch{}
+        $gv=0.0; try{ $gv=[double]$sch.grid_visible_px }catch{}
+        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px of $($ct.grid_height), list top $($stk.top) px, $gv px of the list on screen with a drawn header of $hr px and rows of $rr px, at-rest rows $rowsAtRest, rows when scrolled $rowsShown, search box on screen $($sch.search_on)"
       } else { Say "NOTEXECUTED layout ${lt}: the record carries no sales_stock or sales_search block, so the sale page geometry cannot be read on this build" }
     }
     # l509r (Main, 10:34 AM, 16 December): a pharmacy sells things with no barcode to hand - a cream the customer brings in, a box whose
@@ -1547,6 +1550,28 @@ function LayoutSweep($lt){
           Shot 'l509r-name-search'
         } catch { $detail="the name search threw: $($_.Exception.Message)" }
         Check $ok "layout ${lt}: typing a product name brings at least one matching row fully on screen with no scroll command from the run ($detail)"
+        # l510u (Main, 7:22 PM, 16 December): the cashier's sequence continues - he adds the line he just found, and at that moment the total and the save button
+        # must be in front of him without him scrolling back up. No scroll command from the run, and the same shape as the typing assertion above.
+        try{
+          $gA=Pick 'StockGrid' 5
+          if($gA){
+            $firstA=@($gA.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
+            if($firstA.Count -gt 0){ try{ $firstA[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }catch{} }
+            [void](PressId $main 'AddCartButton' 'l510u-add-after-search')
+            Start-Sleep -Milliseconds 1400
+            $mdA=FindModal
+            if($mdA){ Say "INFO l510u: adding the found row opened a dialog: [$((@(WinBoxStatics $mdA) -join ' / '))]"; try{ foreach($kA in @($mdA.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$kA.Current.Name -match '^&?\s*موافق$')){ $kA.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break } } }catch{}; Start-Sleep -Milliseconds 1200 }
+            $mrA=$main.Current.BoundingRectangle
+            $payOk=$false; $payWhy='the save button was not found'
+            $pay=Pick 'Pay' 5
+            if($pay){ $brP=$pay.Current.BoundingRectangle; $payOk=((-not [bool]$pay.Current.IsOffscreen) -and ($brP.Top -ge $mrA.Top) -and ($brP.Bottom -le $mrA.Bottom) -and ($brP.Height -gt 20)); $payWhy="save button $([int]$brP.Top) to $([int]$brP.Bottom) in a window $([int]$mrA.Top) to $([int]$mrA.Bottom), on screen $(-not [bool]$pay.Current.IsOffscreen)" }
+            $totOk=$false; $totWhy='the total was not found'
+            $tot=Pick 'TotalLabel' 5
+            if($tot){ $brT=$tot.Current.BoundingRectangle; $totOk=((-not [bool]$tot.Current.IsOffscreen) -and ($brT.Top -ge $mrA.Top) -and ($brT.Bottom -le $mrA.Bottom)); $totWhy="total $([int]$brT.Top) to $([int]$brT.Bottom), on screen $(-not [bool]$tot.Current.IsOffscreen)" }
+            Shot 'l510u-after-add-line'
+            Check ($payOk -and $totOk) "layout ${lt}: after adding the found line the total and the save button are on screen with no scroll command from the run ($payWhy; $totWhy)"
+          } else { Say "NOTEXECUTED layout ${lt}: the stock list was not found after the search, so the add-a-line case could not run" }
+        } catch { Check $false "layout ${lt}: the add-a-line case threw: $($_.Exception.Message)" }
         try{ $sb.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 600 }catch{}
       }
     }
