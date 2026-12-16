@@ -1972,7 +1972,7 @@ if(Login 'owner' $pwOwner 'owner'){
       $sb=Pick 'InvSearchBox' 5; if($sb){ [void](& $setvB $sb 'Synthetic Slow B' 'search box'); Start-Sleep 2 }
       $brow=$null; foreach($r in @(RowsIn $main 'ProductGrid')){ if(@(RowCells $r) -ccontains 'Synthetic Slow B'){ $brow=$r; break } }
       if(-not $brow){ Say 'NOTEXECUTED bonus units: Synthetic Slow B row not found'; GridDump $main 'ProductGrid' 'bonus-products' } else {
-        $cb0=@(RowCells $brow); $before=$(if($cb0.Count -ge 5){ $cb0[2] } elseif($cb0.Count -eq 4){ $cb0[1] } else { $null }); Say "DIAG bonus: product row cells ($($cb0.Count)): $($cb0 -join ' | ')"
+        $cb0=@(RowCells $brow); $before=$(if($cb0.Count -ge 6){ $cb0[3] } elseif($cb0.Count -ge 5){ $cb0[2] } else { $null }); Say "DIAG bonus: product row cells ($($cb0.Count)): $($cb0 -join ' | ')"
         $sel=$false; try{ $brow.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{}; if(-not $sel){ [void](ClickRow $brow $false) }; Start-Sleep 1
         $ok=$true
         foreach($pair in @(@('LotNumber','BONUS-L1'),@('ReceiveQuantity','10'),@('UnitCost','12'),@('BonusUnits','2'),@('SupplierName','Synthetic Supplier'))){ $f=Pick $pair[0] 5; if($f){ if(-not (& $setvB $f $pair[1] $pair[0])){ $ok=$false } } else { Say "FAIL bonus: field $($pair[0]) not found"; $script:fails++; $ok=$false } }
@@ -1986,7 +1986,7 @@ if(Login 'owner' $pwOwner 'owner'){
           Start-Sleep 3
           $mm=FindModal; if($mm){ Say "INFO bonus: a dialog opened: title=[$($mm.Current.Name)] text=[$((@(WinBoxStatics $mm)) -join ' / ')]"; [void](ModalDismiss 'bonus-dialog') }
           Shot '75-bonus-after-receive'; Say "INFO bonus: status = [$(ValTxt 'StatusLabel')]"
-          $after=$null; foreach($r in @(RowsIn $main 'ProductGrid')){ if(@(RowCells $r) -ccontains 'Synthetic Slow B'){ $ca0=@(RowCells $r); $after=$(if($ca0.Count -ge 5){ $ca0[2] } elseif($ca0.Count -eq 4){ $ca0[1] } else { $null }); Say "DIAG bonus: product row cells after ($($ca0.Count)): $($ca0 -join ' | ')"; break } }
+          $after=$null; foreach($r in @(RowsIn $main 'ProductGrid')){ if(@(RowCells $r) -ccontains 'Synthetic Slow B'){ $ca0=@(RowCells $r); $after=$(if($ca0.Count -ge 6){ $ca0[3] } elseif($ca0.Count -ge 5){ $ca0[2] } else { $null }); Say "DIAG bonus: product row cells after ($($ca0.Count)): $($ca0 -join ' | ')"; break } }
           Say "INFO bonus: stock units before=[$before] after=[$after]"
           $okn=$false; try{ $okn=([long]$after -eq ([long]$before + 12)) }catch{}
           if($null -eq $before -or $null -eq $after){ Say 'NOTEXECUTED bonus units: stock column not visible in the grid (3 cells), stock delta not read' } else { Check $okn 'bonus units: receiving 10 paid + 2 free raised the stock by exactly 12' }
@@ -2491,7 +2491,13 @@ $closedGateList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) 
 # here. Half one: an expense larger than the drawer is refused and the refusal names the drawer. Half two: one it can afford is recorded, the
 # shift line on the sale screen moves by exactly that amount, and the close confirmation carries the same expected figure and a zero difference.
 try{
-  if(NavTo @('البيع','Sales') 'l509h-sales' 'StockGrid'){
+  # l509h: the earlier steps sign out and back in many times, and the first version of this block halted the run on a rail item that was not
+  # there because the app was sitting on the login form. The app is put back to a signed-in state first, and if it cannot be, the step says so
+  # and the run keeps going instead of halting on a screen this step needs and nothing else does.
+  [void](ReLogin 'l509h drawer')
+  $tbOk=ById $main 'Tabs' 2
+  if(-not $tbOk){ Say 'NOTEXECUTED l509h drawer: the app is not on a signed-in screen, so the drawer step could not run'; }
+  elseif(NavTo @('البيع','Sales') 'l509h-sales' 'StockGrid'){
     $more=Pick 'ShiftMoreButton' 3
     if($more){ try{ if(-not $more.Current.IsOffscreen){ $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP l509h pressed ShiftMoreButton (the «المزيد» toggle on a short window)'; Start-Sleep -Milliseconds 900 } else { Say 'INFO l509h the «المزيد» button is present but off screen' } }catch{ Say "WARN l509h could not press ShiftMoreButton: $($_.Exception.Message)" } }
     else { Say 'INFO l509h no «المزيد» button on this window: a tall window shows the second row already' }

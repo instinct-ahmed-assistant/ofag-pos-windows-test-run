@@ -50,6 +50,24 @@ jobs:
           "If the link moves, this run fails at pre-flight and says so instead of photographing a build nobody can download."
           "This repository carries the harness only: no src/ tree, no regression/ tree. The app is not built here and cannot be."
           "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
+      - name: 'Pin the build: refuse to walk through anything but the newest published build'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag='${{ github.event.inputs.tag }}'
+          $rel=Invoke-RestMethod -Uri 'https://api.github.com/repos/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases?per_page=20' -Headers @{ Authorization = "token $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $pub=@($rel | Where-Object { -not $_.draft } | Sort-Object { [datetime]$_.created_at } -Descending)
+          if($pub.Count -eq 0){ throw 'no published release found, so the newest build cannot be established' }
+          $newest=$pub[0].tag_name
+          if([string]::IsNullOrWhiteSpace($tag)){
+            "PIN: no tag given, so this run tests the fixed link the owner clicks. Newest published build is $newest."
+          } elseif($tag -ne $newest){
+            throw "PIN: this run would walk through $tag, but the newest published build is $newest. A walkthrough against an older build spends half an hour and teaches nothing, so it stops here."
+          } else {
+            "PIN: walking through $tag, which is the newest published build."
+          }
       - name: Fetch exactly what the fixed link gives the owner
         shell: pwsh
         run: |
