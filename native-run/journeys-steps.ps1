@@ -746,14 +746,15 @@ function JnBalanceSheet(){
     Say "DIAG journeys balance: amounts as drawn: $((@($amt.Keys | Sort-Object | ForEach-Object { "$_=$($amt[$_])" })) -join ' ; ')"
     $stock=$null; $cash=$null; $credit=$null; $assets=$null; $supplier=$null; $liab=$null; $net=$null; $expired=$null
     foreach($k in $amt.Keys){
-      if($k -match 'STOCK_AT_COST|تكلفة المخزون'){ $stock=$amt[$k] }
-      elseif($k -match 'EXPIRED'){ $expired=$amt[$k] }
-      elseif($k -match 'CASH_IN_DRAWERS|النقد'){ $cash=$amt[$k] }
-      elseif($k -match 'CUSTOMER_CREDIT|مديونية العملاء'){ $credit=$amt[$k] }
+      # l510y: matched on the code or on the Arabic word the sheet draws, so the same check reads a build that still shows codes and a build that shows words.
+      if($k -match 'EXPIRED|منتهي الصلاحية'){ $expired=$amt[$k] }
+      elseif($k -match 'STOCK_AT_COST|المخزون بالتكلفة'){ $stock=$amt[$k] }
+      elseif($k -match 'CASH_IN_DRAWERS|النقد في الأدراج'){ $cash=$amt[$k] }
+      elseif($k -match 'CUSTOMER_CREDIT|مستحق على العملاء'){ $credit=$amt[$k] }
       elseif($k -match 'TOTAL_ASSETS|إجمالي الأصول'){ $assets=$amt[$k] }
-      elseif($k -match 'SUPPLIER_OWED|المستحق للموردين'){ $supplier=$amt[$k] }
+      elseif($k -match 'SUPPLIER_OWED|مستحق للموردين'){ $supplier=$amt[$k] }
       elseif($k -match 'TOTAL_LIABILITIES|إجمالي الالتزامات'){ $liab=$amt[$k] }
-      elseif($k -match 'NET_WORTH|صافي'){ $net=$amt[$k] } }
+      elseif($k -match 'NET_WORTH|صافي حقوق الملكية'){ $net=$amt[$k] } }
     if(($null -eq $stock) -or ($null -eq $cash) -or ($null -eq $credit) -or ($null -eq $assets) -or ($null -eq $supplier) -or ($null -eq $liab) -or ($null -eq $net)){ Say 'FAIL journeys balance: the eight named lines are not all on the sheet, so the arithmetic could not be checked'; $script:fails++ }
     else{
       $sum=[math]::Round($stock+$cash+$credit,2)
