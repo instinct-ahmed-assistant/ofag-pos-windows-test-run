@@ -1412,6 +1412,33 @@ function LayoutSweep($lt){
             Check ($focused -and $onscreen) "l509r: after scanning $code the barcode field is still on screen and still holds the keyboard focus, so the next item can be scanned without touching the mouse (on screen $onscreen, focused $focused, cart lines $($crNow.Count))"
           }
         }
+        # l509s (Main, 10:05 AM, 16 December): the picker path. A scan picks the nearest-expiry batch by itself and opens nothing, which is what the
+        # rhythm needs; the picker appears when a cashier adds a selected row without a barcode, and that is the one path where the focus could be
+        # lost unnoticed. This presses add on a selected row, answers the picker if it opens, and requires the barcode field to hold the focus again.
+        $pg2=Pick 'StockGrid' 5
+        $picked='no picker'
+        if($pg2){
+          $first=@($pg2.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
+          if($first.Count -gt 0){ try{ $first[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }catch{} }
+          $sc3=Pick 'ScanCode' 4
+          if($sc3){ try{ [void](& { param($e) $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('') } $sc3) }catch{} }
+          [void](PressId $main 'AddCartButton' 'l509s-add-selected')
+          Start-Sleep -Milliseconds 1200
+          $md2=FindModal
+          if($md2){
+            $mt2=(@(WinBoxStatics $md2) -join ' / '); Say "INFO l509s: adding a selected row opened a dialog: [$mt2]"
+            try{ foreach($k in @($md2.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$k.Current.Name -match '^&?\s*موافق$')){ $k.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break } } }catch{}
+            Start-Sleep -Milliseconds 1200
+            $picked='picker answered'
+          }
+        }
+        $focused3=$false; $onscreen3=$false
+        try{ $sc4=Pick 'ScanCode' 3; if($sc4){ $focused3=[bool]$sc4.Current.HasKeyboardFocus; $onscreen3=(-not [bool]$sc4.Current.IsOffscreen) } }catch{}
+        if($picked -eq 'picker answered'){
+          Check ($focused3 -and $onscreen3) "l509s: after the batch picker was answered the barcode field is on screen and holds the keyboard focus again, so a basket can still be scanned without the mouse (on screen $onscreen3, focused $focused3)"
+        } else {
+          Say 'NOTEXECUTED l509s: adding a selected row opened no batch picker on this data, so the picker path was not exercised and is not a pass'
+        }
         Say "INFO l509r: the cart holds $added line(s) before the sweep"
         Check ($added -ge 3) "l509r: the cart holds three receipt lines before the sweep measures the sale page (found $added)"
         Shot 'l509r-three-items-in-cart'
