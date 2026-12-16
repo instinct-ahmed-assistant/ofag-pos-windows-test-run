@@ -86,7 +86,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha b1027a25558b9145fdd6be19843de20478494c87720305ad50ae9006a5217520 -ExpectExeSha 13d411ffe2389399c50791d9268bedeac2f2299cb945b5a7508a1c5646575f05 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha b1027a25558b9145fdd6be19843de20478494c87720305ad50ae9006a5217520 -ExpectExeSha 13d411ffe2389399c50791d9268bedeac2f2299cb945b5a7508a1c5646575f05 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict from the evidence directory into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh

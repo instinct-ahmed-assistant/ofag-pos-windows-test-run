@@ -170,7 +170,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       # l504k gate (Main, 1:20 AM): record_failures is a hard gate. The script reads the sweep record, fails closed on a
       # missing record, an unparseable one, a missing field or no path at all, and runs its own both-ways selftest on every
       # invocation so the proof it can fail is in the log without anyone asking. It is PowerShell and has no PowerShell in
@@ -205,7 +205,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-v7') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'V7 exports: the workbooks this run read row 1 from, uploaded so a header that does not match is a file to open and not a sentence'
         if: matrix.scale == 100 && !cancelled()
         uses: actions/upload-artifact@v5
@@ -242,7 +242,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: 'l451 forced failure: the automatic backup on the app''s own five-minute tick (POS_SLICE_L451_BACKUP), both scales'
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -266,7 +266,7 @@ jobs:
           } else {
             Write-Host "INFO no trial data directory to clear: $trialDir"
           }
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-l504x-TRIAL-candidate-win-x64-e96aa179.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-l451-backup') -ExpectZipSha 2fa019a15d3fa8f051dd1ecbf287d15896acff3b49573b75d54c8ff24f22b8e0 -ExpectExeSha e96aa1792e2b68890dc91f1e9b38426f9d305788e039c866368efa44c4dadf0c -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - uses: actions/upload-artifact@v5
         if: always()
         with:
