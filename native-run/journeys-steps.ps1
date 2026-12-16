@@ -521,7 +521,12 @@ function JnCashierFlow(){
                   if($bv -cne $av){ $chgH+=$hk; $chgB+=$bv; $chgA+=$av } }
                 $chgTxt=@(); for($k=0;$k -lt $chgH.Count;$k++){ $chgTxt+=("[{0}: [{1}] -> [{2}]]" -f $chgH[$k],$chgB[$k],$chgA[$k]) }
                 Say "DIAG journeys shift list: cells that differ in the closed row = $(if($chgTxt.Count){ $chgTxt -join ' ; ' } else { '(none)' })"
-                Check ($chgH.Count -eq 1) "journeys cashier: exactly one cell of the closed row differs from what the row showed before the close, the actual balance; changed $($chgH.Count) $(if($chgTxt.Count){ $chgTxt -join ' ; ' } else { '(none)' }); columns not shown after the close are not counted here [$($gone -join ' | ')]"
+                # l510x (Main, 9:17 PM, 16 December): this rule was written when the closing time was not a cell of the closed row, and on the shipped build it is one: closing
+                # the shift fills the end-time column. The rule now names the two cells a close may change - the actual balance, which must change, and the end time, which the
+                # close itself fills - and fails on any third cell, so a wrong column still cannot pass by hiding among legitimate ones.
+                $allowed=@('الرصيد الفعلي','نهاية')
+                $unexpected=@($chgH | Where-Object { $allowed -notcontains $_ })
+                Check (($chgH -contains 'الرصيد الفعلي') -and ($unexpected.Count -eq 0)) "journeys cashier: the closed row changes only the actual balance and the end time the close fills, and the actual balance does change; changed $($chgH.Count) $(if($chgTxt.Count){ $chgTxt -join ' ; ' } else { '(none)' }); unexpected [$($unexpected -join ' | ')]; columns not shown after the close are not counted here [$($gone -join ' | ')]"
                 if($chgH.Count -eq 1){
                   $cv=JnNum $chgA[0]
                   Check (($chgH[0] -eq 'الرصيد الفعلي') -and ($null -ne $cv) -and ($cv -eq $want)) "journeys cashier: the cell that changed is the actual balance and it now holds the counted amount $want, replacing the placeholder it showed before the count (column [$($chgH[0])], before [$($chgB[0])], after [$($chgA[0])])" }

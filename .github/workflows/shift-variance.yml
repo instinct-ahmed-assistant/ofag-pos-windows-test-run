@@ -74,7 +74,9 @@ jobs:
         timeout-minutes: 45
         env:
           POS_JOURNEYS_ONLY: '1'
-          POS_FORCE_SIZE: ${{ inputs.size }}
+          # l510x: no forced size. The journey's own viewport check reads the window client rect and the scroller rect, and a forced 1366x768 window on a 1920x1080
+          # desktop left them in two coordinate spaces that never intersected, which the run reported as a harness measurement fault. The app's own size is the one it opens at.
+          POS_FORCE_SIZE: ''
         run: |
           ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-variance') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict into the run summary (first, so the first line anyone reads is the state)
