@@ -47,6 +47,9 @@ jobs:
           $got=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
           if($got -ne '${{ github.event.inputs.zip_sha }}'){ throw "zip sha256 mismatch: got $got" }
           "PASS zip sha256 matches ($got)"
+      - name: 'Display: 1920x1080 at this scale, so a window can be asked for a real size'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale ${{ matrix.scale }}
       - name: Parse gate
         shell: pwsh
         run: ./native-run/parse-gate.ps1 -Files (Get-ChildItem ./native-run -Filter *.ps1 -File | ForEach-Object { './native-run/' + $_.Name })
