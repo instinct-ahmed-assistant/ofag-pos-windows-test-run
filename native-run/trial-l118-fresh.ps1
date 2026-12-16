@@ -309,6 +309,13 @@ function EnsureRailVisible($el,$tag,$labels){
   $v=if($cont){ $cont.Current.BoundingRectangle } else { $null }
   Say "DIAG rail $tag before any scroll: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $v) offset=$(RailOffset $sp)"
   if(RailInside $el $cont){ Say "DIAG rail $tag item is fully inside the rail viewport; no scroll needed"; return $el }
+  # l510y (Main, 1:09 AM, 17 December): the first thing tried is now what a person does with a keyboard: put focus on the item and let the framework bring it
+  # into view. That is deterministic where a scroll offset is a measurement, and it is the movement the journey actually needs. The scroll work below stays as
+  # the fallback for a rail that does not move on focus.
+  try{ $el.SetFocus(); Start-Sleep -Milliseconds 500 }catch{ Say "INFO rail $tag SetFocus failed: $($_.Exception.Message)" }
+  $el=RefindRail $el $tag $labels
+  if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag after focus: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $(if($cont){$cont.Current.BoundingRectangle}else{$null})); fully inside"; return $el }
+  Say "DIAG rail $tag after focus: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}); not fully inside, so the scroll is tried"
   if(-not $cont){ Say "INFO rail $tag item is not visible and the rail has no scrollable ancestor"; return $null }
   try{ $el.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 350 }catch{ Say "INFO rail $tag ScrollItemPattern.ScrollIntoView failed: $($_.Exception.Message)" }
   $el=RefindRail $el $tag $labels
