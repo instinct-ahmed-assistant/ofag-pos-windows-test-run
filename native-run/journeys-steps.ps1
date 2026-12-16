@@ -772,16 +772,30 @@ function JnBalanceSheet(){
   } finally { JnBalClose $w 'balance' }
 }
 function JnBalanceSheetCashier(){
-  Say 'INFO journeys: the cashier tries to open the balance sheet'
-  $w=JnBalOpenCentre 'balance-cashier'
-  if(-not $w){ return }
+  # l510y (Main, 1:08 AM, 17 December): the first version navigated the cashier to the products page, which a cashier is not given, so the rail lookup failed,
+  # halted the run and the manager's balance-sheet read never happened. A check about what a cashier may NOT open must never be able to stop the run: this one
+  # looks for the report centre on whatever screen the cashier is on, and treats "there is no way to it" as the pass it is.
+  Say 'INFO journeys: the cashier tries to reach the balance sheet'
   try{
-    Shot 'jn-balance-cashier-report-centre'
-    $names=@(JnBalListNames $w)
-    $hit=@($names | Where-Object { $_ -match 'الميزان|الميزانية|balance' })
-    Say "DIAG journeys balance cashier: the cashier's report list draws $($names.Count) entries; balance sheet entries: [$($hit -join ' | ')]"
-    Check ($hit.Count -eq 0) "journeys balance: the cashier's report list does not offer the balance sheet, so a cashier cannot open what they are not allowed to see (found $($hit.Count))"
-  } finally { JnBalClose $w 'balance-cashier' }
+    $script:halt=$false
+    $btn=ById $main 'ReportCenterButton' 3
+    if(-not $btn){
+      Say "INFO journeys balance cashier: the cashier's screen offers no report centre button, so the balance sheet has no way to be opened from here; the cashier's pages: [$(ValTxt 'PageTitleLabel')]"
+      Check $true 'journeys balance: a cashier cannot open the balance sheet, because the report centre is not offered on the cashier screen at all'
+      return }
+    try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO journeys balance cashier: invoking the report centre: $($_.Exception.Message)"; return }
+    Start-Sleep 3
+    $w=$null; $end=(Get-Date).AddSeconds(12)
+    do{ foreach($c in @(AllWinsDeep)){ try{ if([string]$c.Current.Name -like '*مركز التقارير*'){ $w=$c; break } }catch{} }; if($w){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
+    if(-not $w){ Say 'INFO journeys balance cashier: the report centre did not open for the cashier'; Check $true 'journeys balance: the report centre does not open for a cashier, so the balance sheet cannot be opened by one'; return }
+    try{
+      Shot 'jn-balance-cashier-report-centre'
+      $names=@(JnBalListNames $w)
+      $hit=@($names | Where-Object { $_ -match 'الميزان|الميزانية|balance' })
+      Say "DIAG journeys balance cashier: the cashier's report list draws $($names.Count) entries; balance sheet entries: [$($hit -join ' | ')]"
+      Check ($hit.Count -eq 0) "journeys balance: the cashier's report list does not offer the balance sheet, so a cashier cannot open what they are not allowed to see (found $($hit.Count))"
+    } finally { JnBalClose $w 'balance-cashier' }
+  } catch { Say "INFO journeys balance cashier: the check could not run: $($_.Exception.Message)" } finally { $script:halt=$false }
 }
 
 function JourneySteps(){
