@@ -1,0 +1,94 @@
+name: "Shipped proofs: the balance sheet, read off the screen on a release (synthetic data only)"
+
+# l510y (Main, 12:41 AM, 17 December): the balance sheet is the one screen that puts what the pharmacy owns next to what it owes, and it had never been
+# read on the bytes that ship. This runs when a release is published, on that release's own asset: the journey opens the report centre as a manager, reads
+# the eight lines as they are drawn, and checks the arithmetic a pharmacist would check with a pen. It also fails when the sheet draws internal codes
+# instead of words, because a sheet the owner cannot read is not a sheet.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to test (empty = the latest release)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  balance:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve the release and fetch its own asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ github.event.release.tag_name }}"
+          if(-not $tag){ $tag="${{ inputs.tag }}" }
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: "Name the bytes under test (the release's own asset, recorded)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zs=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path ./POS-TRIAL-win-x64.zip).Path)
+          $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          $es=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $ver=([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion
+          "INFO under test: tag $env:TAG, zip sha256 $zs ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes), exe sha256 $es, product version $ver"
+          "ZIP_SHA=$zs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_SHA=$es" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/journeys-steps.ps1,./native-run/trial-l118-fresh.ps1
+      - name: 'Display: 1920x1080 at 100 percent'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: 'Journey: the balance sheet read as a manager, then refused to a cashier'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_JOURNEYS_ONLY: '1'
+          POS_FORCE_SIZE: ''
+        run: |
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-balance') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Verdict into the run summary (first, so the first line anyone reads is the state)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance'
+          $vf=Join-Path $ev 'VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT ($env:TAG): $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT ($env:TAG): no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: "This proof ran, it was not skipped"
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance'
+          $vf=Join-Path $ev 'VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the journey wrote no VERDICT.txt, so this run proved nothing about the balance sheet; a run that never measured is a failure, not a skip" }
+          $n=@(Get-ChildItem $ev -Recurse -File).Count
+          "PASS the journey ran: VERDICT.txt written and $n evidence file(s) under $ev"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shipped-proofs-balance
+          path: ${{ runner.temp }}/evidence-balance
+          retention-days: 3
+          if-no-files-found: warn

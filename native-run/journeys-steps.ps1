@@ -682,6 +682,107 @@ function JnManagerRefund(){
         [void](JnLeftoverModal 'manager-after-reason'); Shot 'jn-manager-after-refund'; Say "DIAG journeys: after refund status [$(ValTxt 'StatusLabel')]"
         Check (-not (FindModal)) 'journeys manager: no dialog is left open after the refund' } } }
 }
+
+# l510y (Main, 12:41 AM, 17 December): the balance sheet is the one screen that puts what the pharmacy owns next to what it owes, and it had never been
+# read on the bytes that ship. This opens it the way a person does, from the report centre, reads the eight lines as they are drawn, and checks the
+# arithmetic a pharmacist would check with a pen: the counted lines add to the total, the liabilities line is the supplier line, and net worth is the
+# difference. It also reads the words: a sheet an Arabic-speaking owner cannot read is a defect, so every code it draws is reported, not passed.
+function JnBalOpenCentre($tag){
+  if(-not (NavTo @('الأصناف والمشتريات','Products & Purchasing') "jn-$tag-nav" 'InvSearchBox')){ Say "NOTEXECUTED journeys balance ($tag): the products page did not open, so the report centre could not be reached"; return $null }
+  $x=ById $main 'InvMoreExpander' 3
+  if($x){ try{ $ec=$x.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern); if([string]$ec.Current.ExpandCollapseState -ne 'Expanded'){ $ec.Expand(); Start-Sleep -Milliseconds 1200 } }catch{ Say "INFO journeys balance ($tag): the actions expander: $($_.Exception.Message)" } }
+  $b=ById $main 'ReportCenterButton' 4
+  if(-not $b){ Say "NOTEXECUTED journeys balance ($tag): the report centre button is not on screen"; Shot "jn-$tag-no-button"; return $null }
+  try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "FAIL journeys balance ($tag): the report centre button did not respond: $($_.Exception.Message)"; $script:fails++; return $null }
+  Start-Sleep 3
+  $w=$null; $end=(Get-Date).AddSeconds(15)
+  do{ foreach($c in @(AllWinsDeep)){ try{ if([string]$c.Current.Name -like '*مركز التقارير*'){ $w=$c; break } }catch{} }; if($w){ break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
+  if(-not $w){ Say "NOTEXECUTED journeys balance ($tag): the report centre window did not open"; Shot "jn-$tag-no-window"; return $null }
+  Say "DIAG journeys balance ($tag): the report centre window is open [$([string]$w.Current.Name)]"
+  return $w }
+function JnBalListNames($w){
+  $l=ById $w 'RcList' 5; if(-not $l){ return @() }
+  return @($l.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))) | ForEach-Object { NormTxt $_.Current.Name }) }
+function JnBalPick($w,$names){
+  $l=ById $w 'RcList' 5; if(-not $l){ return $null }
+  $items=@($l.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))))
+  foreach($it in $items){ $n=NormTxt $it.Current.Name; foreach($want in $names){ if($n -eq $want -or $n -like "*$want*"){ return $it } } }
+  return $null }
+function JnBalClose($w,$tag){ try{ if($w){ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 900 } }catch{ Say "INFO journeys balance ($tag): closing the window: $($_.Exception.Message)" } }
+function JnBalNum($t){ $x=[string]$t; $x=[regex]::Replace($x,'[^0-9\.,\-]',''); $x=$x.Replace(',',''); $d=0.0; if([double]::TryParse($x,[System.Globalization.NumberStyles]::Any,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$d)){ return $d }; return $null }
+function JnBalanceSheet(){
+  Say 'INFO journeys: balance sheet, read as the manager'
+  $w=JnBalOpenCentre 'balance'
+  if(-not $w){ return }
+  try{
+    Shot 'jn-balance-report-centre'
+    $names=@(JnBalListNames $w)
+    Say "DIAG journeys balance: the report list draws $($names.Count) entries; the ones naming the balance sheet: [$((@($names | Where-Object { $_ -match 'الميزان|الميزانية|balance' })) -join ' | ')]"
+    $item=JnBalPick $w @('الميزانية العمومية','الميزانية','الميزان','balance-sheet')
+    if(-not $item){ Say 'FAIL journeys balance: the report centre lists no balance sheet, so an owner cannot open it at all'; $script:fails++; Shot 'jn-balance-not-listed'; JnBalClose $w 'balance'; return }
+    $title=NormTxt $item.Current.Name
+    Say "DIAG journeys balance: the entry that opens the balance sheet draws the text [$title]"
+    Check ($title -match '[\u0600-\u06FF]') "journeys balance: the report's own name is drawn in Arabic, not as an internal key [$title]"
+    try{ $item.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}
+    $sel=$false; try{ $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO journeys balance: selecting the entry: $($_.Exception.Message)" }
+    if(-not $sel){ [void](ClickRow $item $false) }
+    Start-Sleep 4
+    Shot 'jn-balance-sheet'
+    $g=ById $w 'RcGrid' 8
+    if(-not $g){ Say 'FAIL journeys balance: the sheet grid is not on the window'; $script:fails++; JnBalClose $w 'balance'; return }
+    $heads=@(GridHeads $g | ForEach-Object { NormTxt $_.Current.Name })
+    $rows=@(RowsIn $w 'RcGrid')
+    $cells=@(); foreach($r in $rows){ $cells+=,@(RowCells $r) }
+    Say "DIAG journeys balance: the sheet draws $($rows.Count) line(s); headers [$(($heads) -join ' | ')]"
+    for($i=0;$i -lt $cells.Count;$i++){ Say "DIAG journeys balance: line $($i+1): [$((@($cells[$i]) -join ' | '))]" }
+    Check ($rows.Count -eq 8) "journeys balance: the sheet draws exactly the eight lines it names (drawn $($rows.Count))"
+    $mi=-1; for($i=0;$i -lt $heads.Count;$i++){ if($heads[$i] -match 'المبلغ|Amount'){ $mi=$i; break } }
+    $si=-1; for($i=0;$i -lt $heads.Count;$i++){ if($heads[$i] -match 'الحالة|Status'){ $si=$i; break } }
+    Say "DIAG journeys balance: the amount column is [$($heads[$mi])] (index $mi) and the status column is [$($heads[$si])] (index $si)"
+    $amt=@{}; $stat=@{}
+    foreach($row in $cells){ if($row.Count -eq 0){ continue }; $k=[string]$row[0]; if($k -eq ''){ continue }
+      if($mi -ge 0 -and $mi -lt $row.Count){ $v=JnBalNum $row[$mi]; if($null -ne $v){ $amt[$k]=$v } }
+      if($si -ge 0 -and $si -lt $row.Count){ $stat[$k]=[string]$row[$si] } }
+    Say "DIAG journeys balance: amounts as drawn: $((@($amt.Keys | Sort-Object | ForEach-Object { "$_=$($amt[$_])" })) -join ' ; ')"
+    $stock=$null; $cash=$null; $credit=$null; $assets=$null; $supplier=$null; $liab=$null; $net=$null; $expired=$null
+    foreach($k in $amt.Keys){
+      if($k -match 'STOCK_AT_COST|تكلفة المخزون'){ $stock=$amt[$k] }
+      elseif($k -match 'EXPIRED'){ $expired=$amt[$k] }
+      elseif($k -match 'CASH_IN_DRAWERS|النقد'){ $cash=$amt[$k] }
+      elseif($k -match 'CUSTOMER_CREDIT|مديونية العملاء'){ $credit=$amt[$k] }
+      elseif($k -match 'TOTAL_ASSETS|إجمالي الأصول'){ $assets=$amt[$k] }
+      elseif($k -match 'SUPPLIER_OWED|المستحق للموردين'){ $supplier=$amt[$k] }
+      elseif($k -match 'TOTAL_LIABILITIES|إجمالي الالتزامات'){ $liab=$amt[$k] }
+      elseif($k -match 'NET_WORTH|صافي'){ $net=$amt[$k] } }
+    if(($null -eq $stock) -or ($null -eq $cash) -or ($null -eq $credit) -or ($null -eq $assets) -or ($null -eq $supplier) -or ($null -eq $liab) -or ($null -eq $net)){ Say 'FAIL journeys balance: the eight named lines are not all on the sheet, so the arithmetic could not be checked'; $script:fails++ }
+    else{
+      $sum=[math]::Round($stock+$cash+$credit,2)
+      Check ([math]::Abs($sum-$assets) -lt 0.01) "journeys balance: the three counted lines add to the total on the sheet ($stock + $cash + $credit = $sum, total drawn $assets)"
+      Check ([math]::Abs($supplier-$liab) -lt 0.01) "journeys balance: what is owed to suppliers is the whole of the liabilities line ($supplier vs $liab)"
+      Check ([math]::Abs(($assets-$liab)-$net) -lt 0.01) "journeys balance: net worth is the assets minus the liabilities, as drawn ($assets - $liab = $($assets-$liab), drawn $net)"
+      Check ([math]::Abs($cash-0) -lt 0.01) "journeys balance: the drawer line is zero after the shift this run closed, so the money is not counted twice ($cash)"
+      $exStat=''; foreach($k in $stat.Keys){ if($k -match 'EXPIRED'){ $exStat=[string]$stat[$k] } }
+      Say "DIAG journeys balance: the expired line reads amount [$expired] status [$exStat]"
+      Check ($exStat -match 'NOT_COUNTED|لا يُحتسب|غير محتسب') "journeys balance: the expired stock line says it is not counted, so expired stock never reaches the total [$exStat]"
+      if(($null -ne $expired) -and ($expired -gt 0)){ Check ($sum -eq $assets) 'journeys balance: with expired stock on the sheet, the total still excludes it' }
+    }
+    $codes=@(); foreach($row in $cells){ foreach($c in $row){ if(([string]$c) -match '^[A-Z][A-Z_]{2,}$'){ $codes+=[string]$c } } }
+    Check ($codes.Count -eq 0) "journeys balance: every word on the sheet is Arabic, with no internal code left on the screen (found $($codes.Count): $(($codes | Select-Object -Unique) -join ', '))"
+  } finally { JnBalClose $w 'balance' }
+}
+function JnBalanceSheetCashier(){
+  Say 'INFO journeys: the cashier tries to open the balance sheet'
+  $w=JnBalOpenCentre 'balance-cashier'
+  if(-not $w){ return }
+  try{
+    Shot 'jn-balance-cashier-report-centre'
+    $names=@(JnBalListNames $w)
+    $hit=@($names | Where-Object { $_ -match 'الميزان|الميزانية|balance' })
+    Say "DIAG journeys balance cashier: the cashier's report list draws $($names.Count) entries; balance sheet entries: [$($hit -join ' | ')]"
+    Check ($hit.Count -eq 0) "journeys balance: the cashier's report list does not offer the balance sheet, so a cashier cannot open what they are not allowed to see (found $($hit.Count))"
+  } finally { JnBalClose $w 'balance-cashier' }
+}
+
 function JourneySteps(){
   # l428 (Main, 12:23): the block asserts a clean screen before it starts, and fails by name saying which dialog is open.
   if(-not (BlockClean 'journeys')){ Say 'NOTEXECUTED journeys: the block did not start, because the screen was not clean (see the FAIL above)'; return }
@@ -708,9 +809,9 @@ function JourneySteps(){
       if($lm){ [void](ModalDismiss $lm "jn-logout-$($r[1])") }
       return
     }
-    if(Login $r[0] $pwCash "jn-$($r[1])"){ if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-signin') }; JnVisit $r[1] $true; if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-navigation') }; if(($r[1] -eq 'manager') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier'){ try{ JnSurplusAndReadback }catch{ Say "FAIL journeys: surplus close: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
+    if(Login $r[0] $pwCash "jn-$($r[1])"){ if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-signin') }; JnVisit $r[1] $true; if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-navigation') }; if(($r[1] -eq 'manager') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier'){ try{ JnSurplusAndReadback }catch{ Say "FAIL journeys: surplus close: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier'){ try{ JnBalanceSheetCashier }catch{ Say "FAIL journeys: balance sheet cashier: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
     Start-Sleep 1
   }
-  if($mOk){ if(Logout){ if(Login 'manager1' $pwCash 'jn-manager-refund'){ try{ JnManagerRefund }catch{ Say "FAIL journeys: manager refund: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } } }
+  if($mOk){ if(Logout){ if(Login 'manager1' $pwCash 'jn-manager-refund'){ try{ JnManagerRefund }catch{ Say "FAIL journeys: manager refund: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; try{ JnBalanceSheet }catch{ Say "FAIL journeys: balance sheet: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } } }
   [void](Login 'owner' $pwOwner 'owner-after-journeys')
 }
