@@ -1356,6 +1356,27 @@ function LayoutSweep($lt){
       $langs=''; try{ [void][Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]; $langs=(@([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { $_.LanguageTag }) -join ',') }catch{ $langs='query failed: '+$_.Exception.Message }
       Say "DIAG layout ${lt}: Windows OCR recognizer languages on this runner: [$langs]"
     }catch{ Say "INFO layout ${lt}: could not prepare the photo page image: $($_.Exception.Message)" }
+    # l509i (Main, 7:17 AM, 16 December): the item list has to be on screen at the sizes a pharmacy actually buys, not only at the one the window
+    # opens at. POS_FORCE_SIZE=WxH drives the main window to that size before the sweep, and the run prints what it measured at, so a number is
+    # never labelled with a size the window was not.
+    if($env:POS_FORCE_SIZE -match '^([0-9]+)x([0-9]+)$'){
+      $fw=[int]$Matches[1]; $fh=[int]$Matches[2]
+      try{
+        Add-Type -Namespace OFAG2 -Name Win -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern bool SetWindowPos(System.IntPtr hWnd, System.IntPtr after, int x, int y, int cx, int cy, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)] public static extern bool GetWindowRect(System.IntPtr hWnd, out RECT rect);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+'@
+      }catch{ Say "WARN size: could not load the window calls: $($_.Exception.Message)" }
+      $hwv=0; try{ $script:p.Refresh(); $hwv=[int64]$script:p.MainWindowHandle }catch{}
+      if($hwv -ne 0){
+        $moved=$false; try{ $moved=[OFAG2.Win]::SetWindowPos([System.IntPtr]$hwv,[System.IntPtr]::Zero,0,0,$fw,$fh,0x16) }catch{ Say "FAIL size: SetWindowPos threw: $($_.Exception.Message)"; $script:fails++ }
+        Start-Sleep -Milliseconds 1600
+        $aw=0; $ah=0; try{ $rr=New-Object OFAG2.Win+RECT; if([OFAG2.Win]::GetWindowRect([System.IntPtr]$hwv,[ref]$rr)){ $aw=$rr.Right-$rr.Left; $ah=$rr.Bottom-$rr.Top } }catch{}
+        Say "SIZEASSERT requested=${fw}x${fh} after=${aw}x${ah} setwindowpos=$moved"
+        if([math]::Abs($aw-$fw) -gt 16 -or [math]::Abs($ah-$fh) -gt 16){ Say "FAIL size: the window is ${aw}x${ah} after asking for ${fw}x${fh}, so this run does not measure that size"; $script:fails++ }
+      } else { Say 'FAIL size: no main window handle from the app process, so the window could not be sized'; $script:fails++ }
+    }
     $r=StateCmd 'layout' 'sweep'
     $end=(Get-Date).AddSeconds(300); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
     if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 300 s"; return }
