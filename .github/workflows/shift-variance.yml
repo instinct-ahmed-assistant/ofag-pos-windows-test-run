@@ -1,0 +1,99 @@
+name: "Shipped proofs: the cashier's shift close with a cash variance, run on every release (synthetic data only)"
+
+# l510x (Main, 8:34 PM, 16 December): a harness that has not run in a hundred runs is a harness that does not exist. The shift-close sequence was written at
+# l429 and had never met the bytes that ship, because the only workflow that drove it was a pinned one a person had to remember to trigger. This runs when a
+# release is published, on that release's own asset, with no pins to update and nobody to remember: the zip it tests is the zip the release serves.
+#
+# What it proves, as a sequence and not a screen: a shift opens with 100.00, a non-controlled line is sold, the cart guard refuses a close with a line still
+# in the cart, and a close with a deliberate 2.50 shortage prints exactly three amounts in the dialog and records expected, counted and variance -250 minor in
+# the app's own closure row, with the immutable row agreeing and the drawer line reading closed afterwards.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to test (empty = the latest release)'
+        required: false
+        default: ''
+      size:
+        description: 'window size, WxH in pixels'
+        required: false
+        default: '1366x768'
+
+permissions:
+  contents: read
+
+jobs:
+  variance:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve the release and fetch its own asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ github.event.release.tag_name }}"
+          if(-not $tag){ $tag="${{ inputs.tag }}" }
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Name the bytes under test (recorded, not pinned: this is the release's own asset)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if(-not $IsWindows){ throw 'not a Windows runner' }
+          $zs=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path ./POS-TRIAL-win-x64.zip).Path)
+          $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
+          if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          $es=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $ver=([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion
+          "INFO under test: tag $env:TAG, zip sha256 $zs ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes), exe sha256 $es, product version $ver"
+          "ZIP_SHA=$zs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_SHA=$es" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Parse gate (blocking, before any app launch)
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files ./native-run/trial-l118-fresh.ps1,./native-run/journeys-steps.ps1,./native-run/dpi-set.ps1,./native-run/claim-gate.ps1,./native-run/parse-gate.ps1
+      - name: 'Display: 1920x1080 at 100 percent, so the window can be asked for a real size'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: 'Cashier journey: open a shift, sell, the cart guard, a deliberate shortage close, then the app record'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_JOURNEYS_ONLY: '1'
+          POS_FORCE_SIZE: ${{ inputs.size }}
+        run: |
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-variance') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - name: Verdict into the run summary (first, so the first line anyone reads is the state)
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-variance'
+          $vf=Join-Path $ev 'VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT ($env:TAG): $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT ($env:TAG): no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: Artifact path check
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-variance'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          Write-Host "ARTIFACT CHECK: $((Get-ChildItem $ev -Recurse -File).Count) files under $ev"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shipped-proofs-variance
+          path: ${{ runner.temp }}/evidence-variance
+          retention-days: 3
+          if-no-files-found: warn
