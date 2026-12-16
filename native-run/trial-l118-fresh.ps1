@@ -1172,6 +1172,15 @@ function PressDesc($d,$tag,$label){ $el=$d.el; $m=$script:curModal
   Say "INFO $tag press-plan [$label] control type=$($d.type) id=[$($d.id)] name=[$($d.name)] buttonRect=($($bb.X),$($bb.Y),$($bb.Width),$($bb.Height)) modalRect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height)) modalClass=[$($m.Current.ClassName)] modalHwnd=$mh"
   if($bb.IsEmpty -or $bb.Width -lt 20 -or $bb.Height -lt 10){ Say "FAIL $tag button bounds empty or too small; nothing clicked"; $script:fails++; return $false }
   $cx=(SafeI ($bb.X+$bb.Width/2)); $cy=(SafeI ($bb.Y+$bb.Height/2))
+  # l509y (Main, 1:05 PM, 16 December): the modal rectangle was read once, before the dialog had finished positioning, and the two loyalty and tiers
+  # exports then failed with a button centre outside it - (1008,592) against a modal reported at (270,92,640,700) - while the same dialog was dismissed
+  # and the file written on the next line. The bounds are re-read after a settle, and the containment test uses the latest reading, so the failure is a
+  # real off-window button rather than a stale rectangle. The reason is written in the log either way.
+  if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){
+    Start-Sleep -Milliseconds 600
+    try{ $mb=$m.Current.BoundingRectangle; $bb=$el.Current.BoundingRectangle; $cx=(SafeI ($bb.X+$bb.Width/2)); $cy=(SafeI ($bb.Y+$bb.Height/2)) }catch{}
+    Say "INFO $tag re-read the modal bounds after a settle: button centre now ($cx,$cy) modalRect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height))"
+  }
   if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){ Say "FAIL $tag click point ($cx,$cy) is outside the modal bounds; nothing clicked"; $script:fails++; return $false }
   $fgh=[int64][M.W]::GetForegroundWindow(); if($fgh -ne $mh){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$mh); Start-Sleep -Milliseconds 500 }catch{}; $fgh=[int64][M.W]::GetForegroundWindow() }
   Say "INFO $tag foreground window handle=$fgh modal handle=$mh ours=$(FgOurs)"
