@@ -2495,6 +2495,8 @@ try{
   # there because the app was sitting on the login form. The app is put back to a signed-in state first, and if it cannot be, the step says so
   # and the run keeps going instead of halting on a screen this step needs and nothing else does.
   [void](ReLogin 'l509h drawer')
+  # if the login form is not showing and the tabs are not there either, the app is in a state ReLogin does not cover, so sign in explicitly.
+  if(-not (ById $main 'Tabs' 1) -and -not (ById $main 'LoginUsername' 1)){ [void](Login 'owner' $pwOwner 'l509h drawer sign-in') }
   $tbOk=ById $main 'Tabs' 2
   if(-not $tbOk){ Say 'NOTEXECUTED l509h drawer: the app is not on a signed-in screen, so the drawer step could not run'; }
   elseif(NavTo @('البيع','Sales') 'l509h-sales' 'StockGrid'){
