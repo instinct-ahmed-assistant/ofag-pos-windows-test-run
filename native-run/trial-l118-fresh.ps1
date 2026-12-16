@@ -1181,6 +1181,17 @@ function PressDesc($d,$tag,$label){ $el=$d.el; $m=$script:curModal
     try{ $mb=$m.Current.BoundingRectangle; $bb=$el.Current.BoundingRectangle; $cx=(SafeI ($bb.X+$bb.Width/2)); $cy=(SafeI ($bb.Y+$bb.Height/2)) }catch{}
     Say "INFO $tag re-read the modal bounds after a settle: button centre now ($cx,$cy) modalRect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height))"
   }
+  # l510b (Main, 1:44 PM, 16 December): the rectangle being compared was not the button's own window. The screenshot shows the small export dialog sitting
+  # at about x=894..1082 on this screen while the modal rectangle read (296,118,640,700) - that is the loyalty window behind it, and the button at x=1028 is
+  # inside its own dialog all along. The window that holds the button is now found by asking which of the app's windows contains the button centre, and that
+  # window is used for the containment test and the foreground check. One conversion, in one place: the rectangles are screen coordinates and the click is
+  # screen coordinates, so nothing is nudged.
+  if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){
+    try{
+      $hits=@(); foreach($w2 in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$main.Current.ProcessId))))){ try{ $r2=$w2.Current.BoundingRectangle; if((XPtInRect $cx $cy $r2.X $r2.Y $r2.Width $r2.Height) -and ([int64]$w2.Current.NativeWindowHandle) -ne ([int64]$main.Current.NativeWindowHandle)){ $hits+=$w2 } }catch{} }
+      if($hits.Count -gt 0){ $m=$hits[0]; $mb=$m.Current.BoundingRectangle; Say "INFO $tag the button is in a different window than the one first read: using title=[$([string]$m.Current.Name)] rect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height)) hwnd=$([int64]$m.Current.NativeWindowHandle) for the containment and foreground checks" }
+    }catch{}
+  }
   if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){ Say "FAIL $tag click point ($cx,$cy) is outside the modal bounds; nothing clicked"; $script:fails++; return $false }
   $fgh=[int64][M.W]::GetForegroundWindow(); if($fgh -ne $mh){ try{ [void][M.W]::SetForegroundWindow([System.IntPtr]$mh); Start-Sleep -Milliseconds 500 }catch{}; $fgh=[int64][M.W]::GetForegroundWindow() }
   Say "INFO $tag foreground window handle=$fgh modal handle=$mh ours=$(FgOurs)"
