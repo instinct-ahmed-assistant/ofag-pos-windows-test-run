@@ -76,7 +76,7 @@ jobs:
           OFAG_SPECIMEN: '1'
           OFAG_SPECIMEN_OUT: ${{ runner.temp }}/specimens.json
           OFAG_CREDIT: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 40d5d64ec6bcc72d3d97a32c9c8c1c53e068d32fe999413f27651c1f6c8777b0 -ExpectExeSha adb5286675e9aadf1c6a33c5a7805538623440f76aef25545d015763e4491ebc -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 40d5d64ec6bcc72d3d97a32c9c8c1c53e068d32fe999413f27651c1f6c8777b0 -ExpectExeSha adb5286675e9aadf1c6a33c5a7805538623440f76aef25545d015763e4491ebc -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check (l377 rule, never upload an empty path)
         if: always()
         shell: pwsh

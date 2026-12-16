@@ -55,7 +55,7 @@ jobs:
         timeout-minutes: 45
         env:
           POS_LAYOUT_DETAIL: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 4606d074475b46c4fd0c6aeee28ff75bb4032e2956acd2eb6fa8746d4f862d10 -ExpectExeSha 8abe93bda69dc88a5522a65fc0a815640ee0075beef1f86e669b2cfcb1d4a08f -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 4df1c8f67654cd55e00437609f55b79122aceca17c1238e301497aba5a77ae16 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-dpi') -ExpectZipSha 4606d074475b46c4fd0c6aeee28ff75bb4032e2956acd2eb6fa8746d4f862d10 -ExpectExeSha 8abe93bda69dc88a5522a65fc0a815640ee0075beef1f86e669b2cfcb1d4a08f -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check (l377 rule, never upload an empty path)
         if: always()
         shell: pwsh
