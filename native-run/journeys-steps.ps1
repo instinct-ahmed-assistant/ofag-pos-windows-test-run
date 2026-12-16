@@ -318,6 +318,68 @@ function JnModalYes($tag){
   if(-not $y){ Say "FAIL journeys: $tag no Yes button was identified, so nothing was pressed"; $script:fails++; return $false }
   [void](PressDesc $y $tag 'Yes'); Start-Sleep 3; return $true }
 # Cashier: open shift, sell one line, see the refund path unavailable, close the shift.
+
+# l510x (Main, 9:17 PM, 16 December): a drawer that is over is as common as one that is under, and a program that records only shortfalls teaches the cashier to hide
+# the surplus. This closes a second shift with 2.50 MORE than expected, requires the dialog and the record to carry a positive variance of +250 minor, and then reads
+# the variance back out of the export a pharmacist or his accountant would open a week later, so the number is findable and not only stored.
+function JnSurplusAndReadback(){
+  Say 'INFO journeys surplus: a second shift, closed over by 2.50, then the variance read back out of the export'
+  if(-not (NavTo @('البيع','Sales') 'jn-surplus-sell' 'StockGrid')){ Say 'NOTEXECUTED journeys surplus: the sell page did not open'; return }
+  $opened=$false
+  if(JnSet 'OpeningCash' '100'){ if(JnInvoke 'OpenShiftButton'){ Start-Sleep 2; [void](JnLeftoverModal 'surplus-openshift'); $opened=$true } }
+  if(-not $opened){ Say 'NOTEXECUTED journeys surplus: the shift could not be opened'; return }
+  $rg=$null; foreach($rr in @(RowsIn $main 'StockGrid')){ $cc=@(RowCells $rr); if(@($cc | Where-Object { $_ -like '*EDGE*' }).Count -eq 0){ $rg=$rr; break } }
+  if(-not $rg){ Say 'NOTEXECUTED journeys surplus: no non-controlled stock row to sell'; return }
+  $sg=$false; try{ $rg.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sg=$true }catch{}; if(-not $sg){ [void](ClickRow $rg $false) }; Start-Sleep 1
+  [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
+  $labRaw=''; $lab=$null
+  for($li=1;$li -le 3;$li++){ $labRaw=ValTxt 'ShiftStatusLabel'; $lab=JnMoney $labRaw; if($null -ne $lab){ break }; Start-Sleep 1 }
+  Say "DIAG journeys surplus: drawer label before the close [$labRaw] reads $(if($null -eq $lab){'(unreadable)'}else{$lab})"
+  if($null -eq $lab){ Say "FAIL journeys surplus: the drawer label could not be read as an amount [$labRaw]"; $script:fails++; return }
+  $want=[decimal]$lab + [decimal]2.50
+  $setOk=JnSet 'CountedCash' ('{0:0.00}' -f $want)
+  if(-not ($setOk -and (JnInvoke 'CloseShiftButton'))){ Say 'FAIL journeys surplus: the close could not be pressed, so the surplus was not exercised'; $script:fails++; return }
+  if(-not (JnModalRead 'surplus-close-dialog' 10)){ return }
+  $dtxt=[string]$script:jnModalText
+  $dtxt=$dtxt.Replace([string][char]0x2212,'-').Replace([string][char]0x200E,'').Replace([string][char]0x200F,'').Replace([string][char]0x066C,'')
+  $dm=@(); foreach($mm in [regex]::Matches($dtxt,'(-?\d+(?:\.\d+)?)\s*ج\.م')){ $dm+=[decimal]::Parse($mm.Groups[1].Value,[Globalization.CultureInfo]::InvariantCulture) }
+  Say "DIAG journeys surplus: the close dialog prints $($dm.Count) amount(s) [$(($dm | ForEach-Object { $_.ToString('0.00',[Globalization.CultureInfo]::InvariantCulture) }) -join ' | ')]"
+  Check ($dm.Count -eq 3) "journeys surplus: the close dialog prints exactly three amounts, expected, counted and variance (printed $($dm.Count): [$($dm -join ' | ')])"
+  if($dm.Count -eq 3){
+    Check ($dm[2] -eq [decimal]2.50) "journeys surplus: the dialog's variance is the deliberate 2.50 surplus, positive, so a program that only knows shortages fails here ($($dm[2]))"
+    Check ($dm[2] -eq ([decimal]$want-[decimal]$lab)) "journeys surplus: the dialog's variance equals counted minus expected for a surplus too ($($dm[2]) vs $([decimal]$want-[decimal]$lab))"
+  }
+  if(-not (JnModalYes 'jn-surplus-close-confirm')){ return }
+  Start-Sleep 2; [void](JnLeftoverModal 'surplus-closeshift')
+  $recOk=JnClosure 'surplus-after-close'
+  $jnState=[string]$script:jnRec['state']; $jnClosure=[string]$script:jnRec['closure']
+  Say "DIAG journeys surplus: the record after the close [closure=$jnClosure state=$jnState expected=$($script:jnRec['expected']) counted=$($script:jnRec['counted']) variance=$($script:jnRec['variance'])]"
+  Check ($recOk -and ($jnClosure -eq 'closed')) "journeys surplus: the shift is closed in the record after the confirmed surplus close (closure [$jnClosure] state [$jnState])"
+  Check (JnMinorEq $script:jnRec 'variance' 250) "journeys surplus: the closure records the 2.50 surplus as a variance of +250 minor ($($script:jnRec['variance']))"
+  Check (JnMinorEq $script:jnRec 'counted' ([long]([decimal]$want*100))) "journeys surplus: the closure records the counted amount typed ($($script:jnRec['counted']) minor vs $([long]([decimal]$want*100)))"
+  $stc=ValTxt 'ShiftStatusLabel'
+  Check ($stc -like '*لا توجد وردية*') "journeys surplus: after the surplus close the drawer line reads closed [$stc]"
+  # the read-back: the export a pharmacist or an accountant opens a week later
+  $exp=StateCmd 'reportexport' 'salesshifts' 60
+  Say "INFO journeys surplus: the export answered [$exp]"
+  Check ($exp -like '*reportexport=report=salesshifts*') "journeys surplus: the sales-and-shifts export was written and read back ($exp)"
+  Check ($exp -like '*sheet2=الورديات*') "journeys surplus: the export carries a shifts sheet ($exp)"
+  Check ($exp -like '*sheet2_headers=*المتوقع ج.م*') "journeys surplus: the shifts sheet carries an expected column, so the figure the cashier confirmed is in the file ($exp)"
+  Check ($exp -like '*sheet2_headers=*الفرق ج.م*') "journeys surplus: the shifts sheet carries a variance column, so the difference can be found again a week later ($exp)"
+  $row1=''; $m1=[regex]::Match([string]$exp,'sheet2_row1=([^;]*)'); if($m1.Success){ $row1=$m1.Groups[1].Value }
+  Say "DIAG journeys surplus: the newest row of the shifts sheet [$row1]"
+  $varCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'الفرق ج.م=*'){ $varCell=$kv.Substring($kv.IndexOf('=')+1) } }
+  $cntCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'المعدود ج.م=*'){ $cntCell=$kv.Substring($kv.IndexOf('=')+1) } }
+  $varNum=$null; $cntNum=$null
+  try{ $varNum=[decimal]::Parse($varCell,[Globalization.CultureInfo]::InvariantCulture) }catch{}
+  try{ $cntNum=[decimal]::Parse($cntCell,[Globalization.CultureInfo]::InvariantCulture) }catch{}
+  Say "DIAG journeys surplus: from the file, counted reads [$cntCell] and variance reads [$varCell]"
+  Check ($null -ne $varNum) "journeys surplus: the variance in the export is a number a person can read, not blank or text [$varCell]"
+  Check (($null -ne $varNum) -and ($varNum -eq [decimal]2.50)) "journeys surplus: the variance in the export is the 2.50 surplus that was confirmed at the close (read [$varCell])"
+  Check (($null -ne $cntNum) -and ($cntNum -eq [decimal]$want)) "journeys surplus: the counted amount in the export is the amount typed at the close (read [$cntCell] vs $want)"
+  Shot 'jn-surplus-export'
+}
+
 function JnCashierFlow(){
   Say 'INFO journeys: cashier flow (open shift, sell, refund availability, close shift)'
   # l431 (Main, 1:45 PM): the parser is proved on the exact record l430 printed, before it is used on a live one, and the parser this build replaces is run on the same
@@ -631,7 +693,7 @@ function JourneySteps(){
       if($lm){ [void](ModalDismiss $lm "jn-logout-$($r[1])") }
       return
     }
-    if(Login $r[0] $pwCash "jn-$($r[1])"){ if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-signin') }; JnVisit $r[1] $true; if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-navigation') }; if(($r[1] -eq 'manager') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
+    if(Login $r[0] $pwCash "jn-$($r[1])"){ if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-signin') }; JnVisit $r[1] $true; if($r[1] -eq 'inventory'){ [void](AssertNoRefusalDialog 'no-dialog-inventory-after-navigation') }; if(($r[1] -eq 'manager') -and (Get-Command AskSalesView -ErrorAction SilentlyContinue)){ try{ AskSalesView $r[1] }catch{ Say "INFO journeys: ask sales view $($r[1]): $($_.Exception.Message)" } }; if($r[1] -eq 'cashier'){ try{ JnCashierFlow }catch{ Say "FAIL journeys: cashier flow: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if($r[1] -eq 'cashier'){ try{ JnSurplusAndReadback }catch{ Say "FAIL journeys: surplus close: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; if(($r[1] -eq 'cashier' -or $r[1] -eq 'inventory') -and (Get-Command AskRole -ErrorAction SilentlyContinue)){ try{ AskRole $r[1] }catch{ Say "FAIL journeys: ask cashier pass: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ } }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } else { Say "FAIL journeys: login as $($r[0]) failed"; $script:fails++ }
     Start-Sleep 1
   }
   if($mOk){ if(Logout){ if(Login 'manager1' $pwCash 'jn-manager-refund'){ try{ JnManagerRefund }catch{ Say "FAIL journeys: manager refund: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }; $lo=FindLogout 5; if($lo){ try{ $lo.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 2 } } } }
