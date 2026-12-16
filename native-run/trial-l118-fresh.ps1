@@ -1468,7 +1468,7 @@ function LayoutSweep($lt){
     $srch=$null; try{ if($js.PSObject.Properties['sales_search']){ $srch=$js.sales_search } }catch{}
     if($null -eq $srch){ Say "NOTEXECUTED layout ${lt}: the record carries no sales_search block, so the name-search case cannot be read on this build" }
     else { Say "DIAG layout ${lt}: sale search box on screen $($srch.search_on); first list row top $($srch.row_top) height $($srch.row_h) inside a $($srch.viewport) viewport (row fully on screen $($srch.row_on)); shift bar $($srch.shift_panel) px; list items $($srch.items)" }
-    if($lt -eq '1024x728'){
+    if(($env:POS_FORCE_SIZE -eq '1024x728') -or ($lt -eq '1024x728')){
       $sb=Pick 'StockSearch' 6
       if(-not $sb){ Check $false "layout ${lt}: the sale page shows no name-search box, so a cashier cannot find a product without its barcode" }
       else {
