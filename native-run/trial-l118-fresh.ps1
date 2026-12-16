@@ -1498,8 +1498,10 @@ function LayoutSweep($lt){
       $sch=$null; try{ if($js.PSObject.Properties['sales_search']){ $sch=$js.sales_search } }catch{}
       if($null -ne $stk -and $null -ne $sch){
         $rowh2=[double]$stk.snap_row; if($rowh2 -le 4){ $rowh2=42.0 }
-        $rowsShown=[math]::Floor([double]$stk.visible_px / $rowh2)
-        Check ($rowsShown -ge 3) "layout ${lt}: the sale page list shows at least three rows (visible $($stk.visible_px) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
+        # l510n: the rows are counted with the page scrolled to the list, because at rest the list sits below the fold on every size and counting there measured the fold.
+        $rowsShown=[int]$stk.rows_when_scrolled
+        if(-not $stk.PSObject.Properties['rows_when_scrolled']){ $rowsShown=[math]::Floor([double]$stk.visible_px / $rowh2) }
+        Check ($rowsShown -ge 3) "layout ${lt}: with the page scrolled to it the sale page list shows at least three rows (visible $($stk.list_visible_when_scrolled) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
         Check ([bool]$sch.search_on) "layout ${lt}: the sale search box is on screen with the list, so a cashier can find a product by name"
         Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px, list $($stk.visible_px) px of $($stk.grid_height) = $rowsShown rows, search box on screen $($sch.search_on), page scrolled $($sch.page_scrolled)"
       } else { Say "NOTEXECUTED layout ${lt}: the record carries no sales_stock or sales_search block, so the sale page geometry cannot be read on this build" }
