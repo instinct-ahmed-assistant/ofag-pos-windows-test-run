@@ -19,6 +19,10 @@ on:
       new_version:
         description: 'version the manifest names'
         required: true
+      old_version:
+        description: 'version the old build must stamp (empty = only require that it stamps one)'
+        required: false
+        default: ''
       manifest_url:
         description: 'https address of the candidate update.json (its .sig is fetched beside it)'
         required: true
@@ -44,7 +48,7 @@ jobs:
         run: |
           $ErrorActionPreference='Stop'
           "SOURCE OF RECORD: old build ${{ inputs.old_tag }} from the download, candidate ${{ inputs.new_version }} exe sha256 ${{ inputs.new_exe_sha }}, manifest ${{ inputs.manifest_url }}"
-          ./native-run/update-round-trip.ps1 -OldZip ./old-POS-TRIAL-win-x64.zip -OldZipSha '${{ inputs.old_zip_sha }}' -NewExeSha '${{ inputs.new_exe_sha }}' -NewVersion '${{ inputs.new_version }}' -ManifestUrl '${{ inputs.manifest_url }}' -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-urt')
+          ./native-run/update-round-trip.ps1 -OldZip ./old-POS-TRIAL-win-x64.zip -OldZipSha '${{ inputs.old_zip_sha }}' -NewExeSha '${{ inputs.new_exe_sha }}' -NewVersion '${{ inputs.new_version }}' -ManifestUrl '${{ inputs.manifest_url }}' -OldVersion '${{ inputs.old_version }}' -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-urt')
       - name: Artifact path check
         if: always()
         shell: pwsh

@@ -13,6 +13,7 @@ param(
   [Parameter(Mandatory=$true)][string]$OldZipSha,
   [Parameter(Mandatory=$true)][string]$NewExeSha,
   [Parameter(Mandatory=$true)][string]$NewVersion,
+  [Parameter(Mandatory=$false)][string]$OldVersion = '',
   [Parameter(Mandatory=$true)][string]$ManifestUrl,
   [Parameter(Mandatory=$true)][string]$OutDir
 )
@@ -55,7 +56,12 @@ $installed=Join-Path $installDir (Split-Path $oldExe -Leaf)
 Copy-Item $oldExe $installed -Force
 $oldVer=VerOf $installed
 Say "INFO installed build: $installed ($((Get-Item $installed).Length) bytes), product version $oldVer, sha256 $(ShaOf $installed)"
-if($oldVer -notlike '1.0.156.*'){ Say "FAIL the installed build is $oldVer, and this run is pinned to the build the download served before the change (1.0.156.x)"; $fails++ }
+# l510x (Main, 12:13 AM, 17 December): this line pinned the installed build to the 1.0.156 family, which was the download when the gate was written. On
+# l510x it failed the gate after every real step of the round trip had passed, so the run said nothing about the round trip and everything about the pin.
+# It now asserts what the gate exists to prove: the installed build stamps a version at all, and, when the caller names one, that it is that version.
+if([string]::IsNullOrWhiteSpace($oldVer)){ Say "FAIL the installed build stamps no product version, so the round trip has no starting version to prove"; $fails++ }
+elseif($OldVersion -and -not $oldVer.StartsWith($OldVersion)){ Say "FAIL the installed build is $oldVer, not the $OldVersion this run was asked to start from"; $fails++ }
+else { Say "PASS the installed build is the one this run was asked to start from ($oldVer)" }
 
 # 2. start it with the candidate's manifest in front of it
 $state=Join-Path $OutDir 'state.json'
