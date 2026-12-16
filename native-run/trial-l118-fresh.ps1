@@ -1462,6 +1462,32 @@ function LayoutSweep($lt){
       Check (([int]$ct.lines -ge 3) -and ([double]$ct.visible_px -ge $threePx) -and ([bool]$ct.pay_onscreen)) "layout ${lt}: three receipt lines, the total and the save button are on one screen without scrolling (lines $($ct.lines), cart visible $($ct.visible_px) px of $($ct.grid_height), three rows need $([math]::Round($threePx)), save button on screen $($ct.pay_onscreen); picture page-sales-stock-visible)"
       Say "DIAG layout ${lt}: cart top=$($ct.top) viewport=$($ct.viewport) visible=$($ct.visible_px) height=$($ct.grid_height) lines=$($ct.lines) pay_top=$($ct.pay_top) window=$($ct.window_h)"
     }
+    # l509r (Main, 10:34 AM, 16 December): a pharmacy sells things with no barcode to hand - a cream the customer brings in, a box whose
+    # barcode is torn - so the sale page has to find a product by name. This case types a name into the sale search and requires one matching
+    # row fully on screen without scrolling. It runs at 728, the size where the cart had taken the whole page.
+    $srch=$null; try{ if($js.PSObject.Properties['sales_search']){ $srch=$js.sales_search } }catch{}
+    if($null -eq $srch){ Say "NOTEXECUTED layout ${lt}: the record carries no sales_search block, so the name-search case cannot be read on this build" }
+    else { Say "DIAG layout ${lt}: sale search box on screen $($srch.search_on); first list row top $($srch.row_top) height $($srch.row_h) inside a $($srch.viewport) viewport (row fully on screen $($srch.row_on)); shift bar $($srch.shift_panel) px; list items $($srch.items)" }
+    if($lt -eq '1024x728'){
+      $sb=Pick 'StockSearch' 6
+      if(-not $sb){ Check $false "layout ${lt}: the sale page shows no name-search box, so a cashier cannot find a product without its barcode" }
+      else {
+        $ok=$false; $detail=''
+        try{
+          BringFg | Out-Null; $sb.SetFocus(); Start-Sleep -Milliseconds 400
+          [System.Windows.Forms.SendKeys]::SendWait('Synthetic'); Start-Sleep -Milliseconds 1500
+          $rows=@(Rows 'StockGrid'); $mr=$main.Current.BoundingRectangle
+          $vis=0; $firstTop=-1; $firstBottom=-1
+          foreach($r in $rows){ try{ $br=$r.Current.BoundingRectangle; if($firstTop -lt 0){ $firstTop=$br.Top; $firstBottom=$br.Bottom }
+            if(($br.Height -gt 0) -and ($br.Top -ge $mr.Top) -and ($br.Bottom -le $mr.Bottom) -and (-not [bool]$r.Current.IsOffscreen)){ $vis++ } }catch{} }
+          $ok=(($rows.Count -ge 1) -and ($vis -ge 1))
+          $detail="matching rows $($rows.Count), fully on screen $vis, first row $firstTop to $firstBottom, window $($mr.Top) to $($mr.Bottom)"
+          Shot 'l509r-name-search'
+        } catch { $detail="the name search threw: $($_.Exception.Message)" }
+        Check $ok "layout ${lt}: typing a product name shows at least one matching row fully on screen without scrolling ($detail)"
+        try{ $sb.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 600 }catch{}
+      }
+    }
     if($js.PSObject.Properties['payroll_seed']){ Say "DIAG layout ${lt}: synthetic payroll seed [$($js.payroll_seed)]" }
     $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
