@@ -1,8 +1,8 @@
 name: "Network capture: what the shipped build talks to on a fresh install (manual, synthetic data only)"
 
-# l510y (Main, 1:20 AM, 17 December): the owner guards his data harder than anything else, and the answer to "does anything leave my machine" was given from the
-# code. This run puts the shipped build on the wire: it captures every packet while the app starts and sits idle on a fresh install with no pairing code and no
-# assistant key, prints every destination with the bytes that went out, and fails if the app reaches anything that is not the update check.
+# l510y (Main, 1:20 AM, 17 December): the owner guards his data harder than anything else, and "nothing leaves my machine" was answered from the code. This puts
+# the shipped build on the wire: Windows Firewall logs every allowed connection with the program that made it, so each destination below belongs to the app and
+# not to the runner's own agent. The app runs on a fresh install with no pairing code and no assistant key, sits idle, and the log is read back and judged.
 
 on:
   workflow_dispatch:
@@ -38,19 +38,27 @@ jobs:
           $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
           "INFO under test: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: What the update host and the two workers resolve to right now
+      - name: What each host resolves to right now
         shell: pwsh
         run: |
           $ErrorActionPreference='Continue'
+          $map=@{}
           foreach($h in @('github.com','objects.githubusercontent.com','ofag-phone-monitor.oneforallgood-store.workers.dev','oneforallgood-assistant.oneforallgood-store.workers.dev')){
-            try{ $ips=(Resolve-DnsName $h -Type A -ErrorAction Stop | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }) -join ',' ; "DNS $h = $ips" } catch { "DNS $h = (did not resolve: $($_.Exception.Message))" } }
-      - name: Start the capture
+            try{ $ips=@(Resolve-DnsName $h -Type A -ErrorAction Stop | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }); $map[$h]=$ips; "DNS $h = $($ips -join ',')" } catch { $map[$h]=@(); "DNS $h = (did not resolve: $($_.Exception.Message))" } }
+          $map | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'dns.json') -Encoding utf8
+      - name: Turn on the firewall log, which names the program that made each connection
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          pktmon stop 2>$null | Out-Null
-          pktmon start --capture --pkt-size 0 --file-name "$env:RUNNER_TEMP\cap.etl" --comp nics
-          "INFO capture started"
+          $log="$env:SystemRoot\system32\LogFiles\Firewall\pfirewall.log"
+          New-Item -ItemType Directory -Force -Path (Split-Path $log) | Out-Null
+          netsh advfirewall set allprofiles logging filename $log | Out-Null
+          netsh advfirewall set allprofiles logging maxfilesize 32767 | Out-Null
+          netsh advfirewall set allprofiles logging droppedconnections enable | Out-Null
+          netsh advfirewall set allprofiles logging allowedconnections enable | Out-Null
+          if(Test-Path $log){ Remove-Item $log -Force }
+          "LOG=$log" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO firewall logging on, previous log removed"
       - name: Start the shipped build on a fresh install and let it sit idle
         shell: pwsh
         run: |
@@ -62,43 +70,55 @@ jobs:
           Start-Sleep -Seconds 5
           if(-not $p.HasExited){ try{ $p.Kill() }catch{} }
           "INFO app closed after 45 seconds of idle"
-      - name: Stop the capture and read every destination
+      - name: Read back every connection the app made
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          pktmon stop
-          $etl=Join-Path $env:RUNNER_TEMP 'cap.etl'
-          $png=Join-Path $env:RUNNER_TEMP 'cap.pcapng'
-          $out=Join-Path $env:RUNNER_TEMP 'netcap.json'
-          pktmon pcapng $etl -o $png
-          python ./native-run/netcap.py $png $out
-          Get-Content $out | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'netcap.txt') -Encoding utf8
+          $log=$env:LOG
+          if(-not (Test-Path $log)){ throw "the firewall wrote no log at $log, so nothing was observed and this proof proves nothing" }
+          $lines=Get-Content $log | Where-Object { $_ -and $_ -notmatch '^#' -and $_ -notmatch '^$' }
+          "INFO firewall log lines: $($lines.Count)"
+          $exeLeaf=[System.IO.Path]::GetFileName($env:EXE)
+          $rows=@()
+          foreach($l in $lines){
+            $f=$l -split '\s+'
+            if($f.Count -lt 9){ continue }
+            $rows += [pscustomobject]@{ date=$f[0]; time=$f[1]; action=$f[2]; proto=$f[3]; src=$f[4]; dst=$f[5]; sport=$f[6]; dport=$f[7]; size=$f[8]; path=($f[16..($f.Count-1)] -join ' ') }
+          }
+          $app=@($rows | Where-Object { $_.path -like "*$exeLeaf*" })
+          "INFO connections the app itself made: $($app.Count)"
+          foreach($r in ($app | Sort-Object dst,dport -Unique)){ "APP -> $($r.dst):$($r.dport) $($r.proto) $($r.action) path=$($r.path)" }
+          $app | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'app-connections.json') -Encoding utf8
+          $rows | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'all-connections.json') -Encoding utf8
       - name: Judge the capture
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $rows=Get-Content (Join-Path $env:RUNNER_TEMP 'netcap.json') -Raw | ConvertFrom-Json
-          $bad=@(); $worker=@()
-          foreach($r in $rows){
-            if($r.dst -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|::1|fe80)'){ continue }
-            if($r.port -in @(53,123)){ continue }
-            if($r.dst -eq 'github.com'){ continue }
-            if($r.dst -match 'githubusercontent'){ continue }
-            if($r.dst -match 'workers\.dev'){ $worker += $r; continue }
+          $app=@(Get-Content (Join-Path $env:RUNNER_TEMP 'app-connections.json') -Raw | ConvertFrom-Json)
+          $dns=Get-Content (Join-Path $env:RUNNER_TEMP 'dns.json') -Raw | ConvertFrom-Json
+          $updateIps=@($dns.'github.com') + @($dns.'objects.githubusercontent.com')
+          $workerIps=@($dns.'ofag-phone-monitor.oneforallgood-store.workers.dev') + @($dns.'oneforallgood-assistant.oneforallgood-store.workers.dev')
+          $bad=@(); $hitWorker=@()
+          foreach($r in $app){
+            if($r.dst -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|0\.0\.0\.0)'){ continue }
+            if($r.dst -eq '-'){ continue }
+            if($workerIps -contains $r.dst){ $hitWorker += $r; continue }
+            if($updateIps -contains $r.dst){ continue }
             $bad += $r
           }
-          "INFO destinations seen: $(($rows | ForEach-Object { "$($_.dst):$($_.port)" }) -join ', ')"
-          "INFO outbound payload total: $(($rows | Measure-Object -Property payload_bytes -Sum).Sum) bytes across $($rows.Count) destination(s)"
-          if($worker.Count -gt 0){ throw "the app reached a worker host on a fresh install with nothing configured: $(($worker | ForEach-Object { "$($_.dst):$($_.port)" }) -join ', ')" }
-          if($bad.Count -gt 0){ throw "the app reached destinations that are not the update host: $(($bad | ForEach-Object { "$($_.dst):$($_.port) $($_.payload_bytes) bytes" }) -join ' | ')" }
-          "PASS every non-local destination is the update host or its download host, and nothing reached the phone dashboard or the assistant"
+          "INFO app destinations: $(($app | Where-Object { $_.dst -ne '-' } | ForEach-Object { "$($_.dst):$($_.dport)" } | Sort-Object -Unique) -join ', ')"
+          if($hitWorker.Count -gt 0){ throw "the app reached the phone dashboard or the assistant host on a fresh install with nothing configured: $(($hitWorker | ForEach-Object { "$($_.dst):$($_.dport)" }) -join ', ')" }
+          if($bad.Count -gt 0){ throw "the app reached a destination that is neither the update host nor its download host: $(($bad | ForEach-Object { "$($_.dst):$($_.dport)" }) -join ', ')" }
+          "PASS every remote connection the app made was to the update host or its download host; nothing reached the phone dashboard or the assistant"
       - name: Keep the record
         if: always()
         shell: pwsh
         run: |
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'
           New-Item -ItemType Directory -Force -Path $ev | Out-Null
-          foreach($f in @('netcap.json','netcap.txt')){ $p=Join-Path $env:RUNNER_TEMP $f; if(Test-Path $p){ Copy-Item $p $ev } }
+          foreach($f in @('app-connections.json','all-connections.json','dns.json')){ $p=Join-Path $env:RUNNER_TEMP $f; if(Test-Path $p){ Copy-Item $p $ev } }
+          $log=Join-Path $env:SystemRoot 'system32\LogFiles\Firewall\pfirewall.log'
+          if(Test-Path $log){ Get-Content $log | Where-Object { $_ -like '*OneForAllGood*' } | Out-File -FilePath (Join-Path $ev 'app-log-lines.txt') -Encoding utf8 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
