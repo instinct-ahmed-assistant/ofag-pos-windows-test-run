@@ -332,6 +332,13 @@ function JnSurplusAndReadback(){
   if(-not $rg){ Say 'NOTEXECUTED journeys surplus: no non-controlled stock row to sell'; return }
   $sg=$false; try{ $rg.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sg=$true }catch{}; if(-not $sg){ [void](ClickRow $rg $false) }; Start-Sleep 1
   [void](JnSet 'SaleQuantity' '1'); [void](JnSet 'SaleLineDiscount' '0'); [void](JnInvoke 'AddCartButton'); Start-Sleep 2
+  # l510x (Main, 10:40 PM, 16 December): the first attempt added a line and closed without paying for it, so the cart guard refused the close - correctly, and the
+  # run read that refusal as a missing dialog. The sale is completed first, exactly as the cashier flow does it, and the cart must be empty before the close.
+  $cS=@(Rows 'CartGrid').Count; Say "DIAG journeys surplus: cart rows after add = $cS"
+  if($cS -ge 1){ JnCashierCustomer; if(JnInvoke 'Pay'){ [void](JnYes 'jn-surplus-sale-confirm'); Start-Sleep 1; [void](JnLeftoverModal 'surplus-after-sale') } }
+  $cS2=@(Rows 'CartGrid').Count; Say "DIAG journeys surplus: cart rows after the sale = $cS2"
+  Check ($cS2 -eq 0) "journeys surplus: the line sold before the surplus close was paid for, so the cart is empty and the close is not refused by the cart guard ($cS2 rows left)"
+  if($cS2 -ne 0){ $clrS=Pick 'ClearCart' 4; if($clrS){ try{ $clrS.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{}; Start-Sleep 1 } }
   $labRaw=''; $lab=$null
   for($li=1;$li -le 3;$li++){ $labRaw=ValTxt 'ShiftStatusLabel'; $lab=JnMoney $labRaw; if($null -ne $lab){ break }; Start-Sleep 1 }
   Say "DIAG journeys surplus: drawer label before the close [$labRaw] reads $(if($null -eq $lab){'(unreadable)'}else{$lab})"
