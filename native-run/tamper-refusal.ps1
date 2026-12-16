@@ -1,0 +1,87 @@
+# l510y (Main, 1:51 AM, 17 December): the tampered package. A manifest that is correctly signed and names the right bytes, pointed at a package that is not those
+# bytes (one byte flipped in the middle of the shipped zip). The app must download it, see that the bytes are not the ones the manifest names, refuse it, delete
+# it, install nothing, leave the running build exactly as it was and still working, and say so in words a pharmacist can read.
+#
+# Synthetic TRIAL data only. Nothing here touches a real till or a real pharmacy's data.
+
+param(
+  [Parameter(Mandatory=$true)][string]$Exe,
+  [Parameter(Mandatory=$true)][string]$ExeSha,
+  [Parameter(Mandatory=$true)][string]$ManifestUrl,
+  [Parameter(Mandatory=$true)][string]$TamperedSha,
+  [Parameter(Mandatory=$true)][string]$OutDir
+)
+
+$ErrorActionPreference='Continue'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$log=Join-Path $OutDir 'tamper.log'
+function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
+function Shot($name){ try{ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png" }catch{ Say "WARN screenshot failed: $($_.Exception.Message)" } }
+function ShaOf($p){ return (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
+function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
+function StateCmd($verb,$id,$iters){
+  try{
+    $sf=$env:POS_UI_STATE; if(-not $sf){ return '' }
+    $rf="$sf.cmdresult"; Remove-Item $rf -ErrorAction SilentlyContinue
+    Set-Content -Path "$sf.cmd" -Value "${verb}:${id}" -Encoding UTF8
+    for($i=0;$i -lt $iters;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path $rf){ $r=(Get-Content $rf -Raw).Trim(); Say "INFO state-cmd ${verb} ${id}: in-app result [$r]"; Start-Sleep -Milliseconds 800; return $r } }
+    Say "INFO state-cmd ${verb} ${id}: no answer from the app in $([math]::Round($iters*0.3)) s"
+    return ''
+  }catch{ Say "WARN state-cmd ${verb} failed: $($_.Exception.Message)"; return '' }
+}
+
+$fails=0
+Say "SOURCE OF RECORD: the shipped build $Exe (sha256 $ExeSha), a signed manifest at $ManifestUrl that names those bytes, and a package whose bytes are $TamperedSha"
+
+# 1. install the shipped build into its own folder, so "the running build is untouched" can be proved by hashing it afterwards
+$dir=Join-Path $OutDir 'install'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$installed=Join-Path $dir (Split-Path $Exe -Leaf)
+Copy-Item $Exe $installed -Force
+$before=ShaOf $installed
+Say "INFO installed build: $installed ($((Get-Item $installed).Length) bytes), sha256 $before"
+if($before -eq $ExeSha){ Say 'PASS the installed build is the shipped build byte for byte' } else { Say "FAIL the installed build is not the shipped build (expected $ExeSha)"; $fails++ }
+
+# 2. start it with the tampered manifest in front of it
+$state=Join-Path $OutDir 'state.json'
+$env:POS_UI_STATE=$state
+$env:POS_UPDATE_MANIFEST_URL=$ManifestUrl
+Say "INFO POS_UPDATE_MANIFEST_URL=$ManifestUrl"
+$p=Start-Process -FilePath $installed -PassThru
+$w=WaitWindow $p 90
+Say "CHECK the app started: $w"
+if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; $fails++ }
+Start-Sleep 4; Shot 'tamper-01-app-running'
+
+# 3. ask it to stage the update: it reads the signed manifest, downloads the payload and hashes it
+$staged=''
+if($w -eq 'window'){
+  $staged=StateCmd 'updatestage' 'tamper' 900
+  Shot 'tamper-02-after-stage'
+  if($staged -like '*decision=update*'){ Say 'PASS the app judged the signed manifest an update, so the refusal below is about the bytes and not about the version' } else { Say "FAIL the app did not judge the signed manifest an update: [$staged]"; $fails++ }
+  if($staged -like "*staged=mismatch*"){ Say 'PASS the app refused the payload: it says the bytes on disk are not the bytes the manifest names' } else { Say "FAIL the app did not report a mismatch: [$staged]"; $fails++ }
+  if($staged -like "*$TamperedSha*"){ Say "PASS the refusal names the bytes it actually got ($TamperedSha)" } else { Say "FAIL the refusal does not name the bytes it got: [$staged]"; $fails++ }
+  $why=''
+  if($staged -match 'why=([^;]*)'){ $why=$Matches[1] }
+  Say "DIAG the words the app answered with: [$why]"
+  if($why -match '[\u0600-\u06FF]'){ Say 'PASS the refusal is written in Arabic, so a pharmacist can read it' } else { Say "FAIL the refusal is not in Arabic, so a pharmacist reads machine text: [$why]"; $fails++ }
+}
+
+# 4. nothing was installed: the running build is the same bytes, still on disk, still working
+$after=ShaOf $installed
+Say "INFO running build after the refusal: sha256 $after"
+if($after -eq $ExeSha){ Say 'PASS the running build is untouched, byte for byte' } else { Say "FAIL the running build changed on a refused update ($after)"; $fails++ }
+if(Test-Path ($installed + '.old')){ Say 'FAIL a backup of the running exe was made, so something tried to swap it'; $fails++ } else { Say 'PASS no backup was made, so nothing tried to swap the running exe' }
+$p.Refresh()
+if(-not $p.HasExited){
+  $answer=StateCmd 'about' 'after-refusal' 60
+  Say "INFO the app still answers after the refusal: [$answer]"
+  if($answer){ Say 'PASS the app is still running and still answers its own channel after refusing the update' } else { Say 'FAIL the app stopped answering after the refusal'; $fails++ }
+  Shot 'tamper-03-app-after-refusal'
+} else { Say 'FAIL the app exited when it refused the update'; $fails++ }
+try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
+
+$verdict = if($fails -eq 0){ 'PASSED' } else { 'FAILED' }
+"VERDICT $verdict fails=$fails" | Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Encoding UTF8
+Say "VERDICT $verdict fails=$fails"
+exit $fails

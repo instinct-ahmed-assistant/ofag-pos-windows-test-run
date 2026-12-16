@@ -1,0 +1,86 @@
+name: "Tampered package: the updater refuses a payload that is not the bytes the signed manifest names (manual, synthetic data only)"
+
+# l510y (Main, 1:51 AM, 17 December): the updater's refusal had never been proved against a real corrupted download. This run serves the shipped build a manifest
+# that is correctly signed and names the right bytes, pointed at a package with one byte flipped in the middle, and asserts the whole of what a pharmacist needs:
+# the download is refused, nothing is installed, the running build is untouched and still answers, and the refusal is written in words a person can read.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag whose build is installed (the shipped one)'
+        required: true
+      tamper_tag:
+        description: 'release tag that carries the corrupted package and the manifest that names the real bytes'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  tamper:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the shipped build and name its bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/${{ inputs.tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./shipped.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./shipped.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXESHA=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO shipped build: $exe, sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())"
+      - name: Fetch the corrupted package and the manifest that names the real bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/${{ inputs.tamper_tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./tampered.zip -UseBasicParsing
+          $t=(Get-FileHash ./tampered.zip -Algorithm SHA256).Hash.ToLower()
+          "TAMPERSHA=$t" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "MANIFEST=https://github.com/$env:GITHUB_REPOSITORY/releases/download/${{ inputs.tamper_tag }}/update.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO corrupted package: $t ($((Get-Item ./tampered.zip).Length) bytes); the manifest names a different sha256 on purpose"
+      - name: The two are different, so the run is about a real mismatch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $m=Invoke-RestMethod -Uri $env:MANIFEST -UseBasicParsing
+          "INFO manifest names sha256 $($m.sha256) for $($m.download_url)"
+          if($m.sha256 -eq $env:TAMPERSHA){ throw 'the manifest names the corrupted bytes, so this run would prove nothing about a mismatch' }
+          if($m.sha256 -ne (Get-FileHash ./shipped.zip -Algorithm SHA256).Hash.ToLower()){ throw 'the manifest does not name the shipped bytes either, so the run is not testing what it says' }
+          "PASS the manifest names the shipped bytes and the served package is different"
+      - name: 'Display: 1920x1080 at 100 percent'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: Run the refusal
+        shell: pwsh
+        timeout-minutes: 30
+        run: ./native-run/tamper-refusal.ps1 -Exe $env:EXE -ExeSha $env:EXESHA -ManifestUrl $env:MANIFEST -TamperedSha $env:TAMPERSHA -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-tamper')
+      - name: Verdict into the run summary
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-tamper'
+          $vf=Join-Path $ev 'VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT: $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT: no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: This proof ran, it was not skipped
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-tamper\VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the refusal run wrote no VERDICT.txt, so this run proved nothing about the tampered package" }
+          "PASS the refusal ran: $((Get-Content $vf -Raw).Trim())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tampered-package
+          path: ${{ runner.temp }}/evidence-tamper
+          retention-days: 3
+          if-no-files-found: warn
