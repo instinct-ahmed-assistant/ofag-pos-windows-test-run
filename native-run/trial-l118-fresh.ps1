@@ -300,7 +300,11 @@ function RefindRail($el,$tag,$labels){
     if($mm.Count -eq 1){ Say "DIAG rail $tag item re-found after the tree changed"; return $mm[0].El } }catch{}
   return $null }
 function EnsureRailVisible($el,$tag,$labels){
-  $cont=RailScrollContainer $el; $sp=$null
+  # l510x (Main, 11:27 PM, 16 December): the rail's scroll container was not found on some visits and the item was reported unreachable while the same item was
+  # fully inside on the next run - a rail read taken mid-layout. It is looked for once more after a short wait before the item is called unreachable.
+  $cont=RailScrollContainer $el
+  if(-not $cont){ Start-Sleep -Milliseconds 1500; $cont=RailScrollContainer $el; if($cont){ Say "DIAG rail $tag the rail scroll container was found on the second look, after 1.5 s" } }
+  $sp=$null
   try{ if($cont){ $sp=$cont.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern) } }catch{ Say "INFO rail $tag the rail scroll pattern is not available: $($_.Exception.Message)" }
   $v=if($cont){ $cont.Current.BoundingRectangle } else { $null }
   Say "DIAG rail $tag before any scroll: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $v) offset=$(RailOffset $sp)"
