@@ -1406,7 +1406,18 @@ function LayoutSweep($lt){
     $js=Get-Content $lf -Raw | ConvertFrom-Json
     if($js.PSObject.Properties['json_invalid']){ Check $false "layout ${lt}: the app wrote a sweep file that is not valid JSON: $($js.json_invalid)" }
     Check ([int]$js.pages_checked -ge 25) "layout ${lt}: the sweep measured at least 25 pages (measured $($js.pages_checked)); fewer means the sweep was dropped"
-    if($js.PSObject.Properties['sales_stock'] -and $js.sales_stock){ $ss=$js.sales_stock; Say "DIAG layout ${lt}: sale page stock list: top $($ss.top) px, view height $($ss.viewport) px, visible $($ss.visible_px) px of $($ss.grid_height) without scrolling"; Check ([int]$ss.visible_px -ge 100) "layout ${lt}: the sale page shows at least 100 px of the stock list without scrolling (in-app measure; page-sales-stock-visible picture decides)" } else { Say "NOTEXECUTED layout ${lt}: sale page stock visibility not measured" }
+    if($js.PSObject.Properties['sales_stock'] -and $js.sales_stock){ $ss=$js.sales_stock; Say "DIAG layout ${lt}: sale page stock list: top $($ss.top) px, view height $($ss.viewport) px, visible $($ss.visible_px) px of $($ss.grid_height) without scrolling" }
+    # l509q (Main, 8:36 AM and 9:24 AM, 16 December): this replaces "at least 100 px of the stock list", which Main looked at and called the wrong
+    # measure: a cashier sees one match at a time and scrolls for the second, and the receipt lines and the money were not on screen at all. What a
+    # till needs on one screen is three receipt lines, the total and the save button. The old check is replaced here with its reason written beside it.
+    $ct=$null; try{ if($js.PSObject.Properties['sales_cart']){ $ct=$js.sales_cart } }catch{}
+    if($null -eq $ct){ Say "NOTEXECUTED layout ${lt}: the record carries no sales_cart block, so the three-line measure cannot be read on this build" }
+    else {
+      $rowh=0.0; try{ if([int]$ct.lines -gt 0){ $rowh=[double]$ct.grid_height/[int]$ct.lines } }catch{}
+      $threePx=$rowh*3
+      Check (([int]$ct.lines -ge 3) -and ([double]$ct.visible_px -ge $threePx) -and ([bool]$ct.pay_onscreen)) "layout ${lt}: three receipt lines, the total and the save button are on one screen without scrolling (lines $($ct.lines), cart visible $($ct.visible_px) px of $($ct.grid_height), three rows need $([math]::Round($threePx)), save button on screen $($ct.pay_onscreen); picture page-sales-stock-visible)"
+      Say "DIAG layout ${lt}: cart top=$($ct.top) viewport=$($ct.viewport) visible=$($ct.visible_px) height=$($ct.grid_height) lines=$($ct.lines) pay_top=$($ct.pay_top) window=$($ct.window_h)"
+    }
     if($js.PSObject.Properties['payroll_seed']){ Say "DIAG layout ${lt}: synthetic payroll seed [$($js.payroll_seed)]" }
     $dest=Join-Path $OutDir "layout-$lt"; New-Item -ItemType Directory -Force -Path $dest | Out-Null
     Copy-Item -Path "$sf.layout\*.png" -Destination $dest -ErrorAction SilentlyContinue
