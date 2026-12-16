@@ -1,0 +1,61 @@
+name: "Update round trip: the build the download serves now takes the candidate from its signed manifest (manual run, synthetic data only)"
+
+# l510w (Main, 8:09 PM, 16 December): the download has served 1.0.156.8827 while every build since l508n was published as a pre-release nothing could
+# install from. This run proves the chain that was never proved: the installed old build reads a signed manifest, judges it newer, downloads and verifies
+# the payload, swaps the exe on disk and starts the new build. The old build is the one the download serves, downloaded from its own release tag.
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_tag:
+        description: 'release tag of the build the download serves now'
+        required: true
+      old_zip_sha:
+        description: 'sha256 of POS-TRIAL-win-x64.zip on that release'
+        required: true
+      new_exe_sha:
+        description: 'sha256 of the candidate exe the manifest names'
+        required: true
+      new_version:
+        description: 'version the manifest names'
+        required: true
+      manifest_url:
+        description: 'https address of the candidate update.json (its .sig is fetched beside it)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  roundtrip:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the old build the download serves
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/${{ inputs.old_tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./old-POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./old-POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Run the round trip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          "SOURCE OF RECORD: old build ${{ inputs.old_tag }} from the download, candidate ${{ inputs.new_version }} exe sha256 ${{ inputs.new_exe_sha }}, manifest ${{ inputs.manifest_url }}"
+          ./native-run/update-round-trip.ps1 -OldZip ./old-POS-TRIAL-win-x64.zip -OldZipSha '${{ inputs.old_zip_sha }}' -NewExeSha '${{ inputs.new_exe_sha }}' -NewVersion '${{ inputs.new_version }}' -ManifestUrl '${{ inputs.manifest_url }}' -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-urt')
+      - name: Artifact path check
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-urt'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          Write-Host ("ARTIFACT CHECK: files " + ((Get-ChildItem $ev -Recurse -File | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-round-trip
+          path: ${{ runner.temp }}/evidence-urt
+          retention-days: 3
+          if-no-files-found: warn
