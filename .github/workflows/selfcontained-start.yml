@@ -1,0 +1,74 @@
+name: "Self-contained start proof: the candidate starts with the installed .NET hidden (manual run, synthetic data only)"
+
+# l510w (Main, 8:09 PM, 16 December): a candidate that needs the .NET runtime on the machine it runs on passes every layout probe, because the
+# runners have .NET installed, and then fails to start on a pharmacy till. This run proves the property that decides that: it hides the installed
+# .NET, starts the exe, and fails if the process exits early, never draws a window, or loads a module from an installed .NET folder.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag of the candidate to start'
+        required: true
+      zip_sha:
+        description: 'sha256 of POS-TRIAL-win-x64.zip on that release'
+        required: true
+      exe_sha:
+        description: 'sha256 of the TRIAL exe inside it'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/${{ inputs.tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Verify the pinned shas and unpack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $got=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne '${{ inputs.zip_sha }}'){ throw "zip sha256 mismatch: got $got expected ${{ inputs.zip_sha }}" }
+          "PASS zip sha256 matches ($got)"
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          if(-not $exe){ throw 'the zip carries no exe' }
+          $esha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          if($esha -ne '${{ inputs.exe_sha }}'){ throw "exe sha256 mismatch: got $esha expected ${{ inputs.exe_sha }}" }
+          "PASS exe sha256 matches ($esha)"
+          $vi=[System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          "INFO exe $((Get-Item $exe).Length) bytes, product version $($vi.ProductVersion)"
+          if($vi.ProductVersion -notlike '1.0.196.*'){ throw "this run was pinned for 1.0.196.x and the exe says $($vi.ProductVersion)" }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Start it with the installed .NET hidden
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-windows branch feat/balance-sheet-batch-discount at 1ab79f3, candidate ${{ inputs.tag }}, exe sha256 ${{ inputs.exe_sha }}"
+          ./native-run/selfcontained-smoke.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-sc')
+      - name: Artifact path check
+        if: always()
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-sc'
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          Write-Host ("ARTIFACT CHECK: files " + ((Get-ChildItem $ev -Recurse -File | ForEach-Object { $_.Name }) -join ', '))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selfcontained-start
+          path: ${{ runner.temp }}/evidence-sc
+          retention-days: 3
+          if-no-files-found: warn
