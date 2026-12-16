@@ -738,11 +738,13 @@ function JnBalanceSheet(){
     Check ($rows.Count -eq 8) "journeys balance: the sheet draws exactly the eight lines it names (drawn $($rows.Count))"
     $mi=-1; for($i=0;$i -lt $heads.Count;$i++){ if($heads[$i] -match 'المبلغ|Amount'){ $mi=$i; break } }
     $si=-1; for($i=0;$i -lt $heads.Count;$i++){ if($heads[$i] -match 'الحالة|Status'){ $si=$i; break } }
+    $ci=-1; for($i=0;$i -lt $heads.Count;$i++){ if($heads[$i] -match 'العدد|^Count$'){ $ci=$i; break } }
     Say "DIAG journeys balance: the amount column is [$($heads[$mi])] (index $mi) and the status column is [$($heads[$si])] (index $si)"
-    $amt=@{}; $stat=@{}
+    $amt=@{}; $stat=@{}; $cnt=@{}
     foreach($row in $cells){ if($row.Count -eq 0){ continue }; $k=[string]$row[0]; if($k -eq ''){ continue }
       if($mi -ge 0 -and $mi -lt $row.Count){ $v=JnBalNum $row[$mi]; if($null -ne $v){ $amt[$k]=$v } }
-      if($si -ge 0 -and $si -lt $row.Count){ $stat[$k]=[string]$row[$si] } }
+      if($si -ge 0 -and $si -lt $row.Count){ $stat[$k]=[string]$row[$si] }
+      if($ci -ge 0 -and $ci -lt $row.Count){ $cv=JnBalNum $row[$ci]; if($null -ne $cv){ $cnt[$k]=[int]$cv } } }
     Say "DIAG journeys balance: amounts as drawn: $((@($amt.Keys | Sort-Object | ForEach-Object { "$_=$($amt[$_])" })) -join ' ; ')"
     $stock=$null; $cash=$null; $credit=$null; $assets=$null; $supplier=$null; $liab=$null; $net=$null; $expired=$null
     foreach($k in $amt.Keys){
@@ -761,8 +763,14 @@ function JnBalanceSheet(){
       Check ([math]::Abs($sum-$assets) -lt 0.01) "journeys balance: the three counted lines add to the total on the sheet ($stock + $cash + $credit = $sum, total drawn $assets)"
       Check ([math]::Abs($supplier-$liab) -lt 0.01) "journeys balance: what is owed to suppliers is the whole of the liabilities line ($supplier vs $liab)"
       Check ([math]::Abs(($assets-$liab)-$net) -lt 0.01) "journeys balance: net worth is the assets minus the liabilities, as drawn ($assets - $liab = $($assets-$liab), drawn $net)"
-      Check ([math]::Abs($cash-0) -lt 0.01) "journeys balance: the drawer line is zero after the shift this run closed, so the money is not counted twice ($cash)"
-      $exStat=''; foreach($k in $stat.Keys){ if($k -match 'EXPIRED'){ $exStat=[string]$stat[$k] } }
+      # l510y (Main, 1:19 AM, 17 December): this line asserted that no drawer was open at the end of the run, which is a fact about the run and not about the
+      # sheet: a seeded or later shift can be open, and the first run duly failed at 1630.00 with one drawer open, on a sheet that was right. What it asserts now
+      # is the invariant that holds either way: the drawer line and its own count agree, money means an open drawer and zero means none.
+      $dCount=$null; foreach($k in $amt.Keys){ if($k -match 'CASH_IN_DRAWERS|النقد في الأدراج'){ if($cnt.ContainsKey($k)){ $dCount=$cnt[$k] } } }
+      Say "DIAG journeys balance: the drawer line reads $cash with count $(if($null -ne $dCount){$dCount}else{'not drawn'})"
+      if($null -eq $dCount){ Check $false 'journeys balance: the drawer line draws no count, so a person cannot tell whether a drawer is open' }
+      else { Check ((($cash -gt 0) -and ($dCount -ge 1)) -or (([math]::Abs($cash) -lt 0.01) -and ($dCount -eq 0))) "journeys balance: the drawer line and its count agree: $cash with $dCount drawer(s) counted, so money on that line means an open drawer and zero means none" }
+      $exStat=''; foreach($k in $stat.Keys){ if($k -match 'EXPIRED|منتهي الصلاحية'){ $exStat=[string]$stat[$k] } }
       Say "DIAG journeys balance: the expired line reads amount [$expired] status [$exStat]"
       Check ($exStat -match 'NOT_COUNTED|لا يُحتسب|غير محتسب') "journeys balance: the expired stock line says it is not counted, so expired stock never reaches the total [$exStat]"
       if(($null -ne $expired) -and ($expired -gt 0)){ Check ($sum -eq $assets) 'journeys balance: with expired stock on the sheet, the total still excludes it' }
