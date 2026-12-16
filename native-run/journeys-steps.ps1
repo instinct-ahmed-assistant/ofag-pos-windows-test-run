@@ -375,8 +375,10 @@ function JnSurplusAndReadback(){
   Check ($exp -like '*sheet2_headers=*الفرق ج.م*') "journeys surplus: the shifts sheet carries a variance column, so the difference can be found again a week later ($exp)"
   $row1=''; $m1=[regex]::Match([string]$exp,'sheet2_row1=([^;]*)'); if($m1.Success){ $row1=$m1.Groups[1].Value }
   Say "DIAG journeys surplus: the newest row of the shifts sheet [$row1]"
-  $varCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'الفرق ج.م=*'){ $varCell=$kv.Substring($kv.IndexOf('=')+1) } }
-  $cntCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'المعدود ج.م=*'){ $cntCell=$kv.Substring($kv.IndexOf('=')+1) } }
+  # l510x (Main, 11:11 PM, 16 December): each cell arrives as "<column index>: <header>=<value>", so the header is not at the start of the field and the first
+  # match read nothing. The header is now found anywhere in the field and the value taken after it.
+  $varCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like '*الفرق ج.م=*'){ $varCell=$kv.Substring($kv.IndexOf('الفرق ج.م=')+'الفرق ج.م='.Length) } }
+  $cntCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like '*المعدود ج.م=*'){ $cntCell=$kv.Substring($kv.IndexOf('المعدود ج.م=')+'المعدود ج.م='.Length) } }
   # l510x (Main, 10:55 PM, 16 December): the reader marks a cell's type in front of its value, so the value arrives as !NUMBER!2.5 and the first parse read nothing.
   # The marker is stripped here and kept in the DIAG line, so the type is still visible to a reader of the log.
   $varNum=$null; $cntNum=$null
