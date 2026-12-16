@@ -1,0 +1,62 @@
+name: "POS layout probe on one candidate (manual, synthetic data only)"
+# l509g (Main, 6:52 AM, 16 December): one measurement, then the cut, then the picture. This run does only the layout sweep on a named
+# candidate and keeps its record and pictures, so a layout change can be measured without paying for the whole walkthrough.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag of the candidate to measure'
+        required: true
+      zip_sha:
+        description: 'sha256 of POS-TRIAL-win-x64.zip on that release'
+        required: true
+      exe_sha:
+        description: 'sha256 of the TRIAL exe inside it'
+        required: true
+      scales:
+        description: 'JSON list of scales'
+        required: false
+        default: '[100]'
+permissions:
+  contents: read
+jobs:
+  dpi:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        scale: ${{ fromJSON(github.event.inputs.scales || '[100]') }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/${{ github.event.inputs.tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+      - name: Pre-flight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $got=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          if($got -ne '${{ github.event.inputs.zip_sha }}'){ throw "zip sha256 mismatch: got $got" }
+          "PASS zip sha256 matches ($got)"
+      - name: Parse gate
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1 -Files (Get-ChildItem ./native-run -Filter *.ps1 -File | ForEach-Object { './native-run/' + $_.Name })
+      - name: 'Layout sweep only: every page measured at this scale, the sale page row heights named'
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          POS_LAYOUT_ONLY: '1'
+          POS_UI_STATE: ${{ runner.temp }}/pos-ui-state.json
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-probe') -ExpectZipSha ${{ github.event.inputs.zip_sha }} -ExpectExeSha ${{ github.event.inputs.exe_sha }} -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha e6240526ec65c841b44bc3ff8680c55434a12cddf2708060aa46b905da1e8e53 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-probe-${{ matrix.scale }}
+          path: ${{ runner.temp }}/evidence-probe
+          retention-days: 7
+          if-no-files-found: warn
