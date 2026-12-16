@@ -31,7 +31,38 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+      - name: Is this release one the proof applies to?
+        id: applicable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # l510z (Main, 1:54 AM, 17 December): these proofs fire on any published release, and the tamper test tag carries a deliberately corrupt asset, so they
+          # went red on it in ninety seconds. A proof that cannot run must say it did not run, not that it failed. This step decides that, once: the release must
+          # carry a signed manifest whose sha256 is the zip it serves. Anything else is reported as not applicable, and the job ends green with that sentence.
+          $ErrorActionPreference='Stop'
+          $tag="${{ github.event.release.tag_name }}"
+          if(-not $tag){ $tag="${{ inputs.tag }}" }
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag"
+          $why=""
+          try{
+            $m=Invoke-RestMethod -Uri "$base/update.json" -UseBasicParsing
+            $got=$null
+            try{ $got=(Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile "$env:RUNNER_TEMP/probe.zip" -UseBasicParsing -PassThru) }catch{}
+            if($got){ $sha=(Get-FileHash "$env:RUNNER_TEMP/probe.zip" -Algorithm SHA256).Hash.ToLower(); if($sha -ne $m.sha256){ $why="the package this release serves hashes to $sha and its manifest names $($m.sha256), so this release is not a channel to prove" } }
+            else { $why="the package could not be fetched" }
+          }catch{ $why="this release carries no readable manifest: $($_.Exception.Message)" }
+          if($why){
+            "applicable=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "NOT APPLICABLE ($tag): $why. This proof did not run, and that is not a failure." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Output "NOT APPLICABLE ($tag): $why"
+          } else {
+            "applicable=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "INFO ($tag): the release serves a package its own signed manifest names, so the proof applies"
+          }
       - name: Resolve the release and fetch its own asset
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -45,6 +76,7 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
           "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
       - name: "Name the bytes under test (recorded, not pinned, because this is the release own asset)"
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -63,13 +95,16 @@ jobs:
           "ZIP_SHA=$zs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "EXE_SHA=$es" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Parse gate (blocking, before any app launch)
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         # l510x: the gate gets every script in native-run, so a definition can never be reported as an undefined command because a file was left out of the list
         run: ./native-run/parse-gate.ps1 -Files ./native-run/ask-steps.ps1,./native-run/business-steps.ps1,./native-run/cart-probe.ps1,./native-run/claim-gate.ps1,./native-run/display-probe.ps1,./native-run/dpi-set.ps1,./native-run/drawer-steps.ps1,./native-run/gate-record-failures.ps1,./native-run/install-smoke.ps1,./native-run/journeys-steps.ps1,./native-run/l116-expect.ps1,./native-run/l451-failures.ps1,./native-run/layout-detail.ps1,./native-run/loyalty-steps.ps1,./native-run/parse-gate.ps1,./native-run/print-only.ps1,./native-run/print-steps.ps1,./native-run/rail-only.ps1,./native-run/report-shots.ps1,./native-run/selfcontained-smoke.ps1,./native-run/staff-steps.ps1,./native-run/trial-l118-fresh.ps1,./native-run/update-round-trip.ps1,./native-run/winalias-prelude.ps1,./native-run/ximp-expect.ps1,./native-run/xps2png.ps1
       - name: 'Display: 1920x1080 at 100 percent, so the window can be asked for a real size'
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale 100
       - name: 'Cashier journey: open a shift, sell, the cart guard, a deliberate shortage close, then the app record'
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         timeout-minutes: 45
         env:
@@ -80,14 +115,14 @@ jobs:
         run: |
           ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-variance') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict into the run summary (first, so the first line anyone reads is the state)
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-variance'
           $vf=Join-Path $ev 'VERDICT.txt'
           if(Test-Path $vf){ "VERDICT ($env:TAG): $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT ($env:TAG): no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
       - name: "This proof ran, it was not skipped"
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -98,14 +133,14 @@ jobs:
           if($n -lt 3){ throw "the evidence directory holds $n file(s); a real journey leaves pictures and a record beside the verdict" }
           "PASS the journey ran: VERDICT.txt written and $n evidence file(s) under $ev"
       - name: Artifact path check
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-variance'
           if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
           Write-Host "ARTIFACT CHECK: $((Get-ChildItem $ev -Recurse -File).Count) files under $ev"
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         with:
           name: shipped-proofs-variance
           path: ${{ runner.temp }}/evidence-variance

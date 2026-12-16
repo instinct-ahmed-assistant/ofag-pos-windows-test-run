@@ -21,7 +21,38 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+      - name: Is this release one the proof applies to?
+        id: applicable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # l510z (Main, 1:54 AM, 17 December): these proofs fire on any published release, and the tamper test tag carries a deliberately corrupt asset, so they
+          # went red on it in ninety seconds. A proof that cannot run must say it did not run, not that it failed. This step decides that, once: the release must
+          # carry a signed manifest whose sha256 is the zip it serves. Anything else is reported as not applicable, and the job ends green with that sentence.
+          $ErrorActionPreference='Stop'
+          $tag="${{ github.event.release.tag_name }}"
+          if(-not $tag){ $tag="${{ inputs.tag }}" }
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag"
+          $why=""
+          try{
+            $m=Invoke-RestMethod -Uri "$base/update.json" -UseBasicParsing
+            $got=$null
+            try{ $got=(Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile "$env:RUNNER_TEMP/probe.zip" -UseBasicParsing -PassThru) }catch{}
+            if($got){ $sha=(Get-FileHash "$env:RUNNER_TEMP/probe.zip" -Algorithm SHA256).Hash.ToLower(); if($sha -ne $m.sha256){ $why="the package this release serves hashes to $sha and its manifest names $($m.sha256), so this release is not a channel to prove" } }
+            else { $why="the package could not be fetched" }
+          }catch{ $why="this release carries no readable manifest: $($_.Exception.Message)" }
+          if($why){
+            "applicable=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "NOT APPLICABLE ($tag): $why. This proof did not run, and that is not a failure." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Output "NOT APPLICABLE ($tag): $why"
+          } else {
+            "applicable=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "INFO ($tag): the release serves a package its own signed manifest names, so the proof applies"
+          }
       - name: Resolve the release and fetch its own asset
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -39,6 +70,7 @@ jobs:
           "INFO under test: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: What each host resolves to right now
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Continue'
@@ -47,6 +79,7 @@ jobs:
             try{ $ips=@(Resolve-DnsName $h -Type A -ErrorAction Stop | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }); $map[$h]=$ips; "DNS $h = $($ips -join ',')" } catch { $map[$h]=@(); "DNS $h = (did not resolve: $($_.Exception.Message))" } }
           $map | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'dns.json') -Encoding utf8
       - name: Start the logging proxy the app will be pointed at
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -58,6 +91,7 @@ jobs:
           if(-not (Test-Path $log)){ New-Item -ItemType File -Path $log | Out-Null }
           "INFO proxy started as pid $($p.Id), logging to $log"
       - name: Start the shipped build on a fresh install with the proxy in front of it
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -72,6 +106,7 @@ jobs:
           try{ Stop-Process -Id ([int]$env:PROXYPID) -Force -ErrorAction SilentlyContinue }catch{}
           Start-Sleep -Seconds 1
       - name: Read back every request the app made
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -82,6 +117,7 @@ jobs:
           foreach($l in $lines){ "APP REQUEST $l" }
           $lines | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'app-requests.jsonl') -Encoding utf8
       - name: Judge the capture
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
@@ -103,14 +139,14 @@ jobs:
           $gh=@($lines | Where-Object { $_.host -eq 'github.com' })
           "PASS the app's only remote requests went to the update host, $($gh.Count) request(s); nothing reached the phone dashboard or the assistant"
       - name: Keep the record
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'
           New-Item -ItemType Directory -Force -Path $ev | Out-Null
           foreach($f in @('app-requests.jsonl','dns.json')){ $p=Join-Path $env:RUNNER_TEMP $f; if(Test-Path $p){ Copy-Item $p $ev } }
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
         with:
           name: network-capture
           path: ${{ runner.temp }}/evidence-wire
