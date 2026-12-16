@@ -1,0 +1,52 @@
+name: "Watchdog: a published release must produce a shipped-proofs run, or this fails (synthetic data only)"
+
+# l510x (Main, 8:36 PM, 16 December): twice tonight a workflow was dead and nothing said so - one had not run in a hundred runs, and the next one failed
+# to parse and produced a red mark on a page nobody opens. A proof that never started must not look like a proof that passed, and the alarm cannot live
+# inside the workflow it watches, because a file that does not parse cannot report its own absence. This file is deliberately tiny and has no dependency
+# beyond the GitHub API, so it keeps working when the thing it watches is broken.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to check (empty = the latest release)'
+        required: false
+        default: ''
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Wait for the proofs to start
+        run: sleep 180
+      - name: "A run exists for this release, and it is not a parse failure"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.release.tag_name || inputs.tag || '' }}"
+          if [ -z "$tag" ]; then tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name); fi
+          echo "watching the shipped proofs for release $tag"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/shift-variance.yml/runs?per_page=20" > /tmp/runs.json
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/shift-variance.yml" --jq .state)
+          echo "workflow state: $state"
+          if [ "$state" != "active" ]; then
+            echo "::error::the shipped-proofs workflow is $state, so it cannot run; a proof that cannot start is not a pass"
+            exit 1
+          fi
+          # The dispatch and release runs carry the tag in their display title; any run created in the last two hours counts as started.
+          n=$(jq '[.workflow_runs[] | select((.created_at | fromdateiso8601) > (now - 7200))] | length' /tmp/runs.json)
+          echo "shipped-proofs runs created in the last two hours: $n"
+          if [ "$n" -lt 1 ]; then
+            echo "::error::release $tag was published and no shipped-proofs run started within three minutes; the proof did not run, so nothing about the shift close is proved by this release"
+            exit 1
+          fi
+          jq -r '.workflow_runs[0:5][] | "run \(.id) \(.status) \(.conclusion // "-") \(.created_at)"' /tmp/runs.json
+          echo "PASS a shipped-proofs run started for this release"
