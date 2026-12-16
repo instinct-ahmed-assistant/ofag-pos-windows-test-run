@@ -1491,6 +1491,18 @@ function LayoutSweep($lt){
       $threePx=$rowh*3
       Check (([int]$ct.lines -ge 3) -and ([double]$ct.visible_px -ge $threePx) -and ([bool]$ct.pay_onscreen)) "layout ${lt}: three receipt lines, the total and the save button are on one screen without scrolling (lines $($ct.lines), cart visible $($ct.visible_px) px of $($ct.grid_height), three rows need $([math]::Round($threePx)), save button on screen $($ct.pay_onscreen); picture page-sales-stock-visible)"
       Say "DIAG layout ${lt}: cart top=$($ct.top) viewport=$($ct.viewport) visible=$($ct.visible_px) height=$($ct.grid_height) lines=$($ct.lines) pay_top=$($ct.pay_top) window=$($ct.window_h)"
+      # l510m (Main, 4:42 PM, 16 December): the geometry decides the gate, not the other way round. At 728 the cart, the search row, the list header and eight
+      # rows need 638 px of a 430 px viewport, so eight rows was unmeetable without squeezing the cart. What is required now, at every size: the cart and the save
+      # button on screen (above), the search box on screen, and at least three list rows visible with the list scrolling inside itself past that.
+      $stk=$null; try{ if($js.PSObject.Properties['sales_stock']){ $stk=$js.sales_stock } }catch{}
+      $sch=$null; try{ if($js.PSObject.Properties['sales_search']){ $sch=$js.sales_search } }catch{}
+      if($null -ne $stk -and $null -ne $sch){
+        $rowh2=[double]$stk.snap_row; if($rowh2 -le 4){ $rowh2=42.0 }
+        $rowsShown=[math]::Floor([double]$stk.visible_px / $rowh2)
+        Check ($rowsShown -ge 3) "layout ${lt}: the sale page list shows at least three rows (visible $($stk.visible_px) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
+        Check ([bool]$sch.search_on) "layout ${lt}: the sale search box is on screen with the list, so a cashier can find a product by name"
+        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px, list $($stk.visible_px) px of $($stk.grid_height) = $rowsShown rows, search box on screen $($sch.search_on), page scrolled $($sch.page_scrolled)"
+      } else { Say "NOTEXECUTED layout ${lt}: the record carries no sales_stock or sales_search block, so the sale page geometry cannot be read on this build" }
     }
     # l509r (Main, 10:34 AM, 16 December): a pharmacy sells things with no barcode to hand - a cream the customer brings in, a box whose
     # barcode is torn - so the sale page has to find a product by name. This case types a name into the sale search and requires one matching
