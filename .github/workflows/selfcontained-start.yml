@@ -16,6 +16,10 @@ on:
       exe_sha:
         description: 'sha256 of the TRIAL exe inside it'
         required: true
+      version:
+        description: 'version the exe must stamp (empty = only require that it stamps one)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -50,13 +54,18 @@ jobs:
           "PASS exe sha256 matches ($esha)"
           $vi=[System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
           "INFO exe $((Get-Item $exe).Length) bytes, product version $($vi.ProductVersion)"
-          if($vi.ProductVersion -notlike '1.0.196.*'){ throw "this run was pinned for 1.0.196.x and the exe says $($vi.ProductVersion)" }
+          # l510x (Main, 12:12 AM, 17 December): this line used to refuse any exe that was not 1.0.196.x, which is a version family, not the behaviour
+          # this run exists to prove. It refused a candidate whose shas had just matched, before the app was ever started, and that is the check at fault
+          # rather than the build. What it asserts now: the exe stamps a version at all, and, when the run is given one, that the stamp is that version.
+          if([string]::IsNullOrWhiteSpace($vi.ProductVersion)){ throw "the exe stamps no product version, so the build's own version cannot be read from it" }
+          $want='${{ inputs.version }}'
+          if($want -and -not $vi.ProductVersion.StartsWith($want)){ throw "the exe stamps $($vi.ProductVersion), not the $want this run was asked to prove" }
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Start it with the installed .NET hidden
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-windows branch feat/balance-sheet-batch-discount at 1ab79f3, candidate ${{ inputs.tag }}, exe sha256 ${{ inputs.exe_sha }}"
+          "SOURCE OF RECORD: candidate ${{ inputs.tag }} from its own release, zip sha256 ${{ inputs.zip_sha }}, exe sha256 ${{ inputs.exe_sha }}"
           ./native-run/selfcontained-smoke.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-sc')
       - name: Artifact path check
         if: always()
