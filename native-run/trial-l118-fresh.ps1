@@ -1188,8 +1188,8 @@ function PressDesc($d,$tag,$label){ $el=$d.el; $m=$script:curModal
   # screen coordinates, so nothing is nudged.
   if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){
     try{
-      $hits=@(); foreach($w2 in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$main.Current.ProcessId))))){ try{ $r2=$w2.Current.BoundingRectangle; if((XPtInRect $cx $cy $r2.X $r2.Y $r2.Width $r2.Height) -and ([int64]$w2.Current.NativeWindowHandle) -ne ([int64]$main.Current.NativeWindowHandle)){ $hits+=$w2 } }catch{} }
-      if($hits.Count -gt 0){ $m=$hits[0]; $mb=$m.Current.BoundingRectangle; Say "INFO $tag the button is in a different window than the one first read: using title=[$([string]$m.Current.Name)] rect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height)) hwnd=$([int64]$m.Current.NativeWindowHandle) for the containment and foreground checks" }
+      $hits=@(); foreach($w2 in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$main.Current.ProcessId))))){ try{ $r2=$w2.Current.BoundingRectangle; if(XPtInRect $cx $cy $r2.X $r2.Y $r2.Width $r2.Height){ $hits+=$w2 } }catch{} }
+      if($hits.Count -gt 0){ $m=@($hits | Sort-Object { $_.Current.BoundingRectangle.Width * $_.Current.BoundingRectangle.Height })[0]; $mb=$m.Current.BoundingRectangle; Say "INFO $tag the button is in a different window than the one first read: using title=[$([string]$m.Current.Name)] rect=($($mb.X),$($mb.Y),$($mb.Width),$($mb.Height)) hwnd=$([int64]$m.Current.NativeWindowHandle) for the containment and foreground checks" }
     }catch{}
   }
   if(-not (XPtInRect $cx $cy $mb.X $mb.Y $mb.Width $mb.Height)){ Say "FAIL $tag click point ($cx,$cy) is outside the modal bounds; nothing clicked"; $script:fails++; return $false }
