@@ -1434,10 +1434,20 @@ function LayoutSweep($lt){
         }
         $focused3=$false; $onscreen3=$false
         try{ $sc4=Pick 'ScanCode' 3; if($sc4){ $focused3=[bool]$sc4.Current.HasKeyboardFocus; $onscreen3=(-not [bool]$sc4.Current.IsOffscreen) } }catch{}
+        # l509w (Main, 12:43 PM, 16 December): the app has no batch-picker dialog by design. The stock list is one row per batch, so a selected row
+        # already names its batch, and a scan chooses by expiry itself (PickFefo orders the batches by expiry). The old case looked for a dialog that is
+        # never opened, which is why it read NOTEXECUTED all day and proved nothing. What is checked now is the choice the till really makes: with two
+        # batches seeded for one product, the scanned cart line must name the earlier-expiry batch, and the line must say which batch went out.
+        $cartBatches=@()
+        try{ foreach($cr2 in @(Rows 'CartGrid')){ foreach($cn in @(CellNames $cr2)){ if([string]$cn -match '^L-SR-'){ $cartBatches+=[string]$cn } } } }catch{}
         if($picked -eq 'picker answered'){
           Check ($focused3 -and $onscreen3) "l509s: after the batch picker was answered the barcode field is on screen and holds the keyboard focus again, so a basket can still be scanned without the mouse (on screen $onscreen3, focused $focused3)"
-        } else {
-          Say 'NOTEXECUTED l509s: adding a selected row opened no batch picker on this data, so the picker path was not exercised and is not a pass'
+        }
+        if($cartBatches.Count -gt 0){
+          Check ($cartBatches -contains 'L-SR-FAST-B') "l509w: scanning a product that has two batches adds the earlier-expiry batch by itself, and the cart line names it (cart batches: $($cartBatches -join ', '); the seeded earlier-expiry batch is L-SR-FAST-B)"
+          Check (($cartBatches | Select-Object -Unique).Count -eq $cartBatches.Count) "l509w: each cart line names its own batch, so the cashier can see which expiry went out (batches: $($cartBatches -join ', '))"
+        } elseif($picked -ne 'picker answered'){
+          Say 'NOTEXECUTED l509w: the cart carried no batch line to read, so the two-batch choice could not be checked'
         }
         Say "INFO l509r: the cart holds $added line(s) before the sweep"
         Check ($added -ge 3) "l509r: the cart holds three receipt lines before the sweep measures the sale page (found $added)"
