@@ -377,10 +377,16 @@ function JnSurplusAndReadback(){
   Say "DIAG journeys surplus: the newest row of the shifts sheet [$row1]"
   $varCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'الفرق ج.م=*'){ $varCell=$kv.Substring($kv.IndexOf('=')+1) } }
   $cntCell=''; foreach($kv in ($row1 -split '\|')){ if($kv -like 'المعدود ج.م=*'){ $cntCell=$kv.Substring($kv.IndexOf('=')+1) } }
+  # l510x (Main, 10:55 PM, 16 December): the reader marks a cell's type in front of its value, so the value arrives as !NUMBER!2.5 and the first parse read nothing.
+  # The marker is stripped here and kept in the DIAG line, so the type is still visible to a reader of the log.
   $varNum=$null; $cntNum=$null
+  $varRaw=$varCell; $cntRaw=$cntCell
+  if($varCell -match '^!NUMBER!(.*)$'){ $varCell=$Matches[1] }
+  if($cntCell -match '^!NUMBER!(.*)$'){ $cntCell=$Matches[1] }
   try{ $varNum=[decimal]::Parse($varCell,[Globalization.CultureInfo]::InvariantCulture) }catch{}
   try{ $cntNum=[decimal]::Parse($cntCell,[Globalization.CultureInfo]::InvariantCulture) }catch{}
-  Say "DIAG journeys surplus: from the file, counted reads [$cntCell] and variance reads [$varCell]"
+  Say "DIAG journeys surplus: the raw cells from the file are variance [$varRaw] and counted [$cntRaw]"
+  Say "DIAG journeys surplus: from the file, counted reads [$cntNum] and variance reads [$varNum]"
   Check ($null -ne $varNum) "journeys surplus: the variance in the export is a number a person can read, not blank or text [$varCell]"
   Check (($null -ne $varNum) -and ($varNum -eq [decimal]2.50)) "journeys surplus: the variance in the export is the 2.50 surplus that was confirmed at the close (read [$varCell])"
   Check (($null -ne $cntNum) -and ($cntNum -eq [decimal]$want)) "journeys surplus: the counted amount in the export is the amount typed at the close (read [$cntCell] vs $want)"
