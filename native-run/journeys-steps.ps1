@@ -212,6 +212,24 @@ function JnViewport($scrollerEl,$windowEl,$gridEl,$rowEl,$tag){
   $sok=$false; $sr=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0)
   if($scrollerEl){ try{ $sr=$scrollerEl.Current.BoundingRectangle; if($sr.Width -gt 0 -and $sr.Height -gt 0){ $sok=$true } }catch{ $sok=$false } }
   $wc=JnWinClient $windowEl
+  # l510x (Main, 9:32 PM, 16 December): the window handed in was not always the window the scroller lives in - on the shipped build the client rect it returned sat at
+  # x 1376, off the 1920 px desktop, while the scroller sat at x 141, so the two could never intersect and the check failed as a measurement fault. The window is now
+  # taken from the scroller's own ancestor chain whenever the handed-in window does not contain it, and the DIAG line says which window answered.
+  if($sok -and $scrollerEl){
+    $bad = $true
+    if($wc.ok){ $t=JnIntersect $sr $wc.rect; if($t.Width -gt 0 -and $t.Height -gt 0){ $bad=$false } }
+    if($bad){
+      try{
+        $walk=$scrollerEl; $own=$null; $guard=0
+        while($walk -and $guard -lt 12){ $guard++
+          $pw=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($walk)
+          if(-not $pw){ break }
+          if($pw.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window){ $own=$pw; break }
+          $walk=$pw }
+        if($own){ $wc2=JnWinClient $own; if($wc2.ok){ $t2=JnIntersect $sr $wc2.rect; if($t2.Width -gt 0 -and $t2.Height -gt 0){ $wc=$wc2; Say "DIAG journeys shift list: the window handed in did not contain the scroller, so the scroller's own window answered instead ([$([string]$own.Current.Name)])" } } }
+      }catch{ Say "WARN journeys shift list: the scroller's own window could not be read: $($_.Exception.Message)" }
+    }
+  }
   $vpr=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0)
   if($sok){ $vpr=JnIntersect $sr $wc.rect } else { $vpr=$wc.rect }
   $why=New-Object System.Collections.ArrayList
