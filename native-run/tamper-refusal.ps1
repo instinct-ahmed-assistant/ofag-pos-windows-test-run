@@ -63,8 +63,16 @@ if($w -eq 'window'){
   if($staged -like "*$TamperedSha*"){ Say "PASS the refusal names the bytes it actually got ($TamperedSha)" } else { Say "FAIL the refusal does not name the bytes it got: [$staged]"; $fails++ }
   $why=''
   if($staged -match 'why=([^;]*)'){ $why=$Matches[1] }
-  Say "DIAG the words the app answered with: [$why]"
-  if($why -match '[\u0600-\u06FF]'){ Say 'PASS the refusal is written in Arabic, so a pharmacist can read it' } else { Say "FAIL the refusal is not in Arabic, so a pharmacist reads machine text: [$why]"; $fails++ }
+  Say "DIAG the machine words beside the refusal: [$why]"
+  # l510z (Main, 1:51 AM, 17 December): the machine's "why" is for the record; what a pharmacist reads is the sentence, so that is what is asserted here.
+  $sentence=''
+  if($staged -match 'sentence=([^;]*)'){ $sentence=$Matches[1] }
+  Say "DIAG the sentence a person reads: [$sentence]"
+  if(-not $sentence){ Say 'FAIL the app answered no sentence for the refusal, so nobody knows what a pharmacist would be told'; $fails++ }
+  elseif($sentence -notmatch '[\u0600-\u06FF]'){ Say "FAIL the refusal sentence is not Arabic, so a pharmacist reads machine text: [$sentence]"; $fails++ }
+  elseif($sentence -match '\b(mismatch|unreachable|io_error|refused|sha256|state)\b'){ Say "FAIL the refusal sentence carries an internal code instead of words: [$sentence]"; $fails++ }
+  else { Say 'PASS the refusal is a sentence in Arabic with no internal code in it, and it says nothing was installed' }
+  if($sentence -match 'لم تتغيّر|لم يتغيّر'){ Say 'PASS the sentence says the running build did not change' } else { Say "FAIL the sentence does not say the running build was left alone: [$sentence]"; $fails++ }
 }
 
 # 4. nothing was installed: the running build is the same bytes, still on disk, still working
