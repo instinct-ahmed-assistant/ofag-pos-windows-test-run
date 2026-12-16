@@ -1382,23 +1382,40 @@ function LayoutSweep($lt){
     # keyboard focus after each item, so three items can be scanned in a row without the mouse. This fills the cart through the sale page itself
     # and checks the focus after every add, so the sweep then measures a page that looks like a real sale.
     if($env:POS_CART_FOR_SWEEP -eq '1'){
-      $setvX={ param($el,$v,$what) try{ $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "FAIL l509q set $what : $($_.Exception.Message)"; $script:fails++; return $false } }
-      if(NavTo @('البيع','Sales') 'l509q-sales' 'StockGrid'){
+      # l509r (Main, 9:24 AM and 9:36 AM, 16 December): three items through the SCAN path, the way a till is used, and the focus checked after every
+      # one of them. The first version pressed «إضافة المحدد», which moves the focus to the button, so the focus check could only ever fail for a
+      # reason that had nothing to do with the app. Main added the condition the same run exposed: when a scan opens the batch picker, the cursor
+      # must come back to the barcode field once a batch is chosen, with no mouse, or a cashier cannot scan a whole basket.
+      if(NavTo @('البيع','Sales') 'l509r-sales' 'StockGrid'){
+        $added=0
         foreach($code in @('SR-FAST','SR-EDGE','SR-SLOW')){
-          $sc=Pick 'ScanCode' 5
-          if(-not $sc){ Say "FAIL l509q: the barcode field was not found, so $code could not be scanned"; $script:fails++; break }
-          [void](& $setvX $sc $code 'ScanCode'); Start-Sleep -Milliseconds 400
-          [void](PressId $main 'AddCartButton' "l509q-add-$code"); Start-Sleep -Milliseconds 900
+          if($script:halt){ break }
+          $sc=Pick 'ScanCode' 6
+          if(-not $sc){ Say "FAIL l509r: the barcode field was not found, so $code could not be scanned"; $script:fails++; break }
+          try{ BringFg | Out-Null; $sc.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1600 }catch{ Say "FAIL l509r: scanning $code threw: $($_.Exception.Message)"; $script:fails++ }
+          $picked='no picker'
+          $md=FindModal
+          if($md){
+            $mt=(@(WinBoxStatics $md) -join ' / '); Say "INFO l509r: a dialog answered the scan of ${code}: [$mt]"
+            $picked='picker shown'
+            try{ foreach($k in @($md.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$k.Current.Name -match '^&?\s*موافق$')){ $k.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break } } }catch{}
+            Start-Sleep -Milliseconds 1200
+            $picked='picker answered'
+          }
           $focused=$false; $onscreen=$false
-          try{ $focused=[bool]$sc.Current.HasKeyboardFocus }catch{}
-          try{ $onscreen=(-not [bool]$sc.Current.IsOffscreen) }catch{}
-          Check ($focused -and $onscreen) "l509q: after adding $code the barcode field is still on screen and still holds the keyboard focus, so the next item can be scanned without touching the mouse (on screen $onscreen, focused $focused)"
+          try{ $sc2=Pick 'ScanCode' 3; if($sc2){ $focused=[bool]$sc2.Current.HasKeyboardFocus; $onscreen=(-not [bool]$sc2.Current.IsOffscreen) } }catch{}
+          $crNow=@(); try{ $crNow=@(Rows 'CartGrid') }catch{}
+          if($crNow.Count -gt $added){ $added=$crNow.Count }
+          if($picked -eq 'picker answered'){
+            Check ($focused -and $onscreen) "l509r: after the batch picker was answered for $code the barcode field is on screen and holds the keyboard focus again, so the basket can be scanned without the mouse (on screen $onscreen, focused $focused, cart lines $($crNow.Count))"
+          } else {
+            Check ($focused -and $onscreen) "l509r: after scanning $code the barcode field is still on screen and still holds the keyboard focus, so the next item can be scanned without touching the mouse (on screen $onscreen, focused $focused, cart lines $($crNow.Count))"
+          }
         }
-        $cr=@(); try{ $cg=Pick 'CartGrid' 3; if($cg){ $cr=@($cg.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) } }catch{}
-        Say "INFO l509q: the cart holds $($cr.Count) line(s) before the sweep"
-        Check ($cr.Count -ge 3) "l509q: the cart holds three receipt lines before the sweep measures the sale page (found $($cr.Count))"
-        Shot 'l509q-three-items-in-cart'
-      } else { Say 'NOTEXECUTED l509q: the sale page did not open, so the cart could not be filled' }
+        Say "INFO l509r: the cart holds $added line(s) before the sweep"
+        Check ($added -ge 3) "l509r: the cart holds three receipt lines before the sweep measures the sale page (found $added)"
+        Shot 'l509r-three-items-in-cart'
+      } else { Say 'NOTEXECUTED l509r: the sale page did not open, so the cart could not be filled' }
     }
     $r=StateCmd 'layout' 'sweep'
     $end=(Get-Date).AddSeconds(300); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
