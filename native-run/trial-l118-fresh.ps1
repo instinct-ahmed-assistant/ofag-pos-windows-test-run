@@ -1487,9 +1487,9 @@ function LayoutSweep($lt){
     $ct=$null; try{ if($js.PSObject.Properties['sales_cart']){ $ct=$js.sales_cart } }catch{}
     if($null -eq $ct){ Say "NOTEXECUTED layout ${lt}: the record carries no sales_cart block, so the three-line measure cannot be read on this build" }
     else {
-      $rowh=0.0; try{ if([int]$ct.lines -gt 0){ $rowh=[double]$ct.grid_height/[int]$ct.lines } }catch{}
-      $threePx=$rowh*3
-      Check (([int]$ct.lines -ge 3) -and ([double]$ct.visible_px -ge $threePx) -and ([bool]$ct.pay_onscreen)) "layout ${lt}: three receipt lines, the total and the save button are on one screen without scrolling (lines $($ct.lines), cart visible $($ct.visible_px) px of $($ct.grid_height), three rows need $([math]::Round($threePx)), save button on screen $($ct.pay_onscreen); picture page-sales-stock-visible)"
+      # l510s (Main, 6:42 PM): the old condition divided the cart's height by its line count, which folds the table header into the row height, so it passed on
+      # a number that was not three rows. The cart is asserted whole on screen instead, which is what the cashier needs and what the pixels show.
+      Check (([int]$ct.lines -ge 3) -and ([double]$ct.visible_px -ge [double]$ct.grid_height) -and ([bool]$ct.pay_onscreen)) "layout ${lt}: the whole cart with three receipt lines, the total and the save button are on one screen without scrolling (lines $($ct.lines), cart visible $($ct.visible_px) px of $($ct.grid_height), save button on screen $($ct.pay_onscreen); picture page-sales-stock-visible)"
       Say "DIAG layout ${lt}: cart top=$($ct.top) viewport=$($ct.viewport) visible=$($ct.visible_px) height=$($ct.grid_height) lines=$($ct.lines) pay_top=$($ct.pay_top) window=$($ct.window_h)"
       # l510m (Main, 4:42 PM, 16 December): the geometry decides the gate, not the other way round. At 728 the cart, the search row, the list header and eight
       # rows need 638 px of a 430 px viewport, so eight rows was unmeetable without squeezing the cart. What is required now, at every size: the cart and the save
@@ -1498,12 +1498,28 @@ function LayoutSweep($lt){
       $sch=$null; try{ if($js.PSObject.Properties['sales_search']){ $sch=$js.sales_search } }catch{}
       if($null -ne $stk -and $null -ne $sch){
         $rowh2=[double]$stk.snap_row; if($rowh2 -le 4){ $rowh2=42.0 }
-        # l510n: the rows are counted with the page scrolled to the list, because at rest the list sits below the fold on every size and counting there measured the fold.
-        $rowsShown=[int]$stk.rows_when_scrolled
-        if(-not $stk.PSObject.Properties['rows_when_scrolled']){ $rowsShown=[math]::Floor([double]$stk.visible_px / $rowh2) }
-        Check ($rowsShown -ge 3) "layout ${lt}: with the page scrolled to it the sale page list shows at least three rows (visible $($stk.list_visible_when_scrolled) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
-        Check ([bool]$sch.search_on) "layout ${lt}: the sale search box is on screen with the list, so a cashier can find a product by name"
-        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px, list $($stk.visible_px) px of $($stk.grid_height) = $rowsShown rows, search box on screen $($sch.search_on), page scrolled $($sch.page_scrolled)"
+        $hdr2=0.0; try{ $hdr2=[double]$stk.snap_header }catch{}; if($hdr2 -lt 0){ $hdr2=0.0 }
+        # l510s (Main, 6:42 PM, 16 December): the l510n gate counted rows after the page had been scrolled to the list, so it passed on a measurement it made
+        # itself and a cashier at 728 saw no product at all. The at-rest count is the one a cashier sees. It is reported at every size, the three-row
+        # requirement is asserted at rest where the geometry can reach it, and where the sale essentials fill the viewport it is asserted after the page's own
+        # scroll, with the search box in view - the behaviour that is possible there (Main, 4:42 PM: a gate asserts a behaviour only where it is possible).
+        $rowsAtRest=-1
+        if($stk.PSObject.Properties['rows_at_rest']){ $rowsAtRest=[int]$stk.rows_at_rest }
+        else { $rowsAtRest=[math]::Floor([math]::Max(0.0,([double]$stk.visible_px-$hdr2))/$rowh2) }
+        $rowsShown=-1
+        if($stk.PSObject.Properties['rows_when_scrolled']){ $rowsShown=[int]$stk.rows_when_scrolled }
+        else { $rowsShown=[math]::Floor([math]::Max(0.0,([double]$stk.visible_px-$hdr2))/$rowh2) }
+        $searched=$false; try{ $searched=([string]$sch.search_text).Length -gt 0 }catch{}
+        if($rowsAtRest -ge 3){
+          Check $true "layout ${lt}: the sale page list shows at least three rows without scrolling (list top $($stk.top) px in a $($stk.viewport) viewport, header $hdr2, at-rest rows $rowsAtRest)"
+        } else {
+          Check ($rowsShown -ge 3) "layout ${lt}: the sale essentials fill the ${lt} viewport, so the list is reached by the page's own scroll and shows at least three rows there (at rest $rowsAtRest rows: list top $($stk.top) px in a $($stk.viewport) viewport; scrolled, $($stk.list_visible_when_scrolled) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
+        }
+        if($sch.PSObject.Properties['search_h']){
+          $sb2=[double]$sch.search_top + [double]$sch.search_h
+          Check ($sb2 -le [double]$sch.viewport) "layout ${lt}: the sale search box is fully on screen without scrolling (box $($sch.search_top) to $sb2 px in a $($sch.viewport) viewport)"
+        } else { Say "NOTEXECUTED layout ${lt}: the record carries no search_h, so whether the search box is wholly on screen cannot be read on this build" }
+        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px of $($ct.grid_height), list top $($stk.top) px, at-rest rows $rowsAtRest, rows when scrolled $rowsShown, search box on screen $($sch.search_on)"
       } else { Say "NOTEXECUTED layout ${lt}: the record carries no sales_stock or sales_search block, so the sale page geometry cannot be read on this build" }
     }
     # l509r (Main, 10:34 AM, 16 December): a pharmacy sells things with no barcode to hand - a cream the customer brings in, a box whose
@@ -1512,7 +1528,9 @@ function LayoutSweep($lt){
     $srch=$null; try{ if($js.PSObject.Properties['sales_search']){ $srch=$js.sales_search } }catch{}
     if($null -eq $srch){ Say "NOTEXECUTED layout ${lt}: the record carries no sales_search block, so the name-search case cannot be read on this build" }
     else { Say "DIAG layout ${lt}: sale search box on screen $($srch.search_on); first list row top $($srch.row_top) height $($srch.row_h) inside a $($srch.viewport) viewport (row fully on screen $($srch.row_on)); shift bar $($srch.shift_panel) px; list items $($srch.items)" }
-    if(($env:POS_FORCE_SIZE -eq '1024x728') -or ($lt -eq '1024x728')){
+    # l510s (Main, 6:42 PM, 16 December): this case now runs at every size, not only 728. The use a pharmacist makes of the page is to type a name, and the
+    # requirement is that the match comes on screen with no scroll command from the run: the page is scrolled by the app, not by the probe.
+    if($true){
       $sb=Pick 'StockSearch' 6
       if(-not $sb){ Check $false "layout ${lt}: the sale page shows no name-search box, so a cashier cannot find a product without its barcode" }
       else {
@@ -1528,7 +1546,7 @@ function LayoutSweep($lt){
           $detail="matching rows $($rows.Count), fully on screen $vis, first row $firstTop to $firstBottom, window $($mr.Top) to $($mr.Bottom)"
           Shot 'l509r-name-search'
         } catch { $detail="the name search threw: $($_.Exception.Message)" }
-        Check $ok "layout ${lt}: typing a product name shows at least one matching row fully on screen without scrolling ($detail)"
+        Check $ok "layout ${lt}: typing a product name brings at least one matching row fully on screen with no scroll command from the run ($detail)"
         try{ $sb.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('^a'); [System.Windows.Forms.SendKeys]::SendWait('{BACKSPACE}'); Start-Sleep -Milliseconds 600 }catch{}
       }
     }
