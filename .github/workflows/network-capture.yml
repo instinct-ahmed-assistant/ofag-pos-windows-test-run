@@ -56,9 +56,13 @@ jobs:
           netsh advfirewall set allprofiles logging maxfilesize 32767 | Out-Null
           netsh advfirewall set allprofiles logging droppedconnections enable | Out-Null
           netsh advfirewall set allprofiles logging allowedconnections enable | Out-Null
-          if(Test-Path $log){ Remove-Item $log -Force }
+          # l510y (Main, 1:30 AM, 17 December): the first version deleted the log first, and the firewall service holds it open, so Remove-Item failed and the
+          # job stopped before the app ever started. The log is never deleted now: its length is recorded, and only the lines added after this point are read.
+          $before=0
+          if(Test-Path $log){ $before=@(Get-Content $log -ErrorAction SilentlyContinue).Count }
           "LOG=$log" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "INFO firewall logging on, previous log removed"
+          "LINES_BEFORE=$before" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO firewall logging on; the log already held $before line(s), only lines after that will be read"
       - name: Start the shipped build on a fresh install and let it sit idle
         shell: pwsh
         run: |
@@ -76,7 +80,9 @@ jobs:
           $ErrorActionPreference='Stop'
           $log=$env:LOG
           if(-not (Test-Path $log)){ throw "the firewall wrote no log at $log, so nothing was observed and this proof proves nothing" }
-          $lines=Get-Content $log | Where-Object { $_ -and $_ -notmatch '^#' -and $_ -notmatch '^$' }
+          $all=@(Get-Content $log)
+          $before=[int]$env:LINES_BEFORE
+          $lines=@($all | Select-Object -Skip $before | Where-Object { $_ -and $_ -notmatch '^#' -and $_ -notmatch '^$' })
           "INFO firewall log lines: $($lines.Count)"
           $exeLeaf=[System.IO.Path]::GetFileName($env:EXE)
           $rows=@()
