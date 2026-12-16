@@ -1,5 +1,9 @@
 # Blocking parse gate: fails the job (exit 1) if any given PowerShell file has a syntax error, or calls a command that is neither defined in the file nor available. Runs BEFORE the app is launched.
-param([Parameter(Mandatory=$true)][string[]]$Files)
+# l510y (Main, 12:48 AM, 17 December): -Files is optional. A caller that named only the two files it cared about got 77 "undefined command" lines for functions
+# that live in the other scripts, and the gate refused to launch the app for a fault that was the gate's own input. With no list, the gate takes every script in
+# native-run, which is the only list that can be right: a definition can never be reported missing because a file was left out.
+param([string[]]$Files)
+if(-not $Files -or @($Files).Count -eq 0){ $Files=@(Get-ChildItem -Path (Join-Path $PSScriptRoot '*.ps1') | ForEach-Object { $_.FullName }) }
 $Files=@($Files | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 $bad=0
 # v3: functions defined in ANY of the given files count as defined (a driver may dot-source a helper library given in the same list)

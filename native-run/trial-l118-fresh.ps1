@@ -315,12 +315,31 @@ function EnsureRailVisible($el,$tag,$labels){
   if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag after ScrollIntoView: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); fully inside"; return $el }
   Say "DIAG rail $tag after ScrollIntoView: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); still not fully inside, stepping the scroll"
   if(-not $sp){ Say "INFO rail $tag the rail cannot be scrolled stepwise"; return $null }
+  # l510y (Main, 12:48 AM, 17 December): on the release-triggered run the rail was 97 px tall and the item 32 px, and a 15 percent step walked past the one
+  # offset that fits: at 30 percent the item was 6 px too low, at 45 percent 6 px too high, and a page a person reaches with a flick was called unreachable.
+  # The sweep now records where the item sits at each offset, then solves for the offset that centres it and steps 1 percent around that answer.
+  $samples=@()
   foreach($pct in @(0,15,30,45,60,75,90,100)){
     try{ $sp.SetScrollPercent(-1,[double]$pct); Start-Sleep -Milliseconds 400 }catch{ Say "INFO rail $tag SetScrollPercent $pct failed: $($_.Exception.Message)" }
     $el=RefindRail $el $tag $labels
     if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag at offset $pct%: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); fully inside"; return $el }
+    if($el){ try{ $ir=$el.Current.BoundingRectangle; $samples+=[pscustomobject]@{ pct=[double]$pct; top=[double]$ir.Top; h=[double]$ir.Height } }catch{} }
     Say "DIAG rail $tag at offset $pct%: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}) viewport=$(RectText $cont.Current.BoundingRectangle); not fully inside" }
-  Say "INFO rail $tag item never became fully visible inside the rail viewport"
+  if($samples.Count -ge 2){
+    $a=$samples[0]; $b=$samples[$samples.Count-1]; $dp=$b.pct-$a.pct
+    if([math]::Abs($dp) -gt 0.001 -and [math]::Abs($b.top-$a.top) -gt 0.01){
+      $slope=($b.top-$a.top)/$dp
+      $v=$cont.Current.BoundingRectangle
+      $want=[double]$v.Top + (([double]$v.Height-$a.h)/2.0)
+      $guess=$a.pct + ($want-$a.top)/$slope
+      Say "DIAG rail $tag solving the offset: the item top goes from $($a.top) at $($a.pct)% to $($b.top) at $($b.pct)% ($([math]::Round($slope,2)) px per percent), a centred item needs about $([math]::Round($guess,1))%"
+      foreach($g in @($guess,($guess-1),($guess+1),($guess-2),($guess+2))){
+        $gp=[math]::Max(0.0,[math]::Min(100.0,$g))
+        try{ $sp.SetScrollPercent(-1,[double]$gp); Start-Sleep -Milliseconds 400 }catch{ Say "INFO rail $tag SetScrollPercent $([math]::Round($gp,1)) failed: $($_.Exception.Message)" }
+        $el=RefindRail $el $tag $labels
+        if($el -and (RailInside $el $cont)){ Say "DIAG rail $tag at the solved offset $([math]::Round($gp,1))%: item rect=$(RectText $el.Current.BoundingRectangle) viewport=$(RectText $cont.Current.BoundingRectangle) offset=$(RailOffset $sp); fully inside"; return $el }
+        Say "DIAG rail $tag at the solved offset $([math]::Round($gp,1))%: item rect=$(if($el){RectText $el.Current.BoundingRectangle}else{'not found'}); not fully inside" } } }
+  Say "INFO rail $tag item never became fully visible inside the rail viewport, after the sweep and after solving for the offset"
   return $null }
 $script:lastNav=$null; $script:inRestore=$false
 function DumpLockLog($tag){ try{ $ll=Join-Path ([System.IO.Path]::GetTempPath()) 'OneForAllGood-lock.log'; if(Test-Path $ll){ $lt=Get-Content -Raw $ll; if($lt.Length -gt 4000){ $lt=$lt.Substring($lt.Length-4000) }; Say "DIAG $tag app lock log: $($lt -replace '\r?\n',' | ')" } else { Say "DIAG $tag app lock log: file not present (no lock was recorded by the app)" } }catch{ Say "INFO $tag lock log unreadable: $($_.Exception.Message)" } }

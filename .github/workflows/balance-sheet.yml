@@ -56,7 +56,7 @@ jobs:
           "EXE_SHA=$es" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Parse gate (blocking, before any app launch)
         shell: pwsh
-        run: ./native-run/parse-gate.ps1 -Files ./native-run/journeys-steps.ps1,./native-run/trial-l118-fresh.ps1
+        run: ./native-run/parse-gate.ps1
       - name: 'Display: 1920x1080 at 100 percent'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale 100
