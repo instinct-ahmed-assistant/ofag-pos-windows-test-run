@@ -711,7 +711,11 @@ function JnBalPick($w,$names){
 function JnBalClose($w,$tag){ try{ if($w){ $w.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep -Milliseconds 900 } }catch{ Say "INFO journeys balance ($tag): closing the window: $($_.Exception.Message)" } }
 function JnBalNum($t){ $x=[string]$t; $x=[regex]::Replace($x,'[^0-9\.,\-]',''); $x=$x.Replace(',',''); $d=0.0; if([double]::TryParse($x,[System.Globalization.NumberStyles]::Any,[System.Globalization.CultureInfo]::InvariantCulture,[ref]$d)){ return $d }; return $null }
 function JnBalanceSheet(){
-  Say 'INFO journeys: balance sheet, read as the manager'
+  # l510y (Main, 1:20 AM, 17 December): one failure was hiding the other, so the sheet is proved by two runs with two verdicts. POS_BALANCE_PART is
+  # "arithmetic" (the eight lines and the pen checks), "words" (every word on the screen is Arabic) or empty (both, which is what a release run does).
+  $part=([string]$env:POS_BALANCE_PART).Trim().ToLowerInvariant()
+  $doMath=($part -ne 'words'); $doWords=($part -ne 'arithmetic')
+  Say "INFO journeys: balance sheet, read as the manager (part [$part]: arithmetic=$doMath words=$doWords)"
   $w=JnBalOpenCentre 'balance'
   if(-not $w){ return }
   try{
@@ -722,7 +726,7 @@ function JnBalanceSheet(){
     if(-not $item){ Say 'FAIL journeys balance: the report centre lists no balance sheet, so an owner cannot open it at all'; $script:fails++; Shot 'jn-balance-not-listed'; JnBalClose $w 'balance'; return }
     $title=NormTxt $item.Current.Name
     Say "DIAG journeys balance: the entry that opens the balance sheet draws the text [$title]"
-    Check ($title -match '[\u0600-\u06FF]') "journeys balance: the report's own name is drawn in Arabic, not as an internal key [$title]"
+    if($doWords){ Check ($title -match '[\u0600-\u06FF]') "journeys balance: the report's own name is drawn in Arabic, not as an internal key [$title]" }
     try{ $item.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView(); Start-Sleep -Milliseconds 400 }catch{}
     $sel=$false; try{ $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $sel=$true }catch{ Say "INFO journeys balance: selecting the entry: $($_.Exception.Message)" }
     if(-not $sel){ [void](ClickRow $item $false) }
@@ -757,7 +761,8 @@ function JnBalanceSheet(){
       elseif($k -match 'SUPPLIER_OWED|مستحق للموردين'){ $supplier=$amt[$k] }
       elseif($k -match 'TOTAL_LIABILITIES|إجمالي الالتزامات'){ $liab=$amt[$k] }
       elseif($k -match 'NET_WORTH|صافي حقوق الملكية'){ $net=$amt[$k] } }
-    if(($null -eq $stock) -or ($null -eq $cash) -or ($null -eq $credit) -or ($null -eq $assets) -or ($null -eq $supplier) -or ($null -eq $liab) -or ($null -eq $net)){ Say 'FAIL journeys balance: the eight named lines are not all on the sheet, so the arithmetic could not be checked'; $script:fails++ }
+    if(-not $doMath){ Say "INFO journeys balance: the arithmetic half is not part of this run (part [$part])" }
+    elseif(($null -eq $stock) -or ($null -eq $cash) -or ($null -eq $credit) -or ($null -eq $assets) -or ($null -eq $supplier) -or ($null -eq $liab) -or ($null -eq $net)){ Say 'FAIL journeys balance: the eight named lines are not all on the sheet, so the arithmetic could not be checked'; $script:fails++ }
     else{
       $sum=[math]::Round($stock+$cash+$credit,2)
       Check ([math]::Abs($sum-$assets) -lt 0.01) "journeys balance: the three counted lines add to the total on the sheet ($stock + $cash + $credit = $sum, total drawn $assets)"
@@ -776,7 +781,8 @@ function JnBalanceSheet(){
       if(($null -ne $expired) -and ($expired -gt 0)){ Check ($sum -eq $assets) 'journeys balance: with expired stock on the sheet, the total still excludes it' }
     }
     $codes=@(); foreach($row in $cells){ foreach($c in $row){ if(([string]$c) -match '^[A-Z][A-Z_]{2,}$'){ $codes+=[string]$c } } }
-    Check ($codes.Count -eq 0) "journeys balance: every word on the sheet is Arabic, with no internal code left on the screen (found $($codes.Count): $(($codes | Select-Object -Unique) -join ', '))"
+    if($doWords){ Check ($codes.Count -eq 0) "journeys balance: every word on the sheet is Arabic, with no internal code left on the screen (found $($codes.Count): $(($codes | Select-Object -Unique) -join ', '))" }
+    else { Say "INFO journeys balance: the words half is not part of this run (part [$part]); codes found on the sheet: $($codes.Count)" }
   } finally { JnBalClose $w 'balance' }
 }
 function JnBalanceSheetCashier(){

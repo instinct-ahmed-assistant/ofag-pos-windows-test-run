@@ -14,6 +14,10 @@ on:
         description: 'release tag to test (empty = the latest release)'
         required: false
         default: ''
+      part:
+        description: 'which half to prove: arithmetic (the eight lines and the pen checks), words (every word on the screen is Arabic), or both'
+        required: false
+        default: 'both'
 
 permissions:
   contents: read
@@ -66,13 +70,14 @@ jobs:
         env:
           POS_JOURNEYS_ONLY: '1'
           POS_FORCE_SIZE: ''
+          POS_BALANCE_PART: ${{ inputs.part }}
         run: |
-          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-balance') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+          ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-balance-${{ inputs.part }}') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Verdict into the run summary (first, so the first line anyone reads is the state)
         if: always()
         shell: pwsh
         run: |
-          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance'
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance-${{ inputs.part }}'
           $vf=Join-Path $ev 'VERDICT.txt'
           if(Test-Path $vf){ "VERDICT ($env:TAG): $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT ($env:TAG): no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
       - name: "This proof ran, it was not skipped"
@@ -80,7 +85,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance'
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-balance-${{ inputs.part }}'
           $vf=Join-Path $ev 'VERDICT.txt'
           if(-not (Test-Path $vf)){ throw "the journey wrote no VERDICT.txt, so this run proved nothing about the balance sheet; a run that never measured is a failure, not a skip" }
           $n=@(Get-ChildItem $ev -Recurse -File).Count
@@ -88,7 +93,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shipped-proofs-balance
-          path: ${{ runner.temp }}/evidence-balance
+          name: shipped-proofs-balance-${{ inputs.part }}
+          path: ${{ runner.temp }}/evidence-balance-${{ inputs.part }}
           retention-days: 3
           if-no-files-found: warn
