@@ -1377,6 +1377,29 @@ function LayoutSweep($lt){
         if([math]::Abs($aw-$fw) -gt 16 -or [math]::Abs($ah-$fh) -gt 16){ Say "FAIL size: the window is ${aw}x${ah} after asking for ${fw}x${fh}, so this run does not measure that size"; $script:fails++ }
       } else { Say 'FAIL size: no main window handle from the app process, so the window could not be sized'; $script:fails++ }
     }
+    # l509q (Main, 9:24 AM, 16 December): Main replaced the "100 px of the stock list" measure with "three receipt lines, their quantities, the
+    # total and the save button on one screen", and added the condition a real till depends on: the barcode field must stay on screen and keep the
+    # keyboard focus after each item, so three items can be scanned in a row without the mouse. This fills the cart through the sale page itself
+    # and checks the focus after every add, so the sweep then measures a page that looks like a real sale.
+    if($env:POS_CART_FOR_SWEEP -eq '1'){
+      $setvX={ param($el,$v,$what) try{ $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "FAIL l509q set $what : $($_.Exception.Message)"; $script:fails++; return $false } }
+      if(NavTo @('البيع','Sales') 'l509q-sales' 'StockGrid'){
+        foreach($code in @('SR-FAST','SR-EDGE','SR-SLOW')){
+          $sc=Pick 'ScanCode' 5
+          if(-not $sc){ Say "FAIL l509q: the barcode field was not found, so $code could not be scanned"; $script:fails++; break }
+          [void](& $setvX $sc $code 'ScanCode'); Start-Sleep -Milliseconds 400
+          [void](PressId $main 'AddCartButton' "l509q-add-$code"); Start-Sleep -Milliseconds 900
+          $focused=$false; $onscreen=$false
+          try{ $focused=[bool]$sc.Current.HasKeyboardFocus }catch{}
+          try{ $onscreen=(-not [bool]$sc.Current.IsOffscreen) }catch{}
+          Check ($focused -and $onscreen) "l509q: after adding $code the barcode field is still on screen and still holds the keyboard focus, so the next item can be scanned without touching the mouse (on screen $onscreen, focused $focused)"
+        }
+        $cr=@(); try{ $cg=Pick 'CartGrid' 3; if($cg){ $cr=@($cg.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))) } }catch{}
+        Say "INFO l509q: the cart holds $($cr.Count) line(s) before the sweep"
+        Check ($cr.Count -ge 3) "l509q: the cart holds three receipt lines before the sweep measures the sale page (found $($cr.Count))"
+        Shot 'l509q-three-items-in-cart'
+      } else { Say 'NOTEXECUTED l509q: the sale page did not open, so the cart could not be filled' }
+    }
     $r=StateCmd 'layout' 'sweep'
     $end=(Get-Date).AddSeconds(300); while(-not (Test-Path $lf) -and (Get-Date) -lt $end){ Start-Sleep -Milliseconds 700 }
     if(-not (Test-Path $lf)){ Say "NOTEXECUTED layout sweep ${lt}: the app wrote no sweep result in 300 s"; return }
