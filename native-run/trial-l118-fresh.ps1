@@ -2465,6 +2465,50 @@ try{ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }catch{}
 Say "DIAG navsummary select_reachable=$($script:navSel.Count) attempts=$($script:navTries) per_page=[$(($script:navSel) -join ', ')]"
 Say 'EXCLUDED-SCOPE: Manager, Inventory and HR roles, cashier sale and permission refusals, English mode beyond the login screen and rail, DPI scaling, real data'
 $closedGateList=if(@($script:closedGates).Count -gt 0){ (@($script:closedGates) | Select-Object -Unique) -join ', ' } else { 'none' }
+# ---- l509h (Main, 7:09 AM, 16 December): the drawer expense, both halves, from the sale screen. This step never existed: the one place a
+# cashier can lose money quietly had no Windows test at all, so "the arithmetic is unchanged" was an assertion nobody had driven. It is driven
+# here. Half one: an expense larger than the drawer is refused and the refusal names the drawer. Half two: one it can afford is recorded, the
+# shift line on the sale screen moves by exactly that amount, and the close confirmation carries the same expected figure and a zero difference.
+try{
+  if(NavTo @('البيع','Sales') 'l509h-sales' 'StockGrid'){
+    $more=Pick 'ShiftMoreButton' 3
+    if($more){ try{ if(-not $more.Current.IsOffscreen){ $more.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'STEP l509h pressed ShiftMoreButton (the «المزيد» toggle on a short window)'; Start-Sleep -Milliseconds 900 } else { Say 'INFO l509h the «المزيد» button is present but off screen' } }catch{ Say "WARN l509h could not press ShiftMoreButton: $($_.Exception.Message)" } }
+    else { Say 'INFO l509h no «المزيد» button on this window: a tall window shows the second row already' }
+    function Money([string]$t){ $m=[regex]::Match($t,'([0-9][0-9,]*\.[0-9]{2})'); if($m.Success){ return [double]([string]$m.Groups[1].Value).Replace(',','') } return $null }
+    $setvD={ param($el,$v,$what) try{ $el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($v); return $true }catch{ Say "FAIL l509h set $what : $($_.Exception.Message)"; $script:fails++; return $false } }
+    $label0=[string](ValTxt 'ShiftStatusLabel'); $e0=Money $label0; Say "INFO l509h shift line before any expense: [$label0] (expected read as $e0)"
+    $amt=Pick 'DrawerExpenseAmount' 5; $why=Pick 'DrawerExpenseReason' 5
+    if($amt -and $why){
+      [void](& $setvD $amt '999999' 'DrawerExpenseAmount (more than the drawer holds)'); [void](& $setvD $why 'سحب اختبار أكبر من الدرج' 'DrawerExpenseReason')
+      [void](PressId $main 'DrawerExpenseButton' 'l509h-expense-too-large'); Start-Sleep -Milliseconds 1200
+      $dlg=FindModal
+      if($dlg){ $t=(@(WinBoxStatics $dlg) -join ' / '); Say "DIAG l509h refusal text: [$t]"
+        Check ($t -like '*المصروف أكبر من النقد المتوقع*') 'l509h drawer: an expense larger than the drawer is refused, and the refusal names the drawer it cannot cover'
+        try{ foreach($k in @($dlg.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$k.Current.Name) -match '^&?\s*موافق$'){ $k.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); break } } }catch{}
+        Start-Sleep -Milliseconds 900
+      } else { Check $false 'l509h drawer: an expense larger than the drawer was refused with a sentence a cashier can read' }
+      [void](& $setvD $amt '200' 'DrawerExpenseAmount'); [void](& $setvD $why 'سحب اختبار 200')
+      [void](PressId $main 'DrawerExpenseButton' 'l509h-expense-200'); Start-Sleep -Milliseconds 1500
+      $label1=[string](ValTxt 'ShiftStatusLabel'); $e1=Money $label1; Say "INFO l509h shift line after the 200.00 expense: [$label1] (expected read as $e1)"
+      Check ($null -ne $e0 -and $null -ne $e1 -and [math]::Abs(($e0-$e1)-200.0) -lt 0.02) 'l509h drawer: recording a 200.00 expense out of the drawer lowers the expected cash on the sale screen by exactly 200.00'
+      Shot 'l509h-drawer-expense'
+      $counted=Pick 'CountedCash' 5
+      if($counted -and $null -ne $e1){
+        [void](& $setvD $counted ([string]::Format([System.Globalization.CultureInfo]::InvariantCulture,'{0:0.00}',$e1)) 'CountedCash')
+        [void](PressId $main 'CloseShiftButton' 'l509h-close'); Start-Sleep -Milliseconds 1500
+        $cd=FindModal
+        if($cd){ $ct=(@(WinBoxStatics $cd) -join ' / '); Say "DIAG l509h close confirmation: [$ct]"
+          $ce=Money $ct
+          Check ($ct -like '*الفرق*') 'l509h drawer: the close confirmation shows the difference before the shift is closed'
+          Check ($null -ne $ce -and [math]::Abs($ce-$e1) -lt 0.02) "l509h drawer: the close confirmation carries the same expected cash the sale screen showed ($e1)"
+          Shot 'l509h-close-confirmation'
+          try{ foreach($k in @($cd.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ if(([string]$k.Current.Name) -match '^&?\s*(لا|No)$'){ $k.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO l509h close confirmation declined on purpose: this step proves the numbers, and a later slice closes the shift'; break } } }catch{}
+          Start-Sleep -Milliseconds 900
+        } else { Check $false 'l509h drawer: closing asks for confirmation and shows expected, counted and difference' }
+      } else { Say 'NOTEXECUTED l509h drawer: the counted-cash box or the expected figure was not readable, so the close was not attempted' }
+    } else { Say 'NOTEXECUTED l509h drawer: the drawer-expense fields are not on this window' }
+  } else { Say 'NOTEXECUTED l509h drawer: the sale page did not open' }
+}catch{ Say "FAIL l509h drawer block: $($_.Exception.Message) (script line $($_.InvocationInfo.ScriptLineNumber))"; $script:fails++ }
 if($script:fails -gt 0 -or $script:halt -or $script:everHalted -or $script:abort){ Say "RESULT FAILED fails=$($script:fails) halt=$($script:halt) everHalted=$($script:everHalted) notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) abort=$($script:abort) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused)"; WriteVerdict 'run'; exit 1 }
 elseif([int]$script:notexec -gt 0){ Say "RESULT PARTIAL fails=0 notexecuted=$($script:notexec) notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused): every assertion that ran held, and $($script:notexec) step(s) did not execute, so this run is partial and is not a pass"; WriteVerdict 'run'; exit 2 }
 else { Say "RESULT PASSED fails=0 notexecuted=0 notexecuted_intended=$($script:notexecIntended) gates_closed=[$closedGateList] pixel_claims=$($script:pixelClaims) pixel_refused=$($script:pixelRefused): all assertions passed"; WriteVerdict 'run'; exit 0 }
