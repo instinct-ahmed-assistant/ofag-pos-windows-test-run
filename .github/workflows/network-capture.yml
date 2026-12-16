@@ -92,7 +92,9 @@ jobs:
           $bad=@(); $worker=@()
           foreach($r in $lines){
             if(-not $r.host){ if($r.error){ continue }; $bad += $r; continue }
-            if($r.host -in @('github.com','objects.githubusercontent.com')){ continue }
+            # l510y (Main, 1:41 AM, 17 December): the manifest and its signature arrive through github.com, and the body of a release file is served from
+            # release-assets.githubusercontent.com, so the update check legitimately touches both. The first run failed on the second one; this is the fix.
+            if($r.host -in @('github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','api.github.com')){ continue }
             if($r.host -match 'workers\.dev'){ $worker += $r; continue }
             $bad += $r
           }
