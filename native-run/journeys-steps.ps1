@@ -171,6 +171,14 @@ function JnScroller($el){
       try{ $sp=$p.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern); if($sp){ return $p } }catch{}
       try{ $p=$wk.GetParent($p) }catch{ $p=$null } } }catch{}
   return $null }
+function JnIntersect($a,$b){
+  $x1=[Math]::Max($a.X,$b.X); $y1=[Math]::Max($a.Y,$b.Y)
+  $x2=[Math]::Min(($a.X+$a.Width),($b.X+$b.Width)); $y2=[Math]::Min(($a.Y+$a.Height),($b.Y+$b.Height))
+  if($x2 -le $x1 -or $y2 -le $y1){ return (New-Object System.Windows.Rect -ArgumentList 0,0,0,0) }
+  return (New-Object System.Windows.Rect -ArgumentList $x1,$y1,($x2-$x1),($y2-$y1)) }
+function JnInside($inner,$outer){
+  if($inner.Width -le 0 -or $inner.Height -le 0){ return $false }
+  return (($inner.X -ge ($outer.X-0.5)) -and ($inner.Y -ge ($outer.Y-0.5)) -and (($inner.X+$inner.Width) -le ($outer.X+$outer.Width+0.5)) -and (($inner.Y+$inner.Height) -le ($outer.Y+$outer.Height+0.5))) }
 function JnWinClient($el){
   # l510x (Main, 9:48 PM, 16 December): this used to convert the client origin with ClientToScreen, and on the shipped build it returned the client WIDTH in the X
   # field - window at x 104, client reported at x 1376, which is 104 plus the client width - so the client rect and the scroller could never intersect and the check
