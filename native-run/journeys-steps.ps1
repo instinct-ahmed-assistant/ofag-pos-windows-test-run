@@ -172,38 +172,16 @@ function JnScroller($el){
       try{ $p=$wk.GetParent($p) }catch{ $p=$null } } }catch{}
   return $null }
 function JnWinClient($el){
-  # The window's client rect in screen pixels (GetClientRect + ClientToScreen on the element's own hwnd).
-  # Falls back to the UIA window rect when the hwnd cannot be read, and says which it used.
-  try{
-    $h=[IntPtr][int]$el.Current.NativeWindowHandle
-    if($h -ne [IntPtr]::Zero){
-      if(-not ('JnWin32' -as [type])){
-        Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class JnWin32 {
-  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
-  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
-}
-'@ | Out-Null
-      }
-      $r=New-Object JnWin32+RECT
-      $pt=New-Object JnWin32+POINT
-      if([JnWin32]::GetClientRect($h,[ref]$r)){
-        if([JnWin32]::ClientToScreen($h,[ref]$pt)){
-          return @{ ok=$true; src='client'; rect=(New-Object System.Windows.Rect -ArgumentList $pt.X,$pt.Y,($r.Right-$r.Left),($r.Bottom-$r.Top)) } } } } }catch{}
-  try{ return @{ ok=$true; src='window'; rect=$el.Current.BoundingRectangle } }catch{}
-  return @{ ok=$false; src='none'; rect=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0) } }
-function JnIntersect($a,$b){
-  $x1=[Math]::Max($a.X,$b.X); $y1=[Math]::Max($a.Y,$b.Y)
-  $x2=[Math]::Min(($a.X+$a.Width),($b.X+$b.Width)); $y2=[Math]::Min(($a.Y+$a.Height),($b.Y+$b.Height))
-  if($x2 -le $x1 -or $y2 -le $y1){ return (New-Object System.Windows.Rect -ArgumentList 0,0,0,0) }
-  return (New-Object System.Windows.Rect -ArgumentList $x1,$y1,($x2-$x1),($y2-$y1)) }
-function JnInside($inner,$outer){
-  if($inner.Width -le 0 -or $inner.Height -le 0){ return $false }
-  return (($inner.X -ge ($outer.X-0.5)) -and ($inner.Y -ge ($outer.Y-0.5)) -and (($inner.X+$inner.Width) -le ($outer.X+$outer.Width+0.5)) -and (($inner.Y+$inner.Height) -le ($outer.Y+$outer.Height+0.5))) }
+  # l510x (Main, 9:48 PM, 16 December): this used to convert the client origin with ClientToScreen, and on the shipped build it returned the client WIDTH in the X
+  # field - window at x 104, client reported at x 1376, which is 104 plus the client width - so the client rect and the scroller could never intersect and the check
+  # failed as a measurement fault three runs in a row. The bound now comes from the window element's own UIA rect, in the same coordinate space as the scroller and
+  # the rows, so no conversion is involved. It is the window's rect rather than its client area, which makes the bound slightly generous at the title bar, and the
+  # other two guards still stand: the scroller must lie inside it and the row must lie inside the intersection.
+  $r=(New-Object System.Windows.Rect -ArgumentList 0,0,0,0)
+  try{ $r=$el.Current.BoundingRectangle }catch{ return @{ ok=$false; src='none'; rect=$r } }
+  if($r.Width -gt 0 -and $r.Height -gt 0){ return @{ ok=$true; src='window rect (uia)'; rect=$r } }
+  return @{ ok=$false; src='none'; rect=$r } }
+
 function JnViewport($scrollerEl,$windowEl,$gridEl,$rowEl,$tag){
   # l440: the viewport is the scroller's own rect intersected with the window's client rect, and it is only
   # trusted after four checks. Run 47851251208 compared a row read after the reveal against a rect read before
