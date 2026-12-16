@@ -1503,17 +1503,21 @@ function LayoutSweep($lt){
         # itself and a cashier at 728 saw no product at all. The at-rest count is the one a cashier sees. It is reported at every size, the three-row
         # requirement is asserted at rest where the geometry can reach it, and where the sale essentials fill the viewport it is asserted after the page's own
         # scroll, with the search box in view - the behaviour that is possible there (Main, 4:42 PM: a gate asserts a behaviour only where it is possible).
+        # l510v (Main, 7:59 PM, 16 December): two definitions of the at-rest count, printed together and never one alone. strict: the row's whole box inside
+        # the fold. readable: every text block the row draws inside the fold, which is the row a cashier can use. The gate reads the readable count.
         $rowsAtRest=-1
         if($stk.PSObject.Properties['rows_at_rest']){ $rowsAtRest=[int]$stk.rows_at_rest }
         else { $rowsAtRest=[math]::Floor([math]::Max(0.0,([double]$stk.visible_px-$hdr2))/$rowh2) }
+        $rowsReadable=-1
+        if($sch.PSObject.Properties['rows_at_rest_readable']){ $rowsReadable=[int]$sch.rows_at_rest_readable } else { $rowsReadable=$rowsAtRest }
         $rowsShown=-1
         if($stk.PSObject.Properties['rows_when_scrolled']){ $rowsShown=[int]$stk.rows_when_scrolled }
         else { $rowsShown=[math]::Floor([math]::Max(0.0,([double]$stk.visible_px-$hdr2))/$rowh2) }
         $searched=$false; try{ $searched=([string]$sch.search_text).Length -gt 0 }catch{}
-        if($rowsAtRest -ge 3){
-          Check $true "layout ${lt}: the sale page list shows at least three rows without scrolling (list top $($stk.top) px in a $($stk.viewport) viewport, header $hdr2, at-rest rows $rowsAtRest)"
+        if($rowsReadable -ge 3){
+          Check $true "layout ${lt}: the sale page list shows at least three readable rows without scrolling (list top $($stk.top) px in a $($stk.viewport) viewport, at-rest rows $rowsReadable readable of $rowsAtRest strict)"
         } else {
-          Check ($rowsShown -ge 3) "layout ${lt}: the sale essentials fill the ${lt} viewport, so the list is reached by the page's own scroll and shows at least three rows there (at rest $rowsAtRest rows: list top $($stk.top) px in a $($stk.viewport) viewport; scrolled, $($stk.list_visible_when_scrolled) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
+          Check ($rowsShown -ge 3) "layout ${lt}: the sale essentials fill the ${lt} viewport, so the list is reached by the page's own scroll and shows at least three rows there (at rest $rowsReadable readable of $rowsAtRest strict: list top $($stk.top) px in a $($stk.viewport) viewport; scrolled, $($stk.list_visible_when_scrolled) px of $($stk.grid_height) at $rowh2 px a row = $rowsShown rows)"
         }
         if($sch.PSObject.Properties['search_h']){
           $sb2=[double]$sch.search_top + [double]$sch.search_h
@@ -1522,7 +1526,7 @@ function LayoutSweep($lt){
         $hr=0.0; try{ $hr=[double]$sch.header_real }catch{}
         $rr=0.0; try{ $rr=[double]$sch.row_real }catch{}
         $gv=0.0; try{ $gv=[double]$sch.grid_visible_px }catch{}
-        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px of $($ct.grid_height), list top $($stk.top) px, $gv px of the list on screen with a drawn header of $hr px and rows of $rr px, at-rest rows $rowsAtRest, rows when scrolled $rowsShown, search box on screen $($sch.search_on)"
+        Say "DIAG layout ${lt}: sale page geometry: viewport $($ct.viewport) px, cart $($ct.visible_px) px of $($ct.grid_height), list top $($stk.top) px, $gv px of the list on screen, drawn header $hr px, drawn row $rr px, at-rest rows $rowsAtRest strict and $rowsReadable readable, rows when scrolled $rowsShown, search box on screen $($sch.search_on)"
       } else { Say "NOTEXECUTED layout ${lt}: the record carries no sales_stock or sales_search block, so the sale page geometry cannot be read on this build" }
     }
     # l509r (Main, 10:34 AM, 16 December): a pharmacy sells things with no barcode to hand - a cream the customer brings in, a box whose
