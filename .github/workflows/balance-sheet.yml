@@ -90,6 +90,9 @@ jobs:
           "INFO under test: tag $env:TAG, zip sha256 $zs ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes), exe sha256 $es, product version $ver"
           "ZIP_SHA=$zs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "EXE_SHA=$es" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # l511d (Main, 9:27 PM, 17 December): the harness probe was handed an empty string, because this step published ZIP_SHA and EXE_SHA but never
+          # EXE. The probe then failed to bind its own parameter and the run read that as "no harness" - a green NOT APPLICABLE on bytes that carry one.
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Parse gate (blocking, before any app launch)
         if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
