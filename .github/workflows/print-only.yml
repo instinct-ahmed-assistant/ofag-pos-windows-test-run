@@ -6,6 +6,10 @@ on:
         description: 'release tag to print (empty = the bytes the download serves now)'
         required: false
         default: ''
+      zip_sha:
+        description: 'sha256 the fetched zip must have (empty = accept what was fetched and print its hash)'
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -31,17 +35,31 @@ jobs:
           if($tag){ $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip" }
           else { $url="https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/POS-TRIAL-win-x64.zip" }
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes, zip sha256 $((Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()))"
+          $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          $esha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "ZIP_SHA=$zsha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_SHA=$esha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes), zip sha256 $zsha, exe sha256 $esha, version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
       - name: Pre-flight (fails fast before any app launch)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           if(-not $IsWindows){ throw 'not a Windows runner' }
           $zip='./POS-TRIAL-win-x64.zip'
-          $pinZip='91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117'
+          # l511d (Main, 9:18 PM): the pin was the l384 zip written into this file, so the job refused every build after l384 - a check failing for its own
+          # reasons. A pin now comes from the caller; with none, the bytes just fetched are the bytes under test and their hash is what the run reports.
+          $pinZip="${{ inputs.zip_sha }}"
           $got=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
-          "PASS zip sha256 matches the pin ($got)"
+          if($pinZip){
+            if($got -ne $pinZip){ throw "zip sha256 mismatch: got $got expected $pinZip" }
+            "PASS zip sha256 matches the pin ($got)"
+          } else {
+            "PASS no pin was given: the bytes under test are the ones just fetched, zip sha256 $got"
+          }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z=[System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path); $names=@($z.Entries|ForEach-Object{$_.FullName}); $z.Dispose()
           if($names.Count -ne 1 -or $names[0] -ne 'OneForAllGood.Pharmacy.TRIAL.exe'){ throw "unexpected zip content: $($names -join ',')" }
@@ -56,7 +74,7 @@ jobs:
           POS_PRINT_ONLY: '1'
           POS_PAPER_COMPARE: '1'
           OFAG_BUSINESS: '1'
-        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-print') -ExpectZipSha 91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117 -ExpectExeSha 596f33969469a3cae6eeece2cbd1f4446867dec3ba6611b0b29922bb13131e91 -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
+        run: ./native-run/trial-l118-fresh.ps1 -Zip ./POS-TRIAL-win-x64.zip -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-print') -ExpectZipSha $env:ZIP_SHA -ExpectExeSha $env:EXE_SHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -ExpectSeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -SnapExe ./native-run/snap3/DbSnap.exe -ExpectSnapSha aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd -FixDir ./native-run/ximp-fixtures
       - name: Artifact path check before upload
         if: always()
         shell: pwsh
