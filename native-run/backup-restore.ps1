@@ -47,12 +47,20 @@ Say "SOURCE OF RECORD: the shipped build $Exe (sha256 $ExeSha), seeder $SeedExe 
 if((ShaOf $Exe) -ne $ExeSha){ Say "FAIL the build is not the one this run was asked to test"; $fails++ }
 
 # 1. real-shaped data in the default trial folder: the seeder writes products, batches, sales, an open shift
+$chars='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+$pwOwner=-join (1..16 | ForEach-Object { $chars[(Get-Random -Maximum $chars.Length)] })
+$env:POS_SEED_OWNER_PW=$pwOwner
 $seedOut = & $SeedExe 2>&1 | Out-String
+Remove-Item Env:\POS_SEED_OWNER_PW -ErrorAction SilentlyContinue
 Say "INFO seeder said: $($seedOut.Trim())"
+if($seedOut -notmatch 'seeded'){ Say 'FAIL the seeder did not report seeding'; $fails++ }
 
 $backupDir=Join-Path $OutDir 'backups'; New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 $tillA=Join-Path $OutDir 'tillA'; $stateA=Join-Path $OutDir 'stateA.json'
 $pA=StartTill $tillA $stateA $null
+$signA=Cmd $stateA 'session' "owner:$pwOwner" 60
+Say "INFO till A sign-in: $signA"
+if($signA -notlike 'session=user=owner*'){ Say "FAIL till A could not sign in: [$signA]"; $fails++ }
 $dirA=Cmd $stateA 'datadir' 'a' 30
 Say "INFO till A data folder: $dirA"
 
@@ -79,6 +87,10 @@ if($bkFile -and (Test-Path $bkFile)){
   # 4. a second, separate install restores it
   $tillB=Join-Path $OutDir 'tillB'; $baseB=Join-Path $OutDir 'dataB'; $stateB=Join-Path $OutDir 'stateB.json'
   $pB=StartTill $tillB $stateB $baseB
+  # A fresh install has no users, so the first sign-in has to create the owner; after the restore the backup's own owner is the one that signs in.
+  $signB=Cmd $stateB 'session' "owner:$pwOwner" 60
+  Say "INFO till B sign-in before the restore: $signB"
+  if($signB -notlike 'session=user=owner*'){ Say "FAIL till B could not sign in: [$signB]"; $fails++ }
   $dirB=Cmd $stateB 'datadir' 'b' 30
   Say "INFO till B data folder: $dirB"
   if($dirB -and ($dirB -eq $dirA)){ Say "FAIL till B is reading till A's data folder, so nothing about a restore would be proved"; $fails++ }
@@ -109,6 +121,8 @@ if($bkFile -and (Test-Path $bkFile)){
   # 6. a restore killed while it runs: the till must come back as one thing or the other, never a mixture
   $tillC=Join-Path $OutDir 'tillC'; $baseC=Join-Path $OutDir 'dataC'; $stateC=Join-Path $OutDir 'stateC.json'
   $pC=StartTill $tillC $stateC $baseC
+  $signC=Cmd $stateC 'session' "owner:$pwOwner" 60
+  Say "INFO till C sign-in before the interrupted restore: $signC"
   $figC0=Cmd $stateC 'figures' 'c0' 60
   Say "DIAG till C figures before the interrupted restore: $figC0"
   Remove-Item "$stateC.cmdresult" -ErrorAction SilentlyContinue
@@ -118,6 +132,8 @@ if($bkFile -and (Test-Path $bkFile)){
   Say 'INFO killed the till 300 ms into the restore'
   Start-Sleep 3
   $pC2=StartTill $tillC $stateC $baseC
+  $signC2=Cmd $stateC 'session' "owner:$pwOwner" 60
+  Say "INFO till C sign-in after the interrupted restore: $signC2"
   $figC1=Cmd $stateC 'figures' 'c1' 60
   Say "DIAG till C figures after the interrupted restore: $figC1"
   if($figC1 -eq $figC0){ Say 'PASS after a restore killed mid-way the till came back with its own history, unchanged' }
