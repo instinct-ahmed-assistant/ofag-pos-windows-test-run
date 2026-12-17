@@ -96,7 +96,15 @@ if($ow){
     if(-not $en){ Fail 'the button that turns hosting on was not found' }
     else{
       [void](Click $en); Start-Sleep -Milliseconds 1500
-      $code=Txt (ById $ow 'OpsNetCode' 10)
+      # l510zk: the code box is read by what it holds, not by its name. The first version asked for the name and got the label beside it, so every
+      # connect below used an empty code and the run proved nothing about connecting.
+      $code=''
+      $end2=(Get-Date).AddSeconds(10)
+      do{
+        foreach($ed in @($ow.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ $v=Txt $ed; if($v -like 'OFAGN1.*'){ $code=$v.Trim(); break } }catch{} }
+        if($code -ne ''){ break }
+        Start-Sleep -Milliseconds 400
+      }while((Get-Date) -lt $end2)
       $state=Txt (ById $ow 'OpsNetState' 10)
       Say "INFO host says: [$state]"
       $shown=$code
