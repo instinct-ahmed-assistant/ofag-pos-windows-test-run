@@ -68,10 +68,8 @@ $bytes=[System.IO.File]::ReadAllBytes($Exe)
 $ascii=[System.Text.Encoding]::ASCII.GetString($bytes)
 $utf16=[System.Text.Encoding]::Unicode.GetString($bytes)
 foreach($lit in @('OFAG_TRIAL_BASE','datadir')){
-  $n=$ascii.Split([string[]]@($lit),[StringSplitOptions]::None).Count-1
-  $m=$utf16.Split([string[]]@($lit),[StringSplitOptions]::None).Count-1
-  if(($n+$m) -eq 0){ Say "PASS the exe does not carry the literal '$lit' in any encoding, so the override cannot be read by this build" }
-  else { Say "FAIL the exe carries '$lit' ($n ascii, $m utf16)"; $fails++ }
+  if(-not ($ascii.Contains($lit) -or $utf16.Contains($lit))){ Say "PASS the exe does not carry the literal '$lit' in any encoding, so the override cannot be read by this build" }
+  else { Say "FAIL the exe carries the literal '$lit'"; $fails++ }
 }
 
 # The data-folder override: if the shipped build honoured it, the trial data would appear under the base this run named.
