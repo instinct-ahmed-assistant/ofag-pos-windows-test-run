@@ -22,4 +22,11 @@ if ! python3 "$root/tools/identity-guard/scan.py" "$root"; then
   echo "IDENTITY GUARD: refusing the push. A blob in this history carries a value that must never be public." >&2
   exit 1
 fi
-exec git push "$@"
+# l511f (Main, 12:25 AM, 18 December): the token that pushed this repository dies at 07:00, so the default route is the deploy key
+# over SSH. Passing a remote still works for a one-off, but nothing here depends on the token any more. The key file stays where it
+# was generated and is named by POS_PUSH_KEY; it is never written into a URL, a message or a log.
+KEY=${POS_PUSH_KEY:-$HOME/.ssh/pos-validation-ofag-pos-windows-test-run}
+if [ "$#" -eq 0 ]; then
+  exec env GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git push git@github.com:instinct-ahmed-assistant/ofag-pos-windows-test-run.git "HEAD:refs/heads/main"
+fi
+exec env GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes" git push "$@"
