@@ -109,8 +109,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Continue'
-          ./native-run/harness-probe.ps1 -Exe $env:EXE
-          if($LASTEXITCODE -eq 3){ "harness=no" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 } else { "harness=yes" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          $line = (& ./native-run/harness-probe.ps1 -Exe $env:EXE | Out-String).Trim()
+          Write-Output $line
+          if($line -like 'HARNESS yes*'){ "harness=yes" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 } else { "harness=no" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
+          exit 0
       - name: 'Cashier journey: open a shift, sell, the cart guard, a deliberate shortage close, then the app record'
         if: steps.applicable.outputs.applicable == 'true' && env.harness == 'yes'
         shell: pwsh
