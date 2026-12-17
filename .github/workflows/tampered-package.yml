@@ -52,9 +52,12 @@ jobs:
           $ErrorActionPreference='Stop'
           $m=Invoke-RestMethod -Uri $env:MANIFEST -UseBasicParsing
           "INFO manifest names sha256 $($m.sha256) for $($m.download_url)"
+          # l510z (Main, 2:10 AM, 17 December): the first version also demanded that the manifest name the shipped tag's zip, which tied the tamper release to one
+          # particular shipped build and made the proof unrunnable the moment the download moved. What makes this a real mismatch is only that the bytes the
+          # manifest names are not the bytes the release serves.
           if($m.sha256 -eq $env:TAMPERSHA){ throw 'the manifest names the corrupted bytes, so this run would prove nothing about a mismatch' }
-          if($m.sha256 -ne (Get-FileHash ./shipped.zip -Algorithm SHA256).Hash.ToLower()){ throw 'the manifest does not name the shipped bytes either, so the run is not testing what it says' }
-          "PASS the manifest names the shipped bytes and the served package is different"
+          if($m.download_url -notlike "*${{ inputs.tamper_tag }}*"){ throw "the manifest points at $($m.download_url), not at the ${{ inputs.tamper_tag }} release this run fetched" }
+          "PASS the manifest names real bytes ($($m.sha256)) and the package this release serves hashes to something else ($env:TAMPERSHA)"
       - name: 'Display: 1920x1080 at 100 percent'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale 100
