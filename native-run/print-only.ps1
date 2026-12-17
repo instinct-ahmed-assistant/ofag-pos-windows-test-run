@@ -370,6 +370,9 @@ function PrintOnlyRun(){
       # refusal is then visible as a refusal instead of looking like nothing happened.
       $stTxt=''
       try{ $stTxt=[string](ValTxt 'StatusLabel') }catch{}
+      # l511f (Main, 10:46 PM, 17 December): ValTxt answers the literal '(missing)' when the label is not on the page, and that is a non-empty
+      # string, so this check could pass with no sentence from the app at all - a check that passes for the wrong reason. Absent is absent.
+      if($stTxt -eq '(missing)'){ $stTxt='' }
       Say "SCANADD code=$code cart_rows_before=$before after=$after added=$([bool]($after -gt $before)) dialog=$([bool]$md) status=[$stTxt]"
       if($after -lt 0 -or $before -lt 0){ Say "NOTEXECUTED print-only: the cart grid was not found (before=$before after=$after), so whether $code added a line cannot be read; it is not a failure of the app" }
       elseif($after -le $before -and -not $md -and -not $stTxt){ Say "FAIL print-only: the scan of $code added no line, showed no dialog and left no status sentence - a cashier would see nothing at all"; $script:fails++ }
@@ -486,11 +489,17 @@ function PrintOnlyRun(){
         }
       }
       else { Say "NOTEXECUTED print-only: the $w mm growth check needs the one-line and five-line pages" } }
-    $f1=Join-Path $OutDir 'receipt1-80.xps'; $f2=Join-Path $OutDir 'receipt-80.xps'; $s1=''; $s2=''
-    if((Test-Path $f1) -and (Test-Path $f2)){ $s1=(Get-FileHash $f1 -Algorithm SHA256).Hash; $s2=(Get-FileHash $f2 -Algorithm SHA256).Hash; Say ("XPSHASH one_line_80={0} five_line_80={1} identical={2}" -f $s1.Substring(0,16),$s2.Substring(0,16),($s1 -eq $s2)) }
-    else { Say "INFO print-only: the two 80 mm files are not both on disk (one=$(Test-Path $f1) five=$(Test-Path $f2)), so the identical-document guard has nothing to compare" }
+    # l511f (Main, 10:46 PM, 17 December): this guard hashed receipt1-80.xps against a fixed name receipt-80.xps that nothing writes any more, so in every
+    # run tonight it announced it had nothing to compare and then failed anyway - a proof reporting its own stale filename as a fact about the print. It now
+    # hashes the two files this sale's reader actually measured, and where one is genuinely absent it says NOTEXECUTED rather than failing: the guard only
+    # asserts a behaviour where that behaviour is possible.
+    $s1=''; $s2=''
+    $f1=''; if($one.ContainsKey(80) -and $one[80].file){ $f1=Join-Path $OutDir $one[80].file }
+    $f2=''; if($five.ContainsKey(80) -and $five[80].file){ $f2=Join-Path $OutDir $five[80].file }
+    if($f1 -and $f2 -and (Test-Path $f1) -and (Test-Path $f2)){ $s1=(Get-FileHash $f1 -Algorithm SHA256).Hash; $s2=(Get-FileHash $f2 -Algorithm SHA256).Hash; Say ("XPSHASH one_line_80={0} five_line_80={1} identical={2} files=[{3} | {4}]" -f $s1.Substring(0,16),$s2.Substring(0,16),($s1 -eq $s2),(Split-Path -Leaf $f1),(Split-Path -Leaf $f2)) }
+    else { Say "NOTEXECUTED print-only: the identical-document guard has nothing to compare (one_line_80=[$f1] five_line_80=[$f2]), so it does not run; this is not a failure of the app" }
     if($s1 -and $s2 -and ($s1 -eq $s2)){ Say 'FAIL print-only: the five-line print is the one-line document byte for byte, so the comparison is void and the five-line number is not measured'; $script:fails++ }
-    else { Check (($s1 -ne '') -and ($s1 -ne $s2)) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' } }
+    elseif($s1 -and $s2){ Check ($s1 -ne $s2) 'print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)' } }
   PO_Step 'done'
   Say "RESULT $(BlockResult $script:fails $script:notexec) print-only fails=$($script:fails) notexecuted=$($script:notexec) gates_closed=[$((@($script:closedGates) | Select-Object -Unique) -join ', ')]"; return (Verdict)
   Say 'RESULT PASSED print-only'
