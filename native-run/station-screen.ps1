@@ -59,6 +59,7 @@ function Ask($stateFile,$verb,$arg,$secs){
     return ''
   }catch{ Say "WARN asking ${verb} failed: $($_.Exception.Message)"; return '' }
 }
+function Figs($s){ $h=@{}; foreach($kv in (([string]$s) -replace '^figures=','') -split ';'){ $p=$kv -split '=',2; if($p.Count -eq 2){ $h[$p[0]]=$p[1] } }; return $h }
 function Arabic($s){ return ($s -match '[\u0600-\u06FF]') }
 function Generic($s){ return ($s -like '*حدث خطأ غير متوقع*') }
 
@@ -77,6 +78,11 @@ Say "INFO host sign-in: [$so]"
 $sb=Ask $hostState 'seedbiz' '' 60
 Say "INFO host seed (synthetic stock to sell): [$sb]"
 if($sb -notlike 'seedbiz=ok*'){ Fail "the synthetic stock was not seeded: [$sb]" }
+# l510zk: every number below is compared with the same number taken before any station touched the till. The field called sales in this answer counts the rows
+# of two exports together (sales and shifts), so an absolute count of it proves nothing; the money and the stock at cost do.
+$base=Figs (Ask $hostState 'figures' '' 40)
+Say "INFO host figures before any sale: stock=$($base['stock']) cash=$($base['cash']) salestotal=$($base['salestotal'])"
+if(-not $base['stock']){ Fail 'the host did not answer its own figures before the sale, so nothing below can be compared' }
 
 # the operations window, the cashier-stations tab, and the button a person presses to turn hosting on
 $op=Ask $hostState 'ops' 'open' 40
@@ -228,11 +234,12 @@ $sale1=SellOnStation $w1 'first'
 if($sale1.receipt -eq ''){ Fail 'the first station did not draw a receipt for its sale' } else { Say 'PASS the first station took a sale through its own screen and drew a receipt' }
 Shot 'station-05-sold'
 
-$f1=Ask $hostState 'figures' '' 40
-Say "INFO host figures after the first station sold: [$f1]"
-$sales1=[regex]::Match($f1,'sales=(\d+)').Groups[1].Value
-$stock1=[regex]::Match($f1,'stock=(\d+)').Groups[1].Value
-if($sales1 -eq '1'){ Say 'PASS the host counts the station sale once (sales=1)' } else { Fail "the host does not count the station sale once: [$f1]" }
+$f1=Figs (Ask $hostState 'figures' '' 40)
+Say "INFO host figures after the first station sold: stock=$($f1['stock']) cash=$($f1['cash']) salestotal=$($f1['salestotal'])"
+$taken1=[long]$f1['salestotal']-[long]$base['salestotal']
+$cost1=[long]$f1['stock']-[long]$base['stock']
+if($taken1 -eq 10000){ Say 'PASS the host took 100.00 once for the one station sale, not 200.00' } else { Fail "the money the host took does not match one sale of 100.00: took $($taken1)" }
+if($cost1 -eq -2000){ Say 'PASS the stock at cost fell by exactly one unit, so the sale was written once' } else { Fail "the stock at cost moved by $($cost1) for one unit sold" }
 
 # ---------------------------------------------------------------- the second station
 $s2=OpenStation 'second' (Join-Path $OutDir 'st2.json')
@@ -262,14 +269,14 @@ if(-not $s2.win){ Fail 'the second station window did not start' } else {
   Shot 'station-07-second-sold'
 }
 
-$f2=Ask $hostState 'figures' '' 40
-Say "INFO host figures after both stations sold: [$f2]"
-$sales2=[regex]::Match($f2,'sales=(\d+)').Groups[1].Value
-$stock2=[regex]::Match($f2,'stock=(\d+)').Groups[1].Value
-$total2=[regex]::Match($f2,'salestotal=(\d+)').Groups[1].Value
-if($sales2 -eq '2'){ Say 'PASS the host counts two sales once each, not four' } else { Fail "the host does not count two sales: [$f2]" }
-if($stock2 -eq '3'){ Say 'PASS the stock fell by exactly the two units that were sold (3 left of 5)' } else { Fail "the stock does not agree with the two sales: [$f2]" }
-if($total2 -eq '4000'){ Say 'PASS the two sales add up to 40.00 once, in the host figures' } else { Fail "the day total does not agree with the two sales: [$f2]" }
+$f2=Figs (Ask $hostState 'figures' '' 40)
+Say "INFO host figures after both stations sold: stock=$($f2['stock']) cash=$($f2['cash']) salestotal=$($f2['salestotal'])"
+$taken2=[long]$f2['salestotal']-[long]$base['salestotal']
+$cash2=[long]$f2['cash']-[long]$base['cash']
+$cost2=[long]$f2['stock']-[long]$base['stock']
+if($taken2 -eq 20000){ Say 'PASS the two station sales add up to 200.00 once each, not 400.00' } else { Fail "the money the host took does not match two sales of 100.00: took $($taken2)" }
+if($cash2 -eq 20000){ Say 'PASS the drawer holds exactly the 200.00 the two stations took' } else { Fail "the drawer moved by $($cash2) for two sales of 100.00" }
+if($cost2 -eq -4000){ Say 'PASS the stock at cost fell by exactly the two units that were sold, so neither sale was written twice' } else { Fail "the stock at cost moved by $($cost2) for two units sold" }
 
 # and the first station, asked again, sees the sale the second station took
 [void](SetVal (ById $w1 'StationSearch' 10) '6221000344001')
