@@ -132,8 +132,7 @@ jobs:
           $vf=Join-Path $ev 'VERDICT.txt'
           if(Test-Path $vf){ "VERDICT ($env:TAG): $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT ($env:TAG): no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
       - name: "This proof ran, it was not skipped"
-        if: steps.applicable.outputs.applicable == 'true' && env.harness == 'yes'
-        if: (always()) && steps.applicable.outputs.applicable == 'true'
+        if: (always()) && steps.applicable.outputs.applicable == 'true' && env.harness == 'yes'
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
