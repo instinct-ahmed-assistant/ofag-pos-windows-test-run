@@ -1,0 +1,2 @@
+{"t": "17:17:05", "method": "CONNECT", "target": "github.com:443", "host": "github.com", "port": 443, "kind": "CONNECT", "bytes_out": 2500, "bytes_in": 25496}
+{"t": "17:17:05", "method": "CONNECT", "target": "release-assets.githubusercontent.com:443", "host": "release-assets.githubusercontent.com", "port": 443, "kind": "CONNECT", "bytes_out": 2286, "bytes_in": 7293}

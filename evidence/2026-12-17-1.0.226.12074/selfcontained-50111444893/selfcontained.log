@@ -1,0 +1,50 @@
+17:16:04 INFO exe=D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe size=155773725
+17:16:04 INFO sha256=B014E5BC65C1063DD6813FA6F65FFD4441DD067E7D3138D918A79A6FC8BDF874
+17:16:04 INFO installed .NET folder renamed away
+17:16:04 INFO installed .NET hidden by rename: True
+17:16:04 CHECK dotnet visible: False
+17:16:05 CHECK dotnet visible after PATH cleanup: False
+17:16:05 PASS window appeared: 'TRIAL'
+17:16:09 SCREENSHOT sc-01-started.png
+17:16:09 INFO loaded modules: 37
+17:16:09 MODULE D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe
+17:16:09 MODULE C:\Windows\SYSTEM32\ntdll.dll
+17:16:09 MODULE C:\Windows\System32\KERNEL32.DLL
+17:16:09 MODULE C:\Windows\System32\KERNELBASE.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\apphelp.dll
+17:16:09 MODULE C:\Windows\System32\ADVAPI32.dll
+17:16:09 MODULE C:\Windows\System32\msvcrt.dll
+17:16:09 MODULE C:\Windows\System32\sechost.dll
+17:16:09 MODULE C:\Windows\System32\bcrypt.dll
+17:16:09 MODULE C:\Windows\System32\RPCRT4.dll
+17:16:09 MODULE C:\Windows\System32\ole32.dll
+17:16:09 MODULE C:\Windows\System32\msvcp_win.dll
+17:16:09 MODULE C:\Windows\System32\ucrtbase.dll
+17:16:09 MODULE C:\Windows\System32\GDI32.dll
+17:16:09 MODULE C:\Windows\System32\win32u.dll
+17:16:09 MODULE C:\Windows\System32\gdi32full.dll
+17:16:09 MODULE C:\Windows\System32\USER32.dll
+17:16:09 MODULE C:\Windows\System32\combase.dll
+17:16:09 MODULE C:\Windows\System32\OLEAUT32.dll
+17:16:09 MODULE C:\Windows\System32\SHELL32.dll
+17:16:09 MODULE C:\Windows\System32\IMM32.DLL
+17:16:09 MODULE C:\Windows\System32\bcryptPrimitives.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\kernel.appcore.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\icu.dll
+17:16:09 MODULE C:\Windows\system32\uxtheme.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\dwrite.dll
+17:16:09 MODULE C:\Users\RUNNER~1\AppData\Local\Temp\.net\OneForAllGood.Pharmacy.TRIAL\IZIGgtblJP86\PresentationNative_cor3.dll
+17:16:09 MODULE C:\Windows\System32\clbcatq.dll
+17:16:09 MODULE C:\Windows\System32\Windows.UI.dll
+17:16:09 MODULE C:\Windows\System32\shcore.dll
+17:16:09 MODULE C:\Windows\System32\Windows.UI.Immersive.dll
+17:16:09 MODULE C:\Windows\System32\MSCTF.dll
+17:16:09 MODULE C:\Users\RUNNER~1\AppData\Local\Temp\.net\OneForAllGood.Pharmacy.TRIAL\IZIGgtblJP86\e_sqlite3mc.DLL
+17:16:09 MODULE C:\Windows\SYSTEM32\windows.storage.dll
+17:16:09 MODULE C:\Windows\System32\shlwapi.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\TextShaping.dll
+17:16:09 MODULE C:\Windows\SYSTEM32\textinputframework.dll
+17:16:09 PASS no loaded module comes from an installed .NET folder (single-file build carries its runtime inside the exe)
+17:16:09 PASS the app exe itself is the runtime host module
+17:16:09 INFO installed .NET folder restored
+17:16:09 RESULT selfcontained fails=0

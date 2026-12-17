@@ -1,0 +1,41 @@
+17:12:34 CHECK the app started: window
+17:12:34 INFO owner created: [session=created;session=user=owner;role=Owner]
+17:12:35 INFO synthetic stock: [seedbiz=ok expiry_rows=1 reorder_rows=1]
+17:12:37 CHECK the app started for the sign-in: window
+17:12:41 CHECK the login button was pressed
+17:13:04 CHECK the cashier sell page is showing: False
+17:13:08 MEASURE 1024x680 window: asked 1024x680, moved=True, the window now reports 1024x700 (outer size includes the title bar)
+17:13:08 SCREENSHOT design-1024x680-sell.png
+17:13:08 MEASURE 1024x680 rows read from StockGrid
+17:13:08 MEASURE 1024x680 table rows: 2 rows, first row height 42, pitch between rows 42 (standard asks 44)
+17:13:08 MEASURE 1024x680 buttons: 31 buttons, smallest 32 px tall, 0 under the 32px floor (standard asks 32 minimum)
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[المشتريات والطلبيات] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[الجرد] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[أدوات البيع] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[التأمين والدليل] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[التقارير والتوصيات] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[لوحة التقارير الجديدة] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[] name=[العمليات والنسخ] height=32
+17:13:08 MEASURE 1024x680 button under 34px: id=[ShiftMoreButton] name=[المزيد] height=32
+17:13:09 MEASURE 1024x680 clipped cells, as the app reports them: [none]
+17:13:11 MEASURE 1440x900 window: asked 1440x900, moved=True, the window now reports 1440x900 (outer size includes the title bar)
+17:13:11 SCREENSHOT design-1440x900-sell.png
+17:13:11 MEASURE 1440x900 rows read from StockGrid
+17:13:11 MEASURE 1440x900 table rows: 2 rows, first row height 42, pitch between rows 42 (standard asks 44)
+17:13:11 MEASURE 1440x900 buttons: 36 buttons, smallest 32 px tall, 0 under the 32px floor (standard asks 32 minimum)
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[المشتريات والطلبيات] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[الجرد] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[أدوات البيع] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[التأمين والدليل] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[التقارير والتوصيات] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[لوحة التقارير الجديدة] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[] name=[العمليات والنسخ] height=32
+17:13:11 MEASURE 1440x900 button under 34px: id=[ShiftMoreButton] name=[المزيد] height=32
+17:13:12 MEASURE 1440x900 clipped cells, as the app reports them: [none]
+17:13:13 MEASURE help page 1 (privacy): [open=about=open;version=1.0.226.12071;key=64AD-DB21-68A8-9B98;header=yes;scrollers=1;scroll_h=0;window=960x620;rect=378,301,960,620;FIT=fits]
+17:13:15 SCREENSHOT design-help-privacy.png is the window itself: 960x620 at 378,301
+17:13:15 MEASURE help page 2 (printing): [about=page2;scrollers=1;scroll_h=0;window=960x620;rect=378,301,960,620;FIT=fits]
+17:13:17 SCREENSHOT design-help-printing.png is the window itself: 960x620 at 378,301
+17:13:18 RESULT 1024x680 window=1024x700 rowHeight=42 rowPitch=42 smallestButton=32 buttonsUnder32=0 clipped=[none]
+17:13:18 RESULT 1440x900 window=1440x900 rowHeight=42 rowPitch=42 smallestButton=32 buttonsUnder32=0 clipped=[none]
+17:13:18 VERDICT MEASURED (this is a measurement, not a gate)
