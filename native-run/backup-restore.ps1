@@ -62,6 +62,13 @@ $signA=Cmd $stateA 'session' "owner:$pwOwner" 60
 Say "INFO till A sign-in: $signA"
 if($signA -notlike '*session=user=owner*'){ Say "FAIL till A could not sign in: [$signA]"; $fails++ }
 $dirA=Cmd $stateA 'datadir' 'a' 30
+# l510zg (Main, 6:26 AM, 17 December): on a database that already has an owner, a second sign-in must be a sign-in and nothing else: a wrong password is refused and
+# the session that is already open keeps working, so the hook cannot be used to create or elevate anything.
+$wrong=Cmd $stateA 'session' 'owner:not-the-password' 40
+Say "INFO till A second sign-in with a wrong password: $wrong"
+if($wrong -like '*refused*'){ Say 'PASS a wrong password on a till that already has an owner is refused' } else { Say "FAIL a wrong password was not refused: [$wrong]"; $fails++ }
+$stillA=Cmd $stateA 'figures' 'a2' 60
+if($stillA -eq (Cmd $stateA 'figures' 'a3' 60)){ Say 'PASS the session already open still answers after the refused sign-in' } else { Say 'FAIL the open session stopped answering after a refused sign-in'; $fails++ }
 Say "INFO till A data folder: $dirA"
 
 # 2. a closure with a variance, so the backup carries one and the restore can be checked for it
