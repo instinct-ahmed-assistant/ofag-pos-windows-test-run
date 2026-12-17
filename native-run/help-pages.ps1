@@ -45,6 +45,24 @@ if(-not $w){ Fail "the app opened no window in 120 seconds"; "VERDICT FAILED fai
 Say "CHECK the app started: [$($w.Current.Name)]"
 Start-Sleep -Seconds 4
 
+# l510zz: the first window on a machine that has never run the program is not the sign-in screen, so this run records what a person can actually press
+# there before it tries to press anything. The tree goes into the log and into a file beside it, so the next step is written against the real screen.
+try{
+  $all=$w.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+  $lines=@()
+  foreach($e in $all){
+    $ct=''; $id=''; $nm=''; $en=''
+    try{ $ct=[string]$e.Current.ControlType.ProgrammaticName }catch{}
+    try{ $id=[string]$e.Current.AutomationId }catch{}
+    try{ $nm=[string]$e.Current.Name }catch{}
+    try{ $en=[string]$e.Current.IsEnabled }catch{}
+    if($ct -match 'Button|Edit|Text|Tab|Window|Pane|Hyperlink|MenuItem'){ $lines+=("$ct id=[$id] enabled=$en name=[$($nm.Substring(0,[Math]::Min(70,$nm.Length)))]") }
+  }
+  $lines | Set-Content -Path (Join-Path $OutDir 'first-window-tree.txt') -Encoding UTF8
+  Say "TREE the first window carries $($lines.Count) controls a person could see; the full list is first-window-tree.txt"
+  foreach($l in $lines){ Say "TREE $l" }
+}catch{ Say "WARN could not read the first window's tree: $($_.Exception.Message)" }
+
 $cond=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginAbout')
 $btn=$null; $end=(Get-Date).AddSeconds(60)
 do{ try{ $btn=$w.FindFirst($TS::Descendants,$cond) }catch{}; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
