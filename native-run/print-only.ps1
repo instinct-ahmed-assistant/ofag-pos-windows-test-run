@@ -334,7 +334,20 @@ function PrintOnlyRun(){
         [System.Windows.Forms.SendKeys]::SendWait($code); Start-Sleep -Milliseconds 250
         $post=''; if($vp){ try{ $post=[string]$vp.Current.Value }catch{} }
         Say "SCANTYPE code=$code box_before=[$pre] box_after_type=[$post]"
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true } }catch{ Say "INFO print-only: scanning $code threw: $($_.Exception.Message)" }
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $typed=$true
+        # l511f (Main, 10:25 PM, 17 December): the handler adds a line or throws - there is no third path - so a scan that leaves the cart unchanged AND shows no
+        # dialog never reached the handler at all, which means the keystroke was lost, not the item. The box is read after Enter to tell the two apart: a handler
+        # that ran clears it, a keystroke that never landed leaves the code sitting there.
+        Start-Sleep -Milliseconds 400
+        $post2=''; if($vp){ try{ $post2=[string]$vp.Current.Value }catch{} }
+        Say "SCANENTER code=$code box_after_enter=[$post2]"
+        if($post2 -eq $code){
+          Say "INFO print-only: the code is still in the box after Enter, so the keystroke did not reach the app; pressing Enter again"
+          $sc2.SetFocus(); Start-Sleep -Milliseconds 200
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 900
+          $post3=''; if($vp){ try{ $post3=[string]$vp.Current.Value }catch{} }
+          Say "SCANENTER2 code=$code box_after_second_enter=[$post3]"
+        } } }catch{ Say "INFO print-only: scanning $code threw: $($_.Exception.Message)" }
       if(-not $typed){ Say "FAIL print-only: the ScanCode box was not found, so $code was never scanned"; $script:fails++; continue }
       Start-Sleep -Milliseconds 1300
       $md=ModalDismiss "five-line-$code"
