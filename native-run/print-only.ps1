@@ -340,8 +340,14 @@ function PrintOnlyRun(){
       $md=ModalDismiss "five-line-$code"
       if($md){ Say "DIAG print-only: the app answered the scan of $code with the dialog above" }
       $after=@(Rows 'CartGrid').Count
-      Say "SCANADD code=$code cart_rows_before=$before after=$after added=$([bool]($after -gt $before)) dialog=$([bool]$md)"
-      if($after -le $before){ Say "INFO print-only: $code added no line, so the next barcode is tried" }
+      # l511f (Main, 9:52 PM, 17 December): a scan that adds no line and shows no dialog is the shape of the defect that costs a pharmacy money - the product
+      # leaves without being charged. The status line is the app's own sentence about what it just did, so it is read after every scan and printed here; a
+      # refusal is then visible as a refusal instead of looking like nothing happened.
+      $stTxt=''
+      try{ $stTxt=[string](ValTxt 'StatusLabel') }catch{}
+      Say "SCANADD code=$code cart_rows_before=$before after=$after added=$([bool]($after -gt $before)) dialog=$([bool]$md) status=[$stTxt]"
+      if($after -le $before -and -not $md -and -not $stTxt){ Say "FAIL print-only: the scan of $code added no line, showed no dialog and left no status sentence - a cashier would see nothing at all"; $script:fails++ }
+      elseif($after -le $before){ Say "INFO print-only: $code added no line; the app's own sentence is [$stTxt]" }
       $lines=$after
     }
     $cart=@(Rows 'CartGrid')
