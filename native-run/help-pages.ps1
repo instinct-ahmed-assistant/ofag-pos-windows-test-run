@@ -88,6 +88,17 @@ try{
   $okc=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'OK')
   $ok=$w.FindFirst($TS::Descendants,$okc)
   if($ok){ Say "CHECK the trial notice is on screen and is being dismissed: $(Press $ok)"; Start-Sleep -Seconds 3 } else { Say "INFO no trial notice on screen" }
+  # l510zz: the notice is its own window, so the handle held from before the click belongs to a window that is now gone. The screen underneath is a new
+  # top-level window of the same process, and that is where the About button lives.
+  $end=(Get-Date).AddSeconds(40)
+  do{
+    Start-Sleep -Milliseconds 500
+    try{
+      $c9=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)
+      $cands=$AE::RootElement.FindAll($TS::Children,$c9)
+      foreach($cw in $cands){ if($cw.Current.NativeWindowHandle -ne $w.Current.NativeWindowHandle){ $w=$cw; Say "CHECK the window after the notice is [$($cw.Current.Name)]" } }
+    }catch{}
+  }while((Get-Date) -lt $end -and $w.Current.NativeWindowHandle -eq 0)
 }catch{ Say "WARN could not dismiss the trial notice: $($_.Exception.Message)" }
 
 $cond=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginAbout')
