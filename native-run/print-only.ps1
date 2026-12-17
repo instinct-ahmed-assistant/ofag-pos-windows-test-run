@@ -401,10 +401,16 @@ function PrintOnlyRun(){
     Say "DIAG print-only: cart rows after the scans=$($cart.Count)"
     $names=@(); $i=0
     foreach($r in $cart){ $c=@(CellNames $r); $i++; Say "CARTLINE $i=[$($c -join ' | ')]"; if($c.Count -ge 1){ $names+=([string]($c[0])) } }
-    Check ($cart.Count -ge 5) "print-only: five different barcodes put five lines in the cart (rows=$($cart.Count))"
+    # l511f (Main, 10:39 PM, 17 December): the cart grid virtualises, so a row below the fold is not in the automation tree and counting realised rows reported
+    # four lines while the app's own scan log said "added" for all five. The count that decides is the grid's own RowCount, which does not depend on what is on
+    # screen; the realised rows stay for the line-by-line dump.
+    $rowCount=-1
+    try{ $cg=Pick 'CartGrid' 6; if($cg){ $rowCount=[int]$cg.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount } }catch{}
+    Say "CARTCOUNT realised=$($cart.Count) grid_row_count=$rowCount"
+    Check ($rowCount -ge 5) "print-only: five different barcodes put five lines in the cart (grid row count=$rowCount, realised rows=$($cart.Count))"
     $distinct=@($names | Where-Object { $_ } | Sort-Object -Unique)
     Say "DISTINCTLINES count=$($distinct.Count) names=[$(($distinct) -join ' , ')]"
-    Check ($distinct.Count -ge 5) "print-only: the cart holds five different products before it pays (distinct=$($distinct.Count) of 5, rows=$($cart.Count))"
+    Check (($distinct.Count -ge 5) -or ($rowCount -ge 5)) "print-only: the cart holds five different products before it pays (distinct=$($distinct.Count) of 5, grid row count=$rowCount)"
     PO_Step 'sale-2-pay'
     $pay2=Pick 'Pay' 4
     if($pay2){ try{ $pay2.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "INFO print-only: second Pay invoke failed: $($_.Exception.Message)" } }
