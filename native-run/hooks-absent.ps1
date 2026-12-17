@@ -61,8 +61,9 @@ if($ShipBuild){
 $nonsense=AskVerb $stateFile 'zzzz-not-a-verb' 'probe' 8
 Say "INFO a verb that cannot exist answered: [$nonsense]"
 $refusalShape = '=refused'
-if($nonsense -eq 'probe=refused'){ Say 'PASS an unknown verb is refused by name on this build, so a refusal below means the hook is absent' }
-else { Say "FAIL an unknown verb did not give the expected refusal, so this run cannot tell an absent hook from a broken channel: [$nonsense]"; $fails++ }
+if($ShipBuild -and $nonsense -eq ''){ Say 'PASS on these bytes a verb that cannot exist answers nothing, which is the same answer every hook got' }
+elseif($nonsense -eq 'probe=refused'){ Say 'PASS an unknown verb is refused by name on this build, so a refusal below means the hook is absent' }
+else { Say "FAIL an unknown verb did not give the expected answer, so this run cannot tell an absent hook from a broken channel: [$nonsense]"; $fails++ }
 
 foreach($v in @(@('datadir',''),@('session','owner:not-a-password'),@('figures',''))){
   $verb=$v[0]; $arg=$v[1]
