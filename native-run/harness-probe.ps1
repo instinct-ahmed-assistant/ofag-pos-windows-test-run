@@ -15,6 +15,24 @@ try{
   $p=Start-Process -FilePath $Exe -PassThru
   $end=(Get-Date).AddSeconds(90)
   do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ break } }while($p.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $end)
+  # l511d (Main, 9:22 PM, 17 December): on a machine that has never run the program the first thing on screen is the trial notice, and while it is up the app
+  # answers no verb. The probe therefore read "no harness" for a build that carries one, and every proof that drives the app said NOT APPLICABLE on bytes that
+  # could have run it. The notice is dismissed first, the way a person dismisses it.
+  try{
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+    $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
+    $end2=(Get-Date).AddSeconds(20)
+    do{
+      Start-Sleep -Milliseconds 400
+      $c=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)
+      $w=$AE::RootElement.FindFirst($TS::Children,$c)
+      if($w){
+        $okc=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'OK')
+        $ok=$w.FindFirst($TS::Descendants,$okc)
+        if($ok){ try{ $iv=$ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $iv.Invoke() }catch{}; Start-Sleep -Seconds 2; break }
+      }
+    }while((Get-Date) -lt $end2)
+  }catch{}
   $answered=''
   for($i=0;$i -lt 12;$i++){
     Remove-Item "$state.cmdresult" -ErrorAction SilentlyContinue
