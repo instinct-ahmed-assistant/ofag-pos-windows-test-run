@@ -350,6 +350,28 @@ function PrintOnlyRun(){
       elseif($after -le $before){ Say "INFO print-only: $code added no line; the app's own sentence is [$stTxt]" }
       $lines=$after
     }
+    # l511f (Main, 10:00 PM, 17 December): a refusal the cashier cannot see is worse than the refusal itself - he believes the item is on the bill. This scans a
+    # code that no product carries, which takes the same refusal path an out-of-stock item takes, and fails if the app refuses in silence. It does not care which
+    # sentence comes back, only that something does.
+    $before2=@(Rows 'CartGrid').Count
+    $spoke=$false; $sentence=''
+    try{
+      $sc3=Pick 'ScanCode' 4
+      if($sc3){
+        BringFg | Out-Null; $sc3.SetFocus(); Start-Sleep -Milliseconds 300
+        [System.Windows.Forms.SendKeys]::SendWait('^a'); Start-Sleep -Milliseconds 150
+        [System.Windows.Forms.SendKeys]::SendWait('ZZ-NO-SUCH-CODE'); Start-Sleep -Milliseconds 250
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 1500
+        $md2=ModalDismiss 'refusal-visible'
+        if($md2){ $spoke=$true; $sentence=$md2 }
+        if(-not $spoke){ try{ $st2=[string](ValTxt 'StatusLabel'); if($st2){ $spoke=$true; $sentence=$st2 } }catch{} }
+      }
+    }catch{ Say "INFO print-only: the refusal scan threw: $($_.Exception.Message)" }
+    $after2=@(Rows 'CartGrid').Count
+    Say "REFUSALVISIBLE cart_before=$before2 after=$after2 spoke=$spoke sentence=[$sentence]"
+    Check $spoke "print-only: a scan the app refuses is never refused in silence (a dialog or a status sentence appeared; got [$sentence])"
+    Check ($after2 -eq $before2) "print-only: a refused scan adds nothing to the cart (before=$before2 after=$after2)"
+
     $cart=@(Rows 'CartGrid')
     Say "DIAG print-only: cart rows after the scans=$($cart.Count)"
     $names=@(); $i=0
