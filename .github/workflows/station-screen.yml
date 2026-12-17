@@ -42,7 +42,14 @@ jobs:
       - name: 'Display: 1920x1080 at 100 percent'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale 100
-      - name: Ask the shipped build for the hooks
+      - name: Parse gate
+        shell: pwsh
+        run: |
+          $t=$null;$e=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./native-run/station-screen.ps1).Path,[ref]$t,[ref]$e) | Out-Null
+          if($e.Count -gt 0){ $e | ForEach-Object { "PARSE ERROR line $($_.Extent.StartLineNumber): $($_.Message)" }; throw "the station script does not parse, so this run would have proved nothing" }
+          "PASS parse gate: the station script parses"
+      - name: Drive the station screen
         shell: pwsh
         run: ./native-run/station-screen.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-station')
       - name: Verdict into the run summary

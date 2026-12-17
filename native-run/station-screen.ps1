@@ -99,7 +99,9 @@ if($ow){
       $code=Txt (ById $ow 'OpsNetCode' 10)
       $state=Txt (ById $ow 'OpsNetState' 10)
       Say "INFO host says: [$state]"
-      Say "INFO station code on the host screen: [$(if($code.Length -gt 14){$code.Substring(0,14)+'...('+$code.Length+' chars)'}else{$code})]"
+      $shown=$code
+      if($code.Length -gt 14){ $shown=$code.Substring(0,14)+'... ('+$code.Length+' characters)' }
+      Say "INFO station code on the host screen: [$shown]"
       if($code -notlike 'OFAGN1.*'){ Fail "the host screen did not show a station code: [$code]" } else { Say 'PASS the host screen shows a station code once hosting is turned on' }
       if($state -notlike '*يعمل*'){ Fail "the host screen does not say hosting is running: [$state]" } else { Say 'PASS the host screen says hosting is running' }
     }
@@ -209,16 +211,16 @@ if(-not $s2.win){ Fail 'the second station window did not start' } else {
   [void](SetVal (ById $w2 'StationUser' 10) 'owner')
   Fore $w2
   $pw2=ById $w2 'StationPassword' 10
-  if($pw2){ try{ $pw2.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('PwStation123456') }catch{ Fail "the second station's password field could not be typed into" } } else { Fail 'the second station password field was not found' }
+  if($pw2){ try{ $pw2.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('PwStation123456') }catch{ Fail 'the password field on the second station could not be typed into' } } else { Fail 'the second station password field was not found' }
   [void](Click (ById $w2 'StationLoginButton' 10)); Start-Sleep -Milliseconds 2500
   Say "INFO second station signed in: [$(Status $w2)]"
   [void](Click (ById $w2 'StationShiftButton' 10)); Start-Sleep -Milliseconds 1500
-  # the first station's sale has to be visible here, in the stock this screen reads
+  # the first station sale has to be visible here, in the stock this screen reads
   [void](SetVal (ById $w2 'StationSearch' 10) '6221000344001')
   [void](Click (ById $w2 'StationSearchButton' 10)); Start-Sleep -Milliseconds 2000
   $seen=Grid $w2
   Say "INFO second station sees after the first station sold: [$seen]"
-  if($seen -match '\b4\b'){ Say 'PASS the second station sees the first station sale in the stock it reads (4 left of 5)' } else { Fail "the second station does not see the first station's sale in its stock: [$seen]" }
+  if($seen -match '\b4\b'){ Say 'PASS the second station sees the first station sale in the stock it reads (4 left of 5)' } else { Fail "the second station does not see the first station sale in its stock: [$seen]" }
   Shot 'station-06-second-sees'
   $sale2=SellOnStation $w2 'second'
   if($sale2.receipt -eq ''){ Fail 'the second station did not draw a receipt for its sale' } else { Say 'PASS the second station took a sale through its own screen' }
@@ -232,14 +234,14 @@ $stock2=[regex]::Match($f2,'stock=(\d+)').Groups[1].Value
 $total2=[regex]::Match($f2,'salestotal=(\d+)').Groups[1].Value
 if($sales2 -eq '2'){ Say 'PASS the host counts two sales once each, not four' } else { Fail "the host does not count two sales: [$f2]" }
 if($stock2 -eq '3'){ Say 'PASS the stock fell by exactly the two units that were sold (3 left of 5)' } else { Fail "the stock does not agree with the two sales: [$f2]" }
-if($total2 -eq '4000'){ Say 'PASS the two sales add up to 40.00 once, in the host's own figures' } else { Fail "the day's total does not agree with the two sales: [$f2]" }
+if($total2 -eq '4000'){ Say 'PASS the two sales add up to 40.00 once, in the host figures' } else { Fail "the day total does not agree with the two sales: [$f2]" }
 
-# and the first station, asked again, sees the second station's sale
+# and the first station, asked again, sees the sale the second station took
 [void](SetVal (ById $w1 'StationSearch' 10) '6221000344001')
 [void](Click (ById $w1 'StationSearchButton' 10)); Start-Sleep -Milliseconds 2000
 $back=Grid $w1
 Say "INFO first station sees after the second station sold: [$back]"
-if($back -match '\b3\b'){ Say 'PASS the first station sees the second station sale in the stock it reads (3 left)' } else { Fail "the first station does not see the second station's sale: [$back]" }
+if($back -match '\b3\b'){ Say 'PASS the first station sees the second station sale in the stock it reads (3 left)' } else { Fail "the first station does not see the second station sale: [$back]" }
 Shot 'station-08-first-sees'
 
 # ---------------------------------------------------------------- close up
