@@ -29,10 +29,12 @@ Two kinds of proof exist here, and reading them as the same thing would be a mis
 | self-contained start | shipped | [50111444893](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111444893) | PASSED | `selfcontained-50111444893/` |
 | update round trip | shipped | [50111450231](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111450231) | PASSED | `update-roundtrip-50111450231/` |
 | design pass and both help pages | twin | [50110649429](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50110649429) | MEASURED, scroll_h=0 on both pages | `design-pass-twin-50110649429/` |
-| balance sheet, read off the screen | twin | see its own folder | | |
-| shift close with a cash variance | twin | see its own folder | | |
-| tampered package refused | shipped | see its own folder | | |
-| paper at 80 mm and 210 mm | shipped | see its own folder | | |
+| balance sheet, read off the screen | twin | not yet in this folder | pending | |
+| shift close with a cash variance | twin | not yet in this folder | pending | |
+| tampered package refused | shipped | not yet in this folder | pending | |
+| paper at 80 mm and 210 mm | shipped | not yet in this folder | pending | |
+
+The four pending rows are the proofs that drive the app's screen or read its state channel. On 17 December they were all reporting NOT APPLICABLE or failing on their own inputs, for a reason that turned out to be one defect: on a machine that has never run the program the trial notice is the first window, and the app answers no state command while it is up. The probe and the tamper driver were fixed for that at 21:23-21:25, and the runs are re-dispatched. Nothing in this folder will call any of them green until a run actually reads the figures.
 
 Each folder carries its own README with the run link, the build it tested and the sha256 of every file beside it.
 
