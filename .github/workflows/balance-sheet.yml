@@ -100,14 +100,14 @@ jobs:
         run: ./native-run/dpi-set.ps1 -Scale 100
       - name: Does this build carry the harness at all?
         id: harness
+        if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference='Continue'
           ./native-run/harness-probe.ps1 -Exe $env:EXE
           if($LASTEXITCODE -eq 3){ "harness=no" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 } else { "harness=yes" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
       - name: 'Journey: the balance sheet read as a manager, then refused to a cashier'
-        if: env.harness == 'yes'
-        if: steps.applicable.outputs.applicable == 'true'
+        if: steps.applicable.outputs.applicable == 'true' && env.harness == 'yes'
         shell: pwsh
         timeout-minutes: 45
         env:
