@@ -1,5 +1,11 @@
 name: "POS print-only (invoice XPS at 210 and 80 mm) (manual run, synthetic data only)"
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to print (empty = the bytes the download serves now)'
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -11,17 +17,21 @@ jobs:
       - name: Source of record for this run
         shell: pwsh
         run: |
-          "SOURCE OF RECORD: instinct-ahmed-assistant/ofag-pos-source-private branch l382 commit aa9a042 (l381 5a451fb plus the lead's l382 patch 2b6f0a59; ReceiptDoc.cs f4087186 and ReceiptPaper.cs 8e63a420 are unchanged since l380 1acd300, which is why the l380 receipt proof transfers by code identity)"
-          "This run tests the released l384 bytes: the asset on the download link, POS-TRIAL-win-x64.zip 5162852 bytes, zip 91fa4ff1feb08a72e4a139947710b5775804876f54d4e6a0a1518501196a4117, TRIAL exe 596f33969469a3cae6eeece2cbd1f4446867dec3ba6611b0b29922bb13131e91 (release l384, https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/tag/l384). The receipt identity in this build is synthetic."
-          "Receipt evidence for l380 is run 47576376296; this run is the same print-only path against the released bytes."
+          # l511d (Main, 9:18 PM, 17 December): this block named l384, l382 and a commit from a week ago, and the fetch below asked for a release tag that no
+          # longer exists - so the job died in twenty-one seconds with "Not Found" and nothing about the program. It now says what it actually tests: the bytes
+          # the download serves (or the tag it was given), hashed in the fetch step below and printed there.
+          "SOURCE OF RECORD: the bytes this run fetches in the next step, hashed there; the receipt identity in the build is synthetic."
+          "This run exercises the print-only path at 80 mm and 210 mm on those bytes and measures the paper it renders."
           "Run: $env:GITHUB_WORKFLOW $env:GITHUB_RUN_ID on $env:GITHUB_SHA ($env:GITHUB_REF_NAME)"
       - name: Fetch the released candidate (public release asset, sha256 pinned below)
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $url='https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l384/POS-TRIAL-win-x64.zip'
+          $tag="${{ inputs.tag }}"
+          if($tag){ $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip" }
+          else { $url="https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/POS-TRIAL-win-x64.zip" }
           Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
-          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes)"
+          "INFO fetched $url ($((Get-Item ./POS-TRIAL-win-x64.zip).Length) bytes, zip sha256 $((Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()))"
       - name: Pre-flight (fails fast before any app launch)
         shell: pwsh
         run: |
