@@ -51,6 +51,13 @@ function PO_Xps($path){
         $o.qr_how='receipt automation name'
         if(-not $qr.Success){ $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.AutomationId="InvoiceQr"[^>]*Data="M0,0L([0-9.]+),0'); $o.qr_how='invoice automation id' }
         if(-not $qr.Success){ $qr=[regex]::Match($x,'<Path[^>]*AutomationProperties\.Name="InvoiceQr"[^>]*Data="M0,0L([0-9.]+),0'); $o.qr_how='invoice automation name' }
+        # l511f (Main, 9:49 PM, 17 December): the QR is drawn as an Image whose Source is the encoded bitmap, not as a Path with a rectangle - so a reader that
+        # only looked for "<Path ... Data=\"M0,0L\"" reported "no QR path found" on a page that carries one. The width of the image is the QR's size.
+        if(-not $qr.Success){
+          $q2=[regex]::Match($x,'<Image[^>]*AutomationProperties\.AutomationId="(?:ReceiptQr|InvoiceQr)"[^>]*Width="([0-9.]+)"')
+          if(-not $q2.Success){ $q2=[regex]::Match($x,'<Image[^>]*Width="([0-9.]+)"[^>]*AutomationProperties\.AutomationId="(?:ReceiptQr|InvoiceQr)"') }
+          if($q2.Success){ $o.qr_mm=[math]::Round([double]$q2.Groups[1].Value*25.4/96,2); $o.qr_how='image element carrying the QR automation id' }
+        }
         if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) } else { $o.qr_mm=-1; $o.qr_how='no marker matched (looked for the receipt name, InvoiceQr id and InvoiceQr name)' }
       } else { $o.err='no page parts in the package' }
     } finally { $z.Dispose() }
@@ -188,7 +195,14 @@ function PO_AppRender($tag,$prefix){
   $r=StateCmd 'receiptrender' $base
   Say "APPRENDER $tag answer=[$r]"
   foreach($mm in @(210,80,58)){
-    $src="$base.receipt-$mm.png"; $end=(Get-Date).AddSeconds(15)
+    # l511f: the app names its own renders <state>.print-<prefix><mm>-<page>.png, and this looked only for the old <state>.receipt-<mm>.png, so it reported that
+    # no render was written while three were on disk. Whatever this run wrote for this width is what gets read.
+    $src="$base.receipt-$mm.png"
+    if(-not (Test-Path $src)){
+      $cand=@(Get-ChildItem -Path (Split-Path $base -Parent) -Filter ("*print-*$mm-*.png") -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+      if($cand.Count -gt 0){ $src=$cand[0].FullName }
+    }
+    $end=(Get-Date).AddSeconds(15)
     do{ if(Test-Path $src){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
     if(Test-Path $src){ $dst=Join-Path $OutDir ("appreceipt$prefix-$mm.png"); Copy-Item $src $dst -Force; Say "APPRENDER $tag mm=$mm file=appreceipt$prefix-$mm.png bytes=$((Get-Item $dst).Length)" }
     else { Say "FAIL print-only: the app wrote no $mm mm render at $src for the $tag sale"; $script:fails++ } } }
