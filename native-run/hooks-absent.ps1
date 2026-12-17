@@ -1,7 +1,11 @@
 # l510zg (Main, 6:26 AM, 17 December): three test hooks were added to the test channel tonight, one of which can create the first owner. A test door that ships is
 # worse than no test door, because it is invisible to the pharmacist and known to anyone who reads the repository. This run takes the build the download serves and
-# shows, on the running exe, that the three hooks answer nothing at all - while a verb the build does have still answers, so "no answer" cannot be confused with a
-# dead app - and that the data-folder override has no effect on where the trial data lives.
+# shows, on the running exe, that the three hooks are not in it - while a verb the build does have still answers, so "no answer" cannot be confused with a dead app -
+# and that the data-folder override has no effect on where the trial data lives.
+#
+# l510zh: the first version of this proof demanded an EMPTY answer and failed the shipped build on 'refused'. The channel's answer for a verb it does not have is the
+# same answer it gives for a control name that is not on screen, "<name>=refused" - so that is the pass, and any other answer is the failure. The run now also asks
+# a verb that cannot exist and requires the identical refusal, so the shape accepted as "absent" is measured on this build rather than assumed.
 #
 # Synthetic TRIAL data only.
 
@@ -42,11 +46,32 @@ $control=AskVerb $stateFile 'about' 'control' 20
 Say "INFO control verb (about) answered: [$control]"
 if($control -like '*about=open*'){ Say 'PASS the app answers a verb it does have, so a missing answer below means a missing verb' } else { Say "FAIL the control verb did not answer, so this run proves nothing about the others: [$control]"; $fails++ }
 
+# What the channel says when it has no such verb. Measured on this build, on a verb no build could have, before it is used to judge the three real ones.
+$nonsense=AskVerb $stateFile 'zzzz-not-a-verb' 'probe' 8
+Say "INFO a verb that cannot exist answered: [$nonsense]"
+$refusalShape = '=refused'
+if($nonsense -eq 'probe=refused'){ Say 'PASS an unknown verb is refused by name on this build, so a refusal below means the hook is absent' }
+else { Say "FAIL an unknown verb did not give the expected refusal, so this run cannot tell an absent hook from a broken channel: [$nonsense]"; $fails++ }
+
 foreach($v in @(@('datadir',''),@('session','owner:not-a-password'),@('figures',''))){
   $verb=$v[0]; $arg=$v[1]
   $answer=AskVerb $stateFile $verb $arg 8
-  if($answer -eq ''){ Say "PASS the shipped build has no '$verb' verb: it answered nothing in 8 seconds, while the control answered in the same channel" }
-  else { Say "FAIL the shipped build answered '$verb': [$answer]"; $fails++ }
+  if($answer -eq '' -or $answer.EndsWith($refusalShape)){
+    Say "PASS the shipped build has no '$verb' hook: the channel refused it the way it refuses an unknown verb [$answer], while the control verb answered"
+  }
+  else { Say "FAIL the shipped build answered '$verb' with more than a refusal, so the hook is in the build: [$answer]"; $fails++ }
+}
+
+# The data-folder override, from the bytes: the variable it reads has to be named in the exe for the override to exist at all, and this literal is distinctive
+# enough to be decisive (unlike 'figures' and 'session', which occur in the bundle for unrelated reasons and are not gated on here).
+$bytes=[System.IO.File]::ReadAllBytes($Exe)
+$ascii=[System.Text.Encoding]::ASCII.GetString($bytes)
+$utf16=[System.Text.Encoding]::Unicode.GetString($bytes)
+foreach($lit in @('OFAG_TRIAL_BASE','datadir')){
+  $n=$ascii.Split([string[]]@($lit),[StringSplitOptions]::None).Count-1
+  $m=$utf16.Split([string[]]@($lit),[StringSplitOptions]::None).Count-1
+  if(($n+$m) -eq 0){ Say "PASS the exe does not carry the literal '$lit' in any encoding, so the override cannot be read by this build" }
+  else { Say "FAIL the exe carries '$lit' ($n ascii, $m utf16)"; $fails++ }
 }
 
 # The data-folder override: if the shipped build honoured it, the trial data would appear under the base this run named.
