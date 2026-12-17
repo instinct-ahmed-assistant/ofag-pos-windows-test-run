@@ -95,6 +95,10 @@ if($ow){
       Say 'CHECK the phone dashboard was switched on from its own button'
       Start-Sleep -Seconds 30
       Shot 'phone-01-switched-on'
+      # l510zv: the screen's own answer, so the run says whether the program tried and what came back, instead of only counting proxy lines.
+      $pst=ById $ow 'OpsPhoneState' 5; if($pst){ Say "INFO the phone section says: [$([string]$pst.Current.Name)]" }
+      $pwh=ById $ow 'OpsPhoneWhat' 5; if($pwh){ Say "INFO the phone section adds: [$([string]$pwh.Current.Name)]" }
+      $pcode=ById $ow 'OpsPhoneCode' 5; if($pcode){ try{ Say "INFO the pairing code on screen is $((([string]$pcode.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)).Length) characters long" }catch{} }
       $after=@(PhoneLines)
       Say "INFO requests to the phone service after switching on: $($after.Count)"
       $new=@($after | Select-Object -Skip $before.Count)
