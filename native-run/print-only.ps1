@@ -35,7 +35,7 @@ function PO_CartRows(){
   $r=0; try{ $r=@($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{}
   if($n -lt $r){ $n=$r }
   return $n }
-function PO_Step($n){
+function PO_Step($n){ Say ("STEPT {0}ms {1}" -f [int]((Get-Date)-$script:t0).TotalMilliseconds, $n) }
 
 # l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
 function PO_Xps($path){
