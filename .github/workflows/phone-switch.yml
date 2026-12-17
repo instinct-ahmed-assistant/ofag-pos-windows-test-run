@@ -1,0 +1,90 @@
+name: "Phone dashboard when switched on: the program tries, this is what it attempts, and switching it off stops it (manual, synthetic data only)"
+
+# l510zv (Main, 12:13 PM, 17 December): the wire proof shows the phone service is not contacted by default. This proves the other half on the real screen: the
+# switch is pressed, the program attempts the call, and pressing the other switch stops it. The program runs behind the same logging proxy the wire proof uses.
+#
+# It does not prove that a paired phone displays anything: there is no phone here, and the worker will refuse a code it has never been told. That refusal is
+# reported as what it is.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag of the build to drive (it must carry the harness, so use the proof twin)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the build under test
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ inputs.tag }}"
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO build under test: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Start the logging proxy
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=Join-Path $env:RUNNER_TEMP 'proxy-phone.jsonl'
+          "PROXYLOG=$log" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $p=Start-Process -FilePath 'python' -ArgumentList @('./native-run/netproxy.py','8899',$log) -PassThru -WindowStyle Hidden
+          "PROXYPID=$($p.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Start-Sleep -Seconds 2
+          if(-not (Test-Path $log)){ New-Item -ItemType File -Path $log | Out-Null }
+          "INFO proxy started as pid $($p.Id)"
+      - name: 'Display: 1920x1080 at 100 percent'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: Parse gate
+        shell: pwsh
+        run: |
+          $t=$null;$e=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./native-run/phone-switch.ps1).Path,[ref]$t,[ref]$e) | Out-Null
+          if($e.Count -gt 0){ $e | ForEach-Object { "PARSE ERROR line $($_.Extent.StartLineNumber): $($_.Message)" }; throw "the phone proof does not parse" }
+          "PASS parse gate: the phone proof parses"
+      - name: Switch the phone dashboard on and off on the real screen
+        shell: pwsh
+        run: ./native-run/phone-switch.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-phone') -ProxyLog $env:PROXYLOG
+      - name: Stop the proxy
+        if: always()
+        shell: pwsh
+        run: |
+          try{ Stop-Process -Id ([int]$env:PROXYPID) -Force -ErrorAction SilentlyContinue }catch{}
+      - name: Verdict into the run summary
+        if: always()
+        shell: pwsh
+        run: |
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-phone\VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT: $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT: no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: This proof ran, it was not skipped
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-phone\VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the phone run wrote no VERDICT.txt, so this run proved nothing" }
+          "PASS the proof ran: $((Get-Content $vf -Raw).Trim())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-switch
+          path: ${{ runner.temp }}/evidence-phone
+          retention-days: 3
+          if-no-files-found: warn
