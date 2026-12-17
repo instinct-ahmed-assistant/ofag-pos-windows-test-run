@@ -11,6 +11,10 @@ try{
   $tmp=Join-Path $env:RUNNER_TEMP ('probe-'+[guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force -Path $tmp | Out-Null
   $state=Join-Path $tmp 'probe.json'
+  # l511d (Main, 9:29 PM, 17 December): the probe started the app against the default data folder, so dismissing the trial notice let it create a database and
+  # the seeding step of every proof after it failed with "a trial database already exists". The probe now runs in its own folder and leaves nothing behind.
+  $env:OFAG_TRIAL_BASE=Join-Path $tmp 'data'
+  New-Item -ItemType Directory -Force -Path $env:OFAG_TRIAL_BASE | Out-Null
   $env:POS_UI_STATE=$state
   $p=Start-Process -FilePath $Exe -PassThru
   $end=(Get-Date).AddSeconds(90)

@@ -44,16 +44,6 @@ function Ask($stateFile,$verb,$arg,$secs){
     return ''
   }catch{ Say "WARN asking ${verb} failed: $($_.Exception.Message)"; return '' }
 }
-function WinNamed($procId,$name,$secs){
-  try{
-    $c1=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$procId)
-    $c2=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
-    $and=New-Object System.Windows.Automation.AndCondition($c1,$c2)
-    $end=(Get-Date).AddSeconds($secs)
-    do{ try{ $w=$AE::RootElement.FindFirst($TS::Children,$and); if($w){ return $w } }catch{}; Start-Sleep -Milliseconds 300 }while((Get-Date) -lt $end)
-  }catch{}
-  return $null
-}
 function ShotWin($name,$answer){
   try{
     $m=[regex]::Match([string]$answer,'rect=(-?\d+),(-?\d+),(\d+),(\d+)')
