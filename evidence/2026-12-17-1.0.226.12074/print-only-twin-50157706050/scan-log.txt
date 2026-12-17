@@ -1,0 +1,7 @@
+﻿2026-12-17 21:07:36 | SR-FAST | added
+2026-12-17 21:08:30 | SR-SLOW | added
+2026-12-17 21:08:36 | SR-FIXMIN | added
+2026-12-17 21:08:43 | SR-NEW | added
+2026-12-17 21:08:49 | SR-EDGE | added
+2026-12-17 21:08:56 | SR-FAST | added
+2026-12-17 21:09:03 | ZZ-NO-SUCH-CODE | refused: لا يوجد باركود مطابق برصيد صالح.

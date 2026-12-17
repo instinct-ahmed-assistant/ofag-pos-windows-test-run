@@ -1,0 +1,4 @@
+window: name=لم يتم الإجراء elements=3
+ControlType.Pane|id=2|name=موافق|offscreen=False
+ControlType.Pane|id=20|name=|offscreen=False
+ControlType.Pane|id=65535|name=لا يوجد باركود مطابق برصيد صالح.|offscreen=False

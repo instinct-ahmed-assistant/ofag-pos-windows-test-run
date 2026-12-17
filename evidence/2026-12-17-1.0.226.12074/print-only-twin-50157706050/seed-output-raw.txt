@@ -1,0 +1,19 @@
+SEEDSR clock=2026-12-17 tz=UTC offsetMinutes=0
+SEEDSR sale barcode=SR-FAST units=20 localDay=2026-12-07 localTime=12:00 utc=2026-12-07T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-FAST units=40 localDay=2026-11-02 localTime=12:00 utc=2026-11-02T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-SLOW units=12 localDay=2026-10-28 localTime=12:00 utc=2026-10-28T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-OUT units=5 localDay=2026-12-14 localTime=12:00 utc=2026-12-14T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-FIXMIN units=6 localDay=2026-11-27 localTime=12:00 utc=2026-11-27T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-NEW units=18 localDay=2026-12-15 localTime=12:00 utc=2026-12-15T12:00:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-EDGE units=4 localDay=2026-10-19 localTime=00:30 utc=2026-10-19T00:30:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR sale barcode=SR-EDGE units=3 localDay=2026-10-18 localTime=23:30 utc=2026-10-18T23:30:00.0000000+00:00 zoneOffsetThatDay=0
+SEEDSR customer name=Synthetic Customer
+SEEDSR product barcode=SR-FAST name=Synthetic Fast A received=70 cost=400 stockedLocalDay=2025-11-12 usable=35
+SEEDSR product barcode=SR-SLOW name=Synthetic Slow B received=32 cost=300 stockedLocalDay=2025-11-12 usable=20
+SEEDSR product barcode=SR-OUT name=Synthetic Out C received=5 cost=250 stockedLocalDay=2025-11-12 usable=0
+SEEDSR product barcode=SR-NOSALE name=Synthetic NoSale D received=15 cost=200 stockedLocalDay=2025-11-12 usable=15
+SEEDSR product barcode=SR-FIXMIN name=Synthetic FixedMin E received=106 cost=150 stockedLocalDay=2025-11-12 usable=100
+SEEDSR product barcode=SR-NEW name=Synthetic New F received=23 cost=100 stockedLocalDay=2026-12-08 usable=5
+SEEDSR product barcode=SR-EDGE name=Synthetic Edge G received=57 cost=120 stockedLocalDay=2025-11-12 usable=50
+seeded synthetic stock-rate trial database (fresh default layout)
+

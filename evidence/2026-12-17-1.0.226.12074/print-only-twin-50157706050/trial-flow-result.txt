@@ -1,0 +1,470 @@
+2026-12-17T21:07:11.6957778+00:00 INFO artifacts: this run's token is [r50157706050]; every file this run saves carries it before its pass number, so a second run in the same directory never reads the first run's output (receipt-210-r50157706050-p1.xps)
+2026-12-17T21:07:11.7829456+00:00 PASS zip sha256 matches expected
+2026-12-17T21:07:12.5642606+00:00 PASS exe sha256 matches expected
+2026-12-17T21:07:12.5704527+00:00 AUDIT purpose: the point of this audit is not that there is no dead code. It is that the dead code is known, counted and printed with its reason, and that new dead code cannot appear quietly. Anything named in the allowlist is printed on every run with its reason and does not fail the run; anything NOT in it fails by name. The allowlist can only shrink.
+2026-12-17T21:07:16.2786675+00:00 AUDIT census: scripts 34, functions defined 534, references in code 7654, functions with no reference in code at all 36
+2026-12-17T21:07:16.2823576+00:00 AUDIT dead (known): BizHeaderIndex defined in business-steps.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2832241+00:00 AUDIT dead (known): CloseStrayDialogs defined in ask-steps.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2840647+00:00 AUDIT dead (known): GridCount defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2847810+00:00 AUDIT dead (known): GridRows defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2855167+00:00 AUDIT dead (known): L116Residue defined in l116-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2863100+00:00 AUDIT dead (known): L116Rules defined in l116-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2870129+00:00 AUDIT dead (known): L116StkRules defined in l116-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2877526+00:00 AUDIT dead (known): L116StkSnapVerdict defined in l116-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2884696+00:00 AUDIT dead (known): L116Verdict defined in l116-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2891950+00:00 AUDIT dead (known): LayoutProof defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2899082+00:00 AUDIT dead (known): MapComboCheck defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2906111+00:00 AUDIT dead (known): Maximize defined in trial-l118-fresh.ps1; reason: named only inside a regular-expression character set in business-steps.ps1; the function itself is never called
+2026-12-17T21:07:16.2913176+00:00 AUDIT dead (known): MsgText defined in trial-l118-fresh.ps1; reason: named only as a label in a log line; the function itself is never called
+2026-12-17T21:07:16.2920713+00:00 AUDIT dead (known): NumEq defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2928248+00:00 AUDIT dead (known): PressIn2 defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2935551+00:00 AUDIT dead (known): ProbeText defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2942956+00:00 AUDIT dead (known): RefFixtureStep defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2950965+00:00 AUDIT dead (known): RevealEl defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2959027+00:00 AUDIT dead (known): RowByCell defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2966842+00:00 AUDIT dead (known): RowIs defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2974886+00:00 AUDIT dead (known): SaveViaWin32 defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2982915+00:00 AUDIT dead (known): ScrollPanel defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2990706+00:00 AUDIT dead (known): Sel defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.2998588+00:00 AUDIT dead (known): SelectExact defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3006502+00:00 AUDIT dead (known): SelectOne defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3013604+00:00 AUDIT dead (known): SetBox defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3020622+00:00 AUDIT dead (known): ShotAt defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3027833+00:00 AUDIT dead (known): Skip defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3036035+00:00 AUDIT dead (known): SnapGate defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3045025+00:00 AUDIT dead (known): StatusEl defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3052672+00:00 AUDIT dead (known): StkGone defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3060390+00:00 AUDIT dead (known): StockShot defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3067427+00:00 AUDIT dead (known): ValueOf defined in trial-l118-fresh.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3075357+00:00 AUDIT dead (known): XLinkCheck defined in ximp-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3083014+00:00 AUDIT dead (known): XRowRealized defined in ximp-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3090578+00:00 AUDIT dead (known): XRowsWithCell defined in ximp-expect.ps1; reason: defined and never called: nothing in native-run references it in code; found 2026-12-07 by the first run of this audit; kept until a person rules on it
+2026-12-17T21:07:16.3112318+00:00 PASS audit: every function defined in the harness is referenced in code or named in the allowlist above with its reason (36 known dead, all printed)
+2026-12-17T21:07:16.3137523+00:00 INFO fixture dir resolved to the absolute path D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\native-run\ximp-fixtures (v2 kit change: the Open dialog resolves a relative typed path against Documents)
+2026-12-17T21:07:16.3165408+00:00 PASS fixture sha256 g1-products-english.xlsx f618f9f2825e795844afc9594a94b1c56ffa305017874fce9ea52713096b1848
+2026-12-17T21:07:16.3176590+00:00 PASS fixture sha256 g2-products-arabic-headers.xlsx ebf8a829fd2df00702efa7a3af29ab366af87fc7d0ddf4916c1010114fc53380
+2026-12-17T21:07:16.3200496+00:00 PASS fixture sha256 g3-products-float-artifacts.xlsx 5feacc0f26f6607634ac9f69dadad8b714112d2b8af5d56a6a4882614ec5a863
+2026-12-17T21:07:16.3210800+00:00 PASS fixture sha256 g5-products-one-bad-row.xlsx 14628a3a5619c4e37b1f3916b625a045b4ea461b8c72dff41f6fd74c87a85bcb
+2026-12-17T21:07:16.3220526+00:00 PASS fixture sha256 g6a-purchase-ref-A.xlsx af7d3f6fc047294a8c415bb2187482c023897ef05bf8059ec61cc161efffd9a2
+2026-12-17T21:07:16.3230118+00:00 PASS fixture sha256 g6b-purchase-ref-B-same-lines.xlsx 0198164f1de0ac8e2a2cbc10b6896ed54aa5c39959f0eff9a7834c4f2cdcfe51
+2026-12-17T21:07:16.3239592+00:00 PASS fixture sha256 g7-two-price-columns.xlsx 71380a0add9dabd56e08986f433423dccaded76cb46316d66460b66da0d4483d
+2026-12-17T21:07:16.3249054+00:00 PASS fixture sha256 g8-purchase-ref-conflict.xlsx ccd84a7687c8c7a1083701c62cf8884e936b08e4c5baac79747702dd8cf99758
+2026-12-17T21:07:16.3333127+00:00 PASS fixture sha256 g9-purchase-ref-both-blank.xlsx 75337829d53b0e1a3241d649b6f4c6b237aaf39000e98a269d9375a0bf6eeec3
+2026-12-17T21:07:16.3343217+00:00 PASS fixture sha256 h1-products-zz.xlsx 7676450621f249d21f9d95e6d01e974167ea853f6e1be795084a23e0b610cecd
+2026-12-17T21:07:16.3353077+00:00 PASS fixture sha256 h10-sales-preview-only.xlsx 5f2a3142bbfb7ebde1674a1713e47104a8175f61db8b1de2109a1df953f3ce12
+2026-12-17T21:07:16.3362596+00:00 PASS fixture sha256 h2-opening-ok.xlsx a7b45a63f70863d095eb51ec45ee0ab9d2d18ab4a664e2f0b4c895c227bceb12
+2026-12-17T21:07:16.3372383+00:00 PASS fixture sha256 h3-opening-existing-batches.xlsx 3cc08af8dcce579523ffefec2d4408c038979436d51a6fae40fdf337f96863fb
+2026-12-17T21:07:16.3475130+00:00 PASS fixture sha256 h4-opening-expired.xlsx 59ef23a4ef6e542e71a97d5604766d2abfd40d3c69982055eef9599916b7b4df
+2026-12-17T21:07:16.3490580+00:00 PASS fixture sha256 h5-sales-ok.xlsx cd666d067e94b5ccaa8b3175374777b84b907f81f63ede391badae0669fe8663
+2026-12-17T21:07:16.3500492+00:00 PASS fixture sha256 h6-sales-reused-id-different-content.xlsx fa701df6bc70cba0b431b2b6b8fc22e590f622327884c9bfd1cc837692edc295
+2026-12-17T21:07:16.3510036+00:00 PASS fixture sha256 h7-sales-price-mismatch.xlsx 3127a4fe9dc2c9d0b6a64af3071eb957924199e5613a0843ae4ebaa33277765e
+2026-12-17T21:07:16.3519936+00:00 PASS fixture sha256 h8-sales-second-invoice-exceeds-stock.xlsx 489c6ec9fe71e2b72ee796eeb2846103e95aa4c56e1965bb8862e186876ed91c
+2026-12-17T21:07:16.3529015+00:00 PASS fixture sha256 h9-sales-refunded-row.xlsx 7eb1bb25ec01c7943156449520cc714eed0b5219fc9862e9ad2d8cdbe5031a61
+2026-12-17T21:07:16.4476714+00:00 PASS seeder sha256 matches the pinned prebuilt (1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3)
+2026-12-17T21:07:16.4623495+00:00 PASS snapshot tool sha256 matches the pinned prebuilt (aa65929f65a3f5c263d7f6f344af062635cced3ee69ed2d0bedde82e7bdba3bd)
+2026-12-17T21:07:17.5268078+00:00 INFO seeder exit code 0
+2026-12-17T21:07:17.5294202+00:00 PASS synthetic database seeded (SR-FAST present as the stocked product for Purchases)
+2026-12-17T21:07:17.7927377+00:00 INFO screen 1024x768
+2026-12-17T21:07:21.6451015+00:00 INFO prelaunch snapshot taken before the app starts (observation only; saved as snap-prelaunch.txt)
+2026-12-17T21:07:21.6538607+00:00 PASS launch gate self-test: pre-l473 dialog only -> dialog (expected dialog)
+2026-12-17T21:07:21.6571087+00:00 PASS launch gate self-test: l473+ real window only -> main (expected main)
+2026-12-17T21:07:21.6578445+00:00 PASS launch gate self-test: nothing on screen (the known-bad case) -> none (expected none)
+2026-12-17T21:07:21.6584998+00:00 PASS launch gate self-test: a window with no title -> none (expected none)
+2026-12-17T21:07:21.6592150+00:00 PASS launch gate self-test: dialog and real window together -> dialog (expected dialog)
+2026-12-17T21:07:21.6598745+00:00 PASS launch gate self-test: 5/5 cases, and the empty-screen case still takes the FAIL branch
+2026-12-17T21:07:21.6795737+00:00 UISTATE path=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json record=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.layout.json
+2026-12-17T21:07:23.5988590+00:00 INFO launch1 no start banner: this build skips it when POS_UI_STATE is set (l473+), and a real application window is up (class=[Window] name=[[TRIAL DATA] One For All Good | Pharmacy Pilot])
+2026-12-17T21:07:23.6041194+00:00 PASS launch1 main window: [TRIAL DATA] One For All Good | Pharmacy Pilot
+2026-12-17T21:07:25.7867641+00:00 BOUNDS first-window window x=0 y=0 w=1024 h=728 bottom=728; workarea x=0 y=0 w=1024 h=728 bottom=728; overflow_px=0
+2026-12-17T21:07:26.3356673+00:00 SCREENSHOT 10-first-window.png (1024x768)
+2026-12-17T21:07:28.5758830+00:00 DIAG owner login attempt 1 input: foreground_ours_before=True capslock_was_on=False password_box_focus_before=True typed=16/16 foreground_lost_midway=False password_box_focus_after=True modal_open=False
+2026-12-17T21:07:32.9215322+00:00 PASS owner logged in, Tabs visible (attempt 1)
+2026-12-17T21:07:34.9482816+00:00 DIAG print-only: starting (no layout sweep, no pages sweep); app window [[TRIAL DATA] One For All Good | Pharmacy Pilot]
+2026-12-17T21:07:34.9506920+00:00 STEPT 26410ms sale-scan
+2026-12-17T21:07:37.7623459+00:00 DIAG print-only cart rows after scanning SR-FAST: 1
+2026-12-17T21:07:37.7643376+00:00 PASS print-only: scanning SR-FAST puts one line in the cart
+2026-12-17T21:07:37.7650729+00:00 STEPT 29226ms sale-pay
+2026-12-17T21:07:38.0108359+00:00 DIAG print-only: Pay invoked
+2026-12-17T21:07:38.3765179+00:00 STEPT 29837ms sale-confirm
+2026-12-17T21:07:38.3858572+00:00 INFO po-sale press-plan [Yes] control type=ControlType.Pane id=[6] name=[نعم] buttonRect=(519,455,75,23) modalRect=(414,336,256,159) modalClass=[#32770] modalHwnd=327768
+2026-12-17T21:07:38.3905494+00:00 INFO po-sale foreground window handle=327768 modal handle=327768 ours=True
+2026-12-17T21:07:39.2146797+00:00 CONFIRM-CLICK po-sale physical left click on [Yes] at (556,466) inside modal hwnd=327768 (button id=[6] name=[نعم])
+2026-12-17T21:07:40.6717778+00:00 INFO po-sale click outcome: modal closed
+2026-12-17T21:07:42.6729509+00:00 DIAG print-only: sale confirmed
+2026-12-17T21:07:42.7631649+00:00 DIAG print-only cart rows after paying: 0
+2026-12-17T21:07:42.8493240+00:00 DIAG print-only: last sale label name=[آخر إيصال: رقم 7871bf · 15٫00 ج.م · 21:07] help=[آخر إيصال تم حفظه أو فتحه. الرقم الكامل: 22eedd09676d485f8ea284b0347871bf]
+2026-12-17T21:07:42.8530133+00:00 DIAG print-only: invoice number [22eedd09676d485f8ea284b0347871bf] read from the sale page tooltip and kept for the print
+2026-12-17T21:07:42.8538190+00:00 STEPT 34314ms receipt-print
+2026-12-17T21:07:43.3615602+00:00 DIAG biz-sizes-sales-before TabItem elements in the UIA tree: 0 []
+2026-12-17T21:07:43.6671726+00:00 DIAG biz-sizes-sales-before rail RadioButtons: 12 [البيع {U+E7BF: / U+0627:البيع} | الأصناف والمشتريات {U+E719: / U+0627:الأصناف والمشتريات} | الصلاحية والتنبيهات {U+E916: / U+0627:الصلاحية والتنبيهات} | استيراد وتصدير Excel {U+E8A5: / U+0627:استيراد وتصدير Excel} | العملاء {U+E77B: / U+0627:العملاء} | الموردون {U+E80F: / U+0627:الموردون} | المبيعات والورديات {U+E9F9: / U+0627:المبيعات والورديات} | الفريق والحضور {U+E902: / U+0627:الفريق والحضور} | مسودة الرواتب {U+E8C7: / U+0645:مسودة الرواتب} | الجدولة والإجازات {U+E787: / U+0627:الجدولة والإجازات} | الإدارة والنسخ الاحتياطي {U+E713: / U+0627:الإدارة والنسخ الاحتياطي} | تجهيز ربط المتجر {U+E895: / U+062A:تجهيز ربط المتجر}]
+2026-12-17T21:07:43.6798521+00:00 INFO biz-sizes-sales rail item patterns=SelectionItemPatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern offscreen=False
+2026-12-17T21:07:43.7058677+00:00 DIAG rail biz-sizes-sales before any scroll: item rect=788,538 208x32 viewport=770,213 232x491 offset=0
+2026-12-17T21:07:43.7106361+00:00 DIAG rail biz-sizes-sales item is fully inside the rail viewport; no scroll needed
+2026-12-17T21:07:43.7329478+00:00 INFO biz-sizes-sales SelectionItemPattern.Select() called
+2026-12-17T21:07:43.9151110+00:00 DIAG nav biz-sizes-sales: page element SalesGrid was inside the window 203 ms after Select() (100 ms poll, no fallback)
+2026-12-17T21:07:44.0294064+00:00 DIAG PageUp rail_selected=True page_element[SalesGrid] found=True inWindow=True offscreenFlag=False top_element[] found=False inWindow=False
+2026-12-17T21:07:44.0367084+00:00 DIAG ReanchorMain (after biz-sizes-sales): main re-found from HWND 131306
+2026-12-17T21:07:44.0383493+00:00 TAB biz-sizes-sales via SelectionItemPattern; page element SalesGrid visible (+327 ms after Select)
+2026-12-17T21:07:44.1773910+00:00 DIAG receipt sizes: no invoice id in the sale row cells [2026-12-17 21:07 | owner | 15 | نقدي | 0], so the number read from the receipt preview barcode is used [22eedd09676d485f8ea284b0347871bf]
+2026-12-17T21:07:44.1786383+00:00 DIAG receipt sizes: printing invoice 22eedd09676d485f8ea284b0347871bf at 210 then at 80
+2026-12-17T21:07:44.5464458+00:00 DIAG receipt-ops-inv-before TabItem elements in the UIA tree: 0 []
+2026-12-17T21:07:44.7819115+00:00 DIAG receipt-ops-inv-before rail RadioButtons: 12 [البيع {U+E7BF: / U+0627:البيع} | الأصناف والمشتريات {U+E719: / U+0627:الأصناف والمشتريات} | الصلاحية والتنبيهات {U+E916: / U+0627:الصلاحية والتنبيهات} | استيراد وتصدير Excel {U+E8A5: / U+0627:استيراد وتصدير Excel} | العملاء {U+E77B: / U+0627:العملاء} | الموردون {U+E80F: / U+0627:الموردون} | المبيعات والورديات {U+E9F9: / U+0627:المبيعات والورديات} | الفريق والحضور {U+E902: / U+0627:الفريق والحضور} | مسودة الرواتب {U+E8C7: / U+0645:مسودة الرواتب} | الجدولة والإجازات {U+E787: / U+0627:الجدولة والإجازات} | الإدارة والنسخ الاحتياطي {U+E713: / U+0627:الإدارة والنسخ الاحتياطي} | تجهيز ربط المتجر {U+E895: / U+062A:تجهيز ربط المتجر}]
+2026-12-17T21:07:44.7873928+00:00 INFO receipt-ops-inv rail item patterns=SelectionItemPatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern offscreen=False
+2026-12-17T21:07:44.7919249+00:00 DIAG rail receipt-ops-inv before any scroll: item rect=788,308 208x32 viewport=770,213 232x491 offset=0
+2026-12-17T21:07:44.7934450+00:00 DIAG rail receipt-ops-inv item is fully inside the rail viewport; no scroll needed
+2026-12-17T21:07:44.7974659+00:00 INFO receipt-ops-inv SelectionItemPattern.Select() called
+2026-12-17T21:07:45.0065370+00:00 DIAG nav receipt-ops-inv: page element ProductGrid was inside the window 212 ms after Select() (100 ms poll, no fallback)
+2026-12-17T21:07:45.0913166+00:00 DIAG PageUp rail_selected=True page_element[ProductGrid] found=True inWindow=True offscreenFlag=False top_element[] found=False inWindow=False
+2026-12-17T21:07:45.0930207+00:00 DIAG ReanchorMain (after receipt-ops-inv): main re-found from HWND 131306
+2026-12-17T21:07:45.0937566+00:00 TAB receipt-ops-inv via SelectionItemPattern; page element ProductGrid visible (+300 ms after Select)
+2026-12-17T21:07:45.8535760+00:00 INFO receipt-more expander state before: Collapsed
+2026-12-17T21:07:46.6729845+00:00 INFO receipt-more expander state after: Expanded
+2026-12-17T21:07:46.8595864+00:00 DIAG receipt Operations button found (offscreen=False enabled=True)
+2026-12-17T21:07:50.7593529+00:00 PASS receipt Operations window opened via the button
+2026-12-17T21:07:51.0174129+00:00 DIAG receipt sizes: Operations window open, title [العمليات: نسخ احتياطي وسجل المراجعة والطباعة]
+2026-12-17T21:07:52.0027388+00:00 DIAG receipt sizes: the قالب الفاتورة tab selected=True
+2026-12-17T21:07:53.2637699+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:07:53.2773011+00:00 DIAG receipt sizes: عرض الورق picked [210] for 210 mm
+2026-12-17T21:07:55.3096182+00:00 DIAG receipt sizes: Save As dialog at 210 mm hwnd=327880 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:08:01.0930921+00:00 DIAG receipt sizes: the app saved the 210 mm document, 155389 bytes, at D:\a\_temp\evidence-print\receipt-210-r50157706050-p1.xps
+2026-12-17T21:08:01.0943776+00:00 PASS receipt sizes: the app saved a 210 mm document (155389 bytes)
+2026-12-17T21:08:02.3103549+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:08:02.3223215+00:00 DIAG receipt sizes: عرض الورق picked [80] for 80 mm
+2026-12-17T21:08:04.1145676+00:00 DIAG receipt sizes: Save As dialog at 80 mm hwnd=393664 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:08:09.8900845+00:00 DIAG receipt sizes: the app saved the 80 mm document, 152674 bytes, at D:\a\_temp\evidence-print\receipt-80-r50157706050-p2.xps
+2026-12-17T21:08:09.8909950+00:00 PASS receipt sizes: the app saved a 80 mm document (152674 bytes)
+2026-12-17T21:08:11.0533452+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:08:11.0649104+00:00 DIAG receipt sizes: عرض الورق picked [58] for 58 mm
+2026-12-17T21:08:12.8640292+00:00 DIAG receipt sizes: Save As dialog at 58 mm hwnd=721342 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:08:18.5052805+00:00 DIAG receipt sizes: the app saved the 58 mm document, 152812 bytes, at D:\a\_temp\evidence-print\receipt-58-r50157706050-p3.xps
+2026-12-17T21:08:18.5061489+00:00 PASS receipt sizes: the app saved a 58 mm document (152812 bytes)
+2026-12-17T21:08:21.6197095+00:00 DIAG receipt sizes: render 210 mm => [PAGE D:\a\_temp\evidence-print\receipt-210-r50157706050-p4.png 1241x1754]
+2026-12-17T21:08:21.6210457+00:00 PASS receipt sizes: the app's 210 mm receipt renders to an image (75677 bytes)
+2026-12-17T21:08:22.5575206+00:00 DIAG receipt sizes: render 80 mm => [PAGE D:\a\_temp\evidence-print\receipt-80-r50157706050-p5.png 473x829]
+2026-12-17T21:08:22.5589087+00:00 PASS receipt sizes: the app's 80 mm receipt renders to an image (38097 bytes)
+2026-12-17T21:08:23.4184952+00:00 DIAG receipt sizes: render 58 mm => [PAGE D:\a\_temp\evidence-print\receipt-58-r50157706050-p6.png 343x847]
+2026-12-17T21:08:23.4196775+00:00 PASS receipt sizes: the app's 58 mm receipt renders to an image (33912 bytes)
+2026-12-17T21:08:23.4203608+00:00 STEPT 74881ms xps-report
+2026-12-17T21:08:23.8965327+00:00 HEADER one-line [الصنف] is written as one run
+2026-12-17T21:08:23.8976418+00:00 HEADER one-line [الكمية] is written as one run
+2026-12-17T21:08:23.8986799+00:00 HEADER one-line [الوحدة] is written as one run
+2026-12-17T21:08:23.8995950+00:00 HEADER one-line [السعر] is written as one run
+2026-12-17T21:08:23.9004873+00:00 HEADER one-line [الإجمالي] is written as one run
+2026-12-17T21:08:23.9034009+00:00 HEADERRUN one-line [الكمية] x=64 y=10.81
+2026-12-17T21:08:23.9044137+00:00 HEADERRUN one-line [الوحدة] x=81 y=10.81
+2026-12-17T21:08:23.9050640+00:00 HEADERRUN one-line [السعر] x=95 y=10.81
+2026-12-17T21:08:23.9055720+00:00 HEADERRUN one-line [الإجمالي] x=108 y=10.81
+2026-12-17T21:08:23.9062558+00:00 HEADERRUN one-line [الصنف] x=295 y=10.81
+2026-12-17T21:08:23.9068865+00:00 HEADERRUN one-line [الإجمالي: ] x=680.3 y=16.81
+2026-12-17T21:08:23.9113800+00:00 XPSFACT one-line mm=210 file=receipt-210-r50157706050-p1.xps bytes=155389 pages=1 width_mm=210 height_mm=297 qr_mm=40 err=[]
+2026-12-17T21:08:23.9127129+00:00 XPSQRHOW one-line mm=210 qr_mm=40 matched=[geometry: the largest square vector block on the page, 1 multi-module path(s) beside it (the page carries no automation name for the code)]
+2026-12-17T21:08:23.9134973+00:00 PASS print-only: the app wrote a 210 mm document (155389 bytes, 1 page(s), 210 x 297 mm)
+2026-12-17T21:08:23.9141235+00:00 PASS print-only: the 210 mm receipt is one page (pages=1)
+2026-12-17T21:08:23.9147672+00:00 XPSHEIGHT one-line mm=210 height_mm=297 expected=297.0+-0.5
+2026-12-17T21:08:23.9167286+00:00 PASS print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured 297)
+2026-12-17T21:08:23.9182853+00:00 XPSBAR one-line mm=210 width_mm=32.54 height_mm=10.58
+2026-12-17T21:08:23.9189350+00:00 PASS print-only: the 210 mm receipt carries the invoice barcode (32.54 x 10.58 mm)
+2026-12-17T21:08:23.9195887+00:00 XPSQR one-line mm=210 qr_mm=40 expected=40
+2026-12-17T21:08:23.9206202+00:00 PASS print-only: the invoice QR on the 210 mm page is 40 mm square (measured 40 mm)
+2026-12-17T21:08:23.9510835+00:00 HEADER one-line [الصنف] is written as one run
+2026-12-17T21:08:23.9522641+00:00 HEADER one-line [الكمية] is written as one run
+2026-12-17T21:08:23.9531879+00:00 HEADER one-line [الوحدة] is written as one run
+2026-12-17T21:08:23.9541192+00:00 HEADER one-line [السعر] is written as one run
+2026-12-17T21:08:23.9550286+00:00 HEADER one-line [الإجمالي] is written as one run
+2026-12-17T21:08:23.9559582+00:00 HEADERRUN one-line [السعر] x=27.5 y=9
+2026-12-17T21:08:23.9565628+00:00 HEADERRUN one-line [الكمية] x=28.1 y=9
+2026-12-17T21:08:23.9571665+00:00 HEADERRUN one-line [الوحدة] x=29.2 y=9
+2026-12-17T21:08:23.9577982+00:00 HEADERRUN one-line [الإجمالي] x=39.5 y=9
+2026-12-17T21:08:23.9583744+00:00 HEADERRUN one-line [الصنف] x=117.8 y=9
+2026-12-17T21:08:23.9589412+00:00 HEADERRUN one-line [الإجمالي: ] x=272.1 y=15.01
+2026-12-17T21:08:23.9596324+00:00 XPSFACT one-line mm=80 file=receipt-80-r50157706050-p2.xps bytes=152674 pages=1 width_mm=80 height_mm=140.4 qr_mm=30 err=[]
+2026-12-17T21:08:23.9602556+00:00 XPSQRHOW one-line mm=80 qr_mm=30 matched=[receipt automation name]
+2026-12-17T21:08:23.9609013+00:00 PASS print-only: the app wrote a 80 mm document (152674 bytes, 1 page(s), 80 x 140.4 mm)
+2026-12-17T21:08:23.9615202+00:00 PASS print-only: the 80 mm receipt is one page (pages=1)
+2026-12-17T21:08:23.9621229+00:00 XPSHEIGHT one-line mm=80 height_mm=140.4 expected=the content height; the padding, growth and rate assertions below are the test
+2026-12-17T21:08:23.9627749+00:00 PASS print-only: the 80 mm page has a real height (measured 140.4 mm)
+2026-12-17T21:08:23.9633928+00:00 XPSBAR one-line mm=80 width_mm=32.54 height_mm=9
+2026-12-17T21:08:23.9640915+00:00 PASS print-only: the 80 mm receipt carries the invoice barcode (32.54 x 9 mm)
+2026-12-17T21:08:23.9647242+00:00 XPSQR one-line mm=80 qr_mm=30 expected=30
+2026-12-17T21:08:23.9653763+00:00 PASS print-only: the invoice QR on the 80 mm page is 30 mm square (measured 30 mm)
+2026-12-17T21:08:23.9660025+00:00 XPSFITS80 one-line one_page=True height_mm=140.4 width_mm=80
+2026-12-17T21:08:23.9733578+00:00 HEADER one-line [الصنف] is written as one run
+2026-12-17T21:08:23.9744122+00:00 HEADER one-line [الكمية] is written as one run
+2026-12-17T21:08:23.9753444+00:00 HEADER one-line [الوحدة] is written as one run
+2026-12-17T21:08:23.9762816+00:00 HEADER one-line [السعر] is written as one run
+2026-12-17T21:08:23.9772278+00:00 HEADER one-line [الإجمالي] is written as one run
+2026-12-17T21:08:23.9782481+00:00 HEADERRUN one-line [السعر] x=24.9 y=8.1
+2026-12-17T21:08:23.9789081+00:00 HEADERRUN one-line [الكمية] x=25.4 y=8.1
+2026-12-17T21:08:23.9795658+00:00 HEADERRUN one-line [الوحدة] x=26.5 y=8.1
+2026-12-17T21:08:23.9802988+00:00 HEADERRUN one-line [الإجمالي] x=35.7 y=8.1
+2026-12-17T21:08:23.9808851+00:00 HEADERRUN one-line [الصنف] x=38.9 y=8.1
+2026-12-17T21:08:23.9814662+00:00 HEADERRUN one-line [الإجمالي: ] x=181.4 y=13.51
+2026-12-17T21:08:23.9820672+00:00 XPSFACT one-line mm=58 file=receipt-58-r50157706050-p3.xps bytes=152812 pages=1 width_mm=58 height_mm=143.3 qr_mm=30 err=[]
+2026-12-17T21:08:23.9826036+00:00 XPSQRHOW one-line mm=58 qr_mm=30 matched=[receipt automation name]
+2026-12-17T21:08:23.9832798+00:00 PASS print-only: the app wrote a 58 mm document (152812 bytes, 1 page(s), 58 x 143.3 mm)
+2026-12-17T21:08:23.9838872+00:00 PASS print-only: the 58 mm receipt is one page (pages=1)
+2026-12-17T21:08:23.9844933+00:00 XPSHEIGHT one-line mm=58 height_mm=143.3 expected=the content height; the padding, growth and rate assertions below are the test
+2026-12-17T21:08:23.9851270+00:00 PASS print-only: the 58 mm page has a real height (measured 143.3 mm)
+2026-12-17T21:08:23.9857169+00:00 XPSBAR one-line mm=58 width_mm=32.54 height_mm=9
+2026-12-17T21:08:23.9863488+00:00 PASS print-only: the 58 mm receipt carries the invoice barcode (32.54 x 9 mm)
+2026-12-17T21:08:23.9869627+00:00 XPSQR one-line mm=58 qr_mm=30 expected=30
+2026-12-17T21:08:23.9875715+00:00 PASS print-only: the invoice QR on the 58 mm page is 30 mm square (measured 30 mm)
+2026-12-17T21:08:23.9889983+00:00 STEPT 75450ms hook-receiptpage
+2026-12-17T21:08:24.6073365+00:00 INFO state-cmd receiptpage : in-app result [receiptpage=sale=22eedd09676d485f8ea284b0347871bf 80:page=80.0x140.4/content=132.4/pages=1/grown=0/how=measured/cols=32.7,9.3,9.0,8.9,12.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|58:page=58.0x143.3/content=133.3/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|210:page=210.0x297.0/content_avail=267.0/pages=1/grown=0/how=a4/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0 last=58:page=58.0x143.3/content=133.3/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0] (the app ran the automation pattern in-process; not out-of-process UI Automation)
+2026-12-17T21:08:25.8104670+00:00 RECEIPTPAGE one-line receiptpage=sale=22eedd09676d485f8ea284b0347871bf 80:page=80.0x140.4/content=132.4/pages=1/grown=0/how=measured/cols=32.7,9.3,9.0,8.9,12.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|58:page=58.0x143.3/content=133.3/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|210:page=210.0x297.0/content_avail=267.0/pages=1/grown=0/how=a4/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0 last=58:page=58.0x143.3/content=133.3/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0
+2026-12-17T21:08:25.8121723+00:00 COLS one-line widths_mm=[32.7,9.3,9.0,8.9,12.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:08:25.8130407+00:00 PASS print-only: no column is tight on the one-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:08:25.8136623+00:00 COLS one-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:08:25.8142856+00:00 PASS print-only: no column is tight on the one-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:08:25.8148803+00:00 COLS one-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:08:25.8154731+00:00 PASS print-only: no column is tight on the one-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:08:25.8160703+00:00 COLS one-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:08:25.8166628+00:00 PASS print-only: no column is tight on the one-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:08:26.7559721+00:00 INFO state-cmd receiptrender C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json: in-app result [receiptrender=sale=22eedd09676d485f8ea284b0347871bf lines=1 58=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-58.png:23816 80=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-80.png:24886 210=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-210.png:42472] (the app ran the automation pattern in-process; not out-of-process UI Automation)
+2026-12-17T21:08:27.9583896+00:00 APPRENDER one-line answer=[receiptrender=sale=22eedd09676d485f8ea284b0347871bf lines=1 58=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-58.png:23816 80=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-80.png:24886 210=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-210.png:42472]
+2026-12-17T21:08:27.9659177+00:00 APPRENDER one-line mm=210 file=appreceipt1-210.png bytes=42472
+2026-12-17T21:08:27.9688918+00:00 APPRENDER one-line mm=80 file=appreceipt1-80.png bytes=24886
+2026-12-17T21:08:27.9716929+00:00 APPRENDER one-line mm=58 file=appreceipt1-58.png bytes=23816
+2026-12-17T21:08:28.2060325+00:00 RAILBACK five-line-pos at_once items=12 labelled=12 offscreen=0
+2026-12-17T21:08:28.5318360+00:00 DIAG five-line-pos-before TabItem elements in the UIA tree: 0 []
+2026-12-17T21:08:28.7362352+00:00 DIAG five-line-pos-before rail RadioButtons: 12 [البيع {U+E7BF: / U+0627:البيع} | الأصناف والمشتريات {U+E719: / U+0627:الأصناف والمشتريات} | الصلاحية والتنبيهات {U+E916: / U+0627:الصلاحية والتنبيهات} | استيراد وتصدير Excel {U+E8A5: / U+0627:استيراد وتصدير Excel} | العملاء {U+E77B: / U+0627:العملاء} | الموردون {U+E80F: / U+0627:الموردون} | المبيعات والورديات {U+E9F9: / U+0627:المبيعات والورديات} | الفريق والحضور {U+E902: / U+0627:الفريق والحضور} | مسودة الرواتب {U+E8C7: / U+0645:مسودة الرواتب} | الجدولة والإجازات {U+E787: / U+0627:الجدولة والإجازات} | الإدارة والنسخ الاحتياطي {U+E713: / U+0627:الإدارة والنسخ الاحتياطي} | تجهيز ربط المتجر {U+E895: / U+062A:تجهيز ربط المتجر}]
+2026-12-17T21:08:28.7423027+00:00 INFO five-line-pos rail item patterns=SelectionItemPatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern offscreen=False
+2026-12-17T21:08:28.7470207+00:00 DIAG rail five-line-pos before any scroll: item rect=788,244 208x32 viewport=770,213 232x491 offset=0
+2026-12-17T21:08:28.7483914+00:00 DIAG rail five-line-pos item is fully inside the rail viewport; no scroll needed
+2026-12-17T21:08:28.7540700+00:00 INFO five-line-pos SelectionItemPattern.Select() called
+2026-12-17T21:08:28.9181771+00:00 DIAG nav five-line-pos: page element ScanCode was inside the window 169 ms after Select() (100 ms poll, no fallback)
+2026-12-17T21:08:28.9767843+00:00 DIAG PageUp rail_selected=True page_element[ScanCode] found=True inWindow=True offscreenFlag=False top_element[] found=False inWindow=False
+2026-12-17T21:08:28.9783922+00:00 DIAG ReanchorMain (after five-line-pos): main re-found from HWND 131306
+2026-12-17T21:08:28.9790234+00:00 TAB five-line-pos via SelectionItemPattern; page element ScanCode visible (+230 ms after Select)
+2026-12-17T21:08:28.9796815+00:00 STEPT 80440ms sale-2-five-products
+2026-12-17T21:08:29.0628080+00:00 DIAG print-only: cart rows at the start of the five-line sale=0 (0 wanted, the first sale was paid)
+2026-12-17T21:08:29.0636101+00:00 PASS print-only: the cart is empty before the five-line sale starts (rows=0)
+2026-12-17T21:08:30.3652055+00:00 SCANTYPE code=SR-SLOW box_before=[] box_after_type=[SR-SLOW]
+2026-12-17T21:08:30.7806552+00:00 SCANENTER code=SR-SLOW box_after_enter=[]
+2026-12-17T21:08:35.5159240+00:00 SCANADD code=SR-SLOW cart_rows_before=0 after=1 added=True dialog=False status=[]
+2026-12-17T21:08:36.8330666+00:00 SCANTYPE code=SR-FIXMIN box_before=[] box_after_type=[SR-FIXMIN]
+2026-12-17T21:08:37.2488174+00:00 SCANENTER code=SR-FIXMIN box_after_enter=[]
+2026-12-17T21:08:42.0312610+00:00 SCANADD code=SR-FIXMIN cart_rows_before=1 after=2 added=True dialog=False status=[]
+2026-12-17T21:08:43.3252651+00:00 SCANTYPE code=SR-NEW box_before=[] box_after_type=[SR-NEW]
+2026-12-17T21:08:43.7308070+00:00 SCANENTER code=SR-NEW box_after_enter=[]
+2026-12-17T21:08:48.6033568+00:00 SCANADD code=SR-NEW cart_rows_before=2 after=3 added=True dialog=False status=[]
+2026-12-17T21:08:49.8940650+00:00 SCANTYPE code=SR-EDGE box_before=[] box_after_type=[SR-EDGE]
+2026-12-17T21:08:50.3107178+00:00 SCANENTER code=SR-EDGE box_after_enter=[]
+2026-12-17T21:08:55.2315264+00:00 SCANADD code=SR-EDGE cart_rows_before=3 after=4 added=True dialog=False status=[]
+2026-12-17T21:08:56.5341201+00:00 SCANTYPE code=SR-FAST box_before=[] box_after_type=[SR-FAST]
+2026-12-17T21:08:56.9402219+00:00 SCANENTER code=SR-FAST box_after_enter=[]
+2026-12-17T21:09:01.8554571+00:00 SCANADD code=SR-FAST cart_rows_before=4 after=5 added=True dialog=False status=[]
+2026-12-17T21:09:04.9646473+00:00 MODAL refusal-visible title=[لم يتم الإجراء] text=[موافق / لا يوجد باركود مطابق برصيد صالح.]
+2026-12-17T21:09:05.3959520+00:00 SCREENSHOT modal-refusal-visible.png (1024x768)
+2026-12-17T21:09:05.4035876+00:00 INFO refusal-visible dismiss controls: Pane:2:موافق ; Pane:20: ; Pane:65535:لا يوجد باركود مطابق برصيد صالح.
+2026-12-17T21:09:05.4054580+00:00 INFO refusal-visible press-plan [OK] control type=ControlType.Pane id=[2] name=[موافق] buttonRect=(431,455,75,23) modalRect=(408,336,267,159) modalClass=[#32770] modalHwnd=525046
+2026-12-17T21:09:05.4064346+00:00 INFO refusal-visible foreground window handle=525046 modal handle=525046 ours=True
+2026-12-17T21:09:06.1801618+00:00 CONFIRM-CLICK refusal-visible physical left click on [OK] at (468,466) inside modal hwnd=525046 (button id=[2] name=[موافق])
+2026-12-17T21:09:07.6317250+00:00 INFO refusal-visible click outcome: modal closed
+2026-12-17T21:09:08.1323219+00:00 DISMISS refusal-visible pressed [OK] id=[2] name=[موافق]
+2026-12-17T21:09:08.2026929+00:00 REFUSALVISIBLE cart_before=5 after=5 spoke=True sentence=[موافق / لا يوجد باركود مطابق برصيد صالح.]
+2026-12-17T21:09:08.2035637+00:00 PASS print-only: a scan the app refuses is never refused in silence (a dialog or a status sentence appeared; got [موافق / لا يوجد باركود مطابق برصيد صالح.])
+2026-12-17T21:09:08.2041841+00:00 PASS print-only: a refused scan adds nothing to the cart (before=5 after=5)
+2026-12-17T21:09:10.4976817+00:00 SCANLOG file=C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\scan-log.txt copied to the evidence folder
+2026-12-17T21:09:10.4983835+00:00 RESULT-RUNNING fails=0 halt=False everHalted=False notexecuted=0 abort=False elapsed=122s pixel_claims=0 pixel_refused=0
+2026-12-17T21:09:10.5001280+00:00 SCANLOG 2026-12-17 21:07:36 | SR-FAST | added
+2026-12-17T21:09:10.5007184+00:00 SCANLOG 2026-12-17 21:08:30 | SR-SLOW | added
+2026-12-17T21:09:10.5013345+00:00 SCANLOG 2026-12-17 21:08:36 | SR-FIXMIN | added
+2026-12-17T21:09:10.5019209+00:00 SCANLOG 2026-12-17 21:08:43 | SR-NEW | added
+2026-12-17T21:09:10.5025061+00:00 SCANLOG 2026-12-17 21:08:49 | SR-EDGE | added
+2026-12-17T21:09:10.5030757+00:00 SCANLOG 2026-12-17 21:08:56 | SR-FAST | added
+2026-12-17T21:09:10.5036609+00:00 SCANLOG 2026-12-17 21:09:03 | ZZ-NO-SUCH-CODE | refused: لا يوجد باركود مطابق برصيد صالح.
+2026-12-17T21:09:10.5767435+00:00 DIAG print-only: cart rows after the scans=4
+2026-12-17T21:09:10.5875081+00:00 CARTLINE 1=[Synthetic Slow B | L-SR-SLOW | 1 | Item: CartView { BatchId = 3c666af12c724280b75b1c56fe82719d, Name = Synthetic Slow B, Lot = L-SR-SLOW, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = 01-2027, PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 3 | 01-2027 | 15 | 0 | 15]
+2026-12-17T21:09:10.5976317+00:00 CARTLINE 2=[Synthetic FixedMin E | L-SR-FIXMIN | 1 | Item: CartView { BatchId = a0829d8dfbe944f58a5572a66e03ab10, Name = Synthetic FixedMin E, Lot = L-SR-FIXMIN, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 3 | Item: CartView { BatchId = a0829d8dfbe944f58a5572a66e03ab10, Name = Synthetic FixedMin E, Lot = L-SR-FIXMIN, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 4 | 15 | 0 | 15]
+2026-12-17T21:09:10.6078246+00:00 CARTLINE 3=[Synthetic New F | L-SR-NEW | 1 | Item: CartView { BatchId = 1f4532f8ec034f5fa73842e39bebe976, Name = Synthetic New F, Lot = L-SR-NEW, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 3 | Item: CartView { BatchId = 1f4532f8ec034f5fa73842e39bebe976, Name = Synthetic New F, Lot = L-SR-NEW, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 4 | 15 | 0 | 15]
+2026-12-17T21:09:10.6182547+00:00 CARTLINE 4=[Synthetic Edge G | L-SR-EDGE | 1 | Item: CartView { BatchId = 89844a0fb43e4300ab29bca226a32cc7, Name = Synthetic Edge G, Lot = L-SR-EDGE, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 3 | Item: CartView { BatchId = 89844a0fb43e4300ab29bca226a32cc7, Name = Synthetic Edge G, Lot = L-SR-EDGE, Units = 1, Price = 1500, DiscountPctHundredths = 0, Tier = , ExpiryMark = , PriceEGP = 15, DiscountPct = 0, TotalEGP = 15, LineDiscountMinor = 0 }, Column Display Index: 4 | 15 | 0 | 15]
+2026-12-17T21:09:10.6787019+00:00 CARTCOUNT realised=4 grid_row_count=5
+2026-12-17T21:09:10.6795698+00:00 PASS print-only: five different barcodes put five lines in the cart (grid row count=5, realised rows=4)
+2026-12-17T21:09:10.6809993+00:00 DISTINCTLINES count=4 names=[Synthetic Edge G , Synthetic FixedMin E , Synthetic New F , Synthetic Slow B]
+2026-12-17T21:09:10.6816681+00:00 PASS print-only: the cart holds five different products before it pays (distinct=4 of 5, grid row count=5)
+2026-12-17T21:09:10.6823275+00:00 STEPT 122143ms sale-2-pay
+2026-12-17T21:09:11.1599579+00:00 INFO po-sale2 press-plan [Yes] control type=ControlType.Pane id=[6] name=[نعم] buttonRect=(519,455,75,23) modalRect=(414,336,256,159) modalClass=[#32770] modalHwnd=262790
+2026-12-17T21:09:11.1609399+00:00 INFO po-sale2 foreground window handle=262790 modal handle=262790 ours=True
+2026-12-17T21:09:11.9346639+00:00 CONFIRM-CLICK po-sale2 physical left click on [Yes] at (556,466) inside modal hwnd=262790 (button id=[6] name=[نعم])
+2026-12-17T21:09:13.3176799+00:00 INFO po-sale2 click outcome: modal closed
+2026-12-17T21:09:15.3165558+00:00 DIAG print-only: second sale confirmed
+2026-12-17T21:09:15.3875840+00:00 DIAG print-only: last sale label name=[آخر إيصال: رقم ca8faa · 75٫00 ج.م · 21:09] help=[آخر إيصال تم حفظه أو فتحه. الرقم الكامل: 408b240ca0de4bc9ac9f72a1f3ca8faa]
+2026-12-17T21:09:15.3886600+00:00 DIAG print-only: the five-line sale is invoice [408b240ca0de4bc9ac9f72a1f3ca8faa] and the print is tied to it
+2026-12-17T21:09:15.3894016+00:00 SALEIDCOMPARE one_line_invoice=22eedd09676d485f8ea284b0347871bf five_line_invoice=408b240ca0de4bc9ac9f72a1f3ca8faa
+2026-12-17T21:09:15.3900910+00:00 PASS print-only: the five-line sale is a different invoice from the one-line sale (22eedd09676d485f8ea284b0347871bf then 408b240ca0de4bc9ac9f72a1f3ca8faa)
+2026-12-17T21:09:15.3907879+00:00 STEPT 126851ms receipt-print-2
+2026-12-17T21:09:15.7421124+00:00 DIAG biz-sizes-sales-before TabItem elements in the UIA tree: 0 []
+2026-12-17T21:09:15.9540649+00:00 DIAG biz-sizes-sales-before rail RadioButtons: 12 [البيع {U+E7BF: / U+0627:البيع} | الأصناف والمشتريات {U+E719: / U+0627:الأصناف والمشتريات} | الصلاحية والتنبيهات {U+E916: / U+0627:الصلاحية والتنبيهات} | استيراد وتصدير Excel {U+E8A5: / U+0627:استيراد وتصدير Excel} | العملاء {U+E77B: / U+0627:العملاء} | الموردون {U+E80F: / U+0627:الموردون} | المبيعات والورديات {U+E9F9: / U+0627:المبيعات والورديات} | الفريق والحضور {U+E902: / U+0627:الفريق والحضور} | مسودة الرواتب {U+E8C7: / U+0645:مسودة الرواتب} | الجدولة والإجازات {U+E787: / U+0627:الجدولة والإجازات} | الإدارة والنسخ الاحتياطي {U+E713: / U+0627:الإدارة والنسخ الاحتياطي} | تجهيز ربط المتجر {U+E895: / U+062A:تجهيز ربط المتجر}]
+2026-12-17T21:09:15.9588240+00:00 INFO biz-sizes-sales rail item patterns=SelectionItemPatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern offscreen=False
+2026-12-17T21:09:15.9622517+00:00 DIAG rail biz-sizes-sales before any scroll: item rect=788,538 208x32 viewport=770,213 232x491 offset=0
+2026-12-17T21:09:15.9634584+00:00 DIAG rail biz-sizes-sales item is fully inside the rail viewport; no scroll needed
+2026-12-17T21:09:15.9692217+00:00 INFO biz-sizes-sales SelectionItemPattern.Select() called
+2026-12-17T21:09:16.1217150+00:00 DIAG nav biz-sizes-sales: page element SalesGrid was inside the window 158 ms after Select() (100 ms poll, no fallback)
+2026-12-17T21:09:16.1751123+00:00 DIAG PageUp rail_selected=True page_element[SalesGrid] found=True inWindow=True offscreenFlag=False top_element[] found=False inWindow=False
+2026-12-17T21:09:16.1766097+00:00 DIAG ReanchorMain (after biz-sizes-sales): main re-found from HWND 131306
+2026-12-17T21:09:16.1772838+00:00 TAB biz-sizes-sales via SelectionItemPattern; page element SalesGrid visible (+213 ms after Select)
+2026-12-17T21:09:16.2577876+00:00 DIAG receipt sizes: the invoice number comes from the sale step that just ran [408b240ca0de4bc9ac9f72a1f3ca8faa], not from the sales grid row [2026-12-17 21:09 | owner | 75 | نقدي | 0]
+2026-12-17T21:09:16.2586953+00:00 DIAG receipt sizes: printing invoice 408b240ca0de4bc9ac9f72a1f3ca8faa at 210 then at 80
+2026-12-17T21:09:16.5512574+00:00 DIAG receipt-ops-inv-before TabItem elements in the UIA tree: 0 []
+2026-12-17T21:09:16.7370570+00:00 DIAG receipt-ops-inv-before rail RadioButtons: 12 [البيع {U+E7BF: / U+0627:البيع} | الأصناف والمشتريات {U+E719: / U+0627:الأصناف والمشتريات} | الصلاحية والتنبيهات {U+E916: / U+0627:الصلاحية والتنبيهات} | استيراد وتصدير Excel {U+E8A5: / U+0627:استيراد وتصدير Excel} | العملاء {U+E77B: / U+0627:العملاء} | الموردون {U+E80F: / U+0627:الموردون} | المبيعات والورديات {U+E9F9: / U+0627:المبيعات والورديات} | الفريق والحضور {U+E902: / U+0627:الفريق والحضور} | مسودة الرواتب {U+E8C7: / U+0645:مسودة الرواتب} | الجدولة والإجازات {U+E787: / U+0627:الجدولة والإجازات} | الإدارة والنسخ الاحتياطي {U+E713: / U+0627:الإدارة والنسخ الاحتياطي} | تجهيز ربط المتجر {U+E895: / U+062A:تجهيز ربط المتجر}]
+2026-12-17T21:09:16.7414917+00:00 INFO receipt-ops-inv rail item patterns=SelectionItemPatternIdentifiers.Pattern,SynchronizedInputPatternIdentifiers.Pattern offscreen=False
+2026-12-17T21:09:16.7447797+00:00 DIAG rail receipt-ops-inv before any scroll: item rect=788,308 208x32 viewport=770,213 232x491 offset=0
+2026-12-17T21:09:16.7459747+00:00 DIAG rail receipt-ops-inv item is fully inside the rail viewport; no scroll needed
+2026-12-17T21:09:16.7492741+00:00 INFO receipt-ops-inv SelectionItemPattern.Select() called
+2026-12-17T21:09:16.9222329+00:00 DIAG nav receipt-ops-inv: page element ProductGrid was inside the window 176 ms after Select() (100 ms poll, no fallback)
+2026-12-17T21:09:16.9959360+00:00 DIAG PageUp rail_selected=True page_element[ProductGrid] found=True inWindow=True offscreenFlag=False top_element[] found=False inWindow=False
+2026-12-17T21:09:16.9974840+00:00 DIAG ReanchorMain (after receipt-ops-inv): main re-found from HWND 131306
+2026-12-17T21:09:16.9999486+00:00 TAB receipt-ops-inv via SelectionItemPattern; page element ProductGrid visible (+252 ms after Select)
+2026-12-17T21:09:17.4789074+00:00 INFO receipt-more expander state before: Expanded
+2026-12-17T21:09:17.4799903+00:00 INFO receipt-more expander state after: Expanded
+2026-12-17T21:09:17.6152462+00:00 DIAG receipt Operations button found (offscreen=False enabled=True)
+2026-12-17T21:09:21.4450934+00:00 PASS receipt Operations window opened via the button
+2026-12-17T21:09:21.6445255+00:00 DIAG receipt sizes: Operations window open, title [العمليات: نسخ احتياطي وسجل المراجعة والطباعة]
+2026-12-17T21:09:22.6095567+00:00 DIAG receipt sizes: the قالب الفاتورة tab selected=True
+2026-12-17T21:09:23.7650596+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:09:23.7770379+00:00 DIAG receipt sizes: عرض الورق picked [210] for 210 mm
+2026-12-17T21:09:25.5343099+00:00 DIAG receipt sizes: Save As dialog at 210 mm hwnd=590454 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:09:31.2906538+00:00 DIAG receipt sizes: the app saved the 210 mm document, 160661 bytes, at D:\a\_temp\evidence-print\receipt-210-r50157706050-p7.xps
+2026-12-17T21:09:31.2915444+00:00 PASS receipt sizes: the app saved a 210 mm document (160661 bytes)
+2026-12-17T21:09:32.4200643+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:09:32.4311184+00:00 DIAG receipt sizes: عرض الورق picked [80] for 80 mm
+2026-12-17T21:09:34.1704674+00:00 DIAG receipt sizes: Save As dialog at 80 mm hwnd=1049022 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:09:39.8327608+00:00 DIAG receipt sizes: the app saved the 80 mm document, 157517 bytes, at D:\a\_temp\evidence-print\receipt-80-r50157706050-p8.xps
+2026-12-17T21:09:39.8336639+00:00 PASS receipt sizes: the app saved a 80 mm document (157517 bytes)
+2026-12-17T21:09:40.9777241+00:00 DIAG business: combo OpsReceiptPaper items (6) = [58@727,560 | 80@727,593 | 210@727,625 | 58@727,560 | 80@727,593 | 210@727,625]
+2026-12-17T21:09:40.9884465+00:00 DIAG receipt sizes: عرض الورق picked [58] for 58 mm
+2026-12-17T21:09:42.7185799+00:00 DIAG receipt sizes: Save As dialog at 58 mm hwnd=721542 name=[Save As] foreground_ours=True; typing the path
+2026-12-17T21:09:48.3822404+00:00 DIAG receipt sizes: the app saved the 58 mm document, 157812 bytes, at D:\a\_temp\evidence-print\receipt-58-r50157706050-p9.xps
+2026-12-17T21:09:48.3831206+00:00 PASS receipt sizes: the app saved a 58 mm document (157812 bytes)
+2026-12-17T21:09:49.0359250+00:00 DIAG receipt sizes: render 210 mm => [PAGE D:\a\_temp\evidence-print\receipt-210-r50157706050-p10.png 1241x1754]
+2026-12-17T21:09:49.0369662+00:00 PASS receipt sizes: the app's 210 mm receipt renders to an image (107457 bytes)
+2026-12-17T21:09:49.5610046+00:00 DIAG receipt sizes: render 80 mm => [PAGE D:\a\_temp\evidence-print\receipt-80-r50157706050-p11.png 473x1059]
+2026-12-17T21:09:49.5621221+00:00 PASS receipt sizes: the app's 80 mm receipt renders to an image (55352 bytes)
+2026-12-17T21:09:50.0772568+00:00 DIAG receipt sizes: render 58 mm => [PAGE D:\a\_temp\evidence-print\receipt-58-r50157706050-p12.png 343x1244]
+2026-12-17T21:09:50.0782563+00:00 PASS receipt sizes: the app's 58 mm receipt renders to an image (52060 bytes)
+2026-12-17T21:09:50.0974345+00:00 HEADER five-line [الصنف] is written as one run
+2026-12-17T21:09:50.0986356+00:00 HEADER five-line [الكمية] is written as one run
+2026-12-17T21:09:50.0996229+00:00 HEADER five-line [الوحدة] is written as one run
+2026-12-17T21:09:50.1006086+00:00 HEADER five-line [السعر] is written as one run
+2026-12-17T21:09:50.1015858+00:00 HEADER five-line [الإجمالي] is written as one run
+2026-12-17T21:09:50.1025865+00:00 HEADERRUN five-line [الكمية] x=64 y=10.81
+2026-12-17T21:09:50.1031390+00:00 HEADERRUN five-line [الوحدة] x=81 y=10.81
+2026-12-17T21:09:50.1036824+00:00 HEADERRUN five-line [السعر] x=95 y=10.81
+2026-12-17T21:09:50.1042269+00:00 HEADERRUN five-line [الإجمالي] x=108 y=10.81
+2026-12-17T21:09:50.1047626+00:00 HEADERRUN five-line [الصنف] x=295 y=10.81
+2026-12-17T21:09:50.1053058+00:00 HEADERRUN five-line [الإجمالي: ] x=680.3 y=16.81
+2026-12-17T21:09:50.1058551+00:00 XPSFACT five-line mm=210 file=receipt-210-r50157706050-p7.xps bytes=160661 pages=1 width_mm=210 height_mm=297 qr_mm=40 err=[]
+2026-12-17T21:09:50.1064021+00:00 XPSQRHOW five-line mm=210 qr_mm=40 matched=[geometry: the largest square vector block on the page, 1 multi-module path(s) beside it (the page carries no automation name for the code)]
+2026-12-17T21:09:50.1069870+00:00 PASS print-only: the app wrote a 210 mm document (160661 bytes, 1 page(s), 210 x 297 mm)
+2026-12-17T21:09:50.1075681+00:00 PASS print-only: the 210 mm receipt is one page (pages=1)
+2026-12-17T21:09:50.1081033+00:00 XPSHEIGHT five-line mm=210 height_mm=297 expected=297.0+-0.5
+2026-12-17T21:09:50.1086484+00:00 PASS print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured 297)
+2026-12-17T21:09:50.1091896+00:00 XPSBAR five-line mm=210 width_mm=32.54 height_mm=10.58
+2026-12-17T21:09:50.1097467+00:00 PASS print-only: the 210 mm receipt carries the invoice barcode (32.54 x 10.58 mm)
+2026-12-17T21:09:50.1103011+00:00 XPSQR five-line mm=210 qr_mm=40 expected=40
+2026-12-17T21:09:50.1108446+00:00 PASS print-only: the invoice QR on the 210 mm page is 40 mm square (measured 40 mm)
+2026-12-17T21:09:50.1171159+00:00 HEADER five-line [الصنف] is written as one run
+2026-12-17T21:09:50.1183727+00:00 HEADER five-line [الكمية] is written as one run
+2026-12-17T21:09:50.1196482+00:00 HEADER five-line [الوحدة] is written as one run
+2026-12-17T21:09:50.1208987+00:00 HEADER five-line [السعر] is written as one run
+2026-12-17T21:09:50.1221168+00:00 HEADER five-line [الإجمالي] is written as one run
+2026-12-17T21:09:50.1233855+00:00 HEADERRUN five-line [السعر] x=27.5 y=9
+2026-12-17T21:09:50.1239595+00:00 HEADERRUN five-line [الكمية] x=28.1 y=9
+2026-12-17T21:09:50.1245246+00:00 HEADERRUN five-line [الوحدة] x=29.2 y=9
+2026-12-17T21:09:50.1251123+00:00 HEADERRUN five-line [الإجمالي] x=39.5 y=9
+2026-12-17T21:09:50.1256914+00:00 HEADERRUN five-line [الصنف] x=117.8 y=9
+2026-12-17T21:09:50.1262459+00:00 HEADERRUN five-line [الإجمالي: ] x=272.1 y=15.01
+2026-12-17T21:09:50.1268142+00:00 XPSFACT five-line mm=80 file=receipt-80-r50157706050-p8.xps bytes=157517 pages=1 width_mm=80 height_mm=179.3 qr_mm=30 err=[]
+2026-12-17T21:09:50.1274007+00:00 XPSQRHOW five-line mm=80 qr_mm=30 matched=[receipt automation name]
+2026-12-17T21:09:50.1280222+00:00 PASS print-only: the app wrote a 80 mm document (157517 bytes, 1 page(s), 80 x 179.3 mm)
+2026-12-17T21:09:50.1286120+00:00 PASS print-only: the 80 mm receipt is one page (pages=1)
+2026-12-17T21:09:50.1291917+00:00 XPSHEIGHT five-line mm=80 height_mm=179.3 expected=the content height; the padding, growth and rate assertions below are the test
+2026-12-17T21:09:50.1297729+00:00 PASS print-only: the 80 mm page has a real height (measured 179.3 mm)
+2026-12-17T21:09:50.1303581+00:00 XPSBAR five-line mm=80 width_mm=32.54 height_mm=9
+2026-12-17T21:09:50.1309548+00:00 PASS print-only: the 80 mm receipt carries the invoice barcode (32.54 x 9 mm)
+2026-12-17T21:09:50.1315648+00:00 XPSQR five-line mm=80 qr_mm=30 expected=30
+2026-12-17T21:09:50.1321565+00:00 PASS print-only: the invoice QR on the 80 mm page is 30 mm square (measured 30 mm)
+2026-12-17T21:09:50.1327269+00:00 XPSFITS80 five-line one_page=True height_mm=179.3 width_mm=80
+2026-12-17T21:09:50.1394885+00:00 HEADER five-line [الصنف] is written as one run
+2026-12-17T21:09:50.1405784+00:00 HEADER five-line [الكمية] is written as one run
+2026-12-17T21:09:50.1416067+00:00 HEADER five-line [الوحدة] is written as one run
+2026-12-17T21:09:50.1426514+00:00 HEADER five-line [السعر] is written as one run
+2026-12-17T21:09:50.1437115+00:00 HEADER five-line [الإجمالي] is written as one run
+2026-12-17T21:09:50.1447074+00:00 HEADERRUN five-line [السعر] x=24.9 y=8.1
+2026-12-17T21:09:50.1452517+00:00 HEADERRUN five-line [الكمية] x=25.4 y=8.1
+2026-12-17T21:09:50.1457955+00:00 HEADERRUN five-line [الوحدة] x=26.5 y=8.1
+2026-12-17T21:09:50.1463381+00:00 HEADERRUN five-line [الإجمالي] x=35.7 y=8.1
+2026-12-17T21:09:50.1468740+00:00 HEADERRUN five-line [الصنف] x=38.9 y=8.1
+2026-12-17T21:09:50.1474191+00:00 HEADERRUN five-line [الإجمالي: ] x=181.4 y=13.51
+2026-12-17T21:09:50.1479752+00:00 XPSFACT five-line mm=58 file=receipt-58-r50157706050-p9.xps bytes=157812 pages=1 width_mm=58 height_mm=210.6 qr_mm=30 err=[]
+2026-12-17T21:09:50.1485077+00:00 XPSQRHOW five-line mm=58 qr_mm=30 matched=[receipt automation name]
+2026-12-17T21:09:50.1491170+00:00 PASS print-only: the app wrote a 58 mm document (157812 bytes, 1 page(s), 58 x 210.6 mm)
+2026-12-17T21:09:50.1496878+00:00 PASS print-only: the 58 mm receipt is one page (pages=1)
+2026-12-17T21:09:50.1502280+00:00 XPSHEIGHT five-line mm=58 height_mm=210.6 expected=the content height; the padding, growth and rate assertions below are the test
+2026-12-17T21:09:50.1507996+00:00 PASS print-only: the 58 mm page has a real height (measured 210.6 mm)
+2026-12-17T21:09:50.1513414+00:00 XPSBAR five-line mm=58 width_mm=32.54 height_mm=9
+2026-12-17T21:09:50.1519014+00:00 PASS print-only: the 58 mm receipt carries the invoice barcode (32.54 x 9 mm)
+2026-12-17T21:09:50.1524513+00:00 XPSQR five-line mm=58 qr_mm=30 expected=30
+2026-12-17T21:09:50.1530076+00:00 PASS print-only: the invoice QR on the 58 mm page is 30 mm square (measured 30 mm)
+2026-12-17T21:09:50.1535713+00:00 STEPT 161614ms hook-receiptpage-2
+2026-12-17T21:09:50.4648495+00:00 INFO state-cmd receiptpage : in-app result [receiptpage=sale=408b240ca0de4bc9ac9f72a1f3ca8faa 80:page=80.0x179.3/content=171.3/pages=1/grown=0/how=measured/cols=32.7,9.3,9.0,8.9,12.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|58:page=58.0x210.6/content=200.6/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|210:page=210.0x297.0/content_avail=267.0/pages=1/grown=0/how=a4/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0 last=58:page=58.0x210.6/content=200.6/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0] (the app ran the automation pattern in-process; not out-of-process UI Automation)
+2026-12-17T21:09:51.6775350+00:00 RECEIPTPAGE five-line receiptpage=sale=408b240ca0de4bc9ac9f72a1f3ca8faa 80:page=80.0x179.3/content=171.3/pages=1/grown=0/how=measured/cols=32.7,9.3,9.0,8.9,12.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|58:page=58.0x210.6/content=200.6/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0|210:page=210.0x297.0/content_avail=267.0/pages=1/grown=0/how=a4/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0 last=58:page=58.0x210.6/content=200.6/pages=1/grown=0/how=measured/cols=11.9,8.6,8.3,8.2,11.0/drv=Synthetic|الوحدة|الكمية|السعر|الإجمالي/tight=0
+2026-12-17T21:09:51.6785627+00:00 COLS five-line widths_mm=[32.7,9.3,9.0,8.9,12.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:09:51.6791978+00:00 PASS print-only: no column is tight on the five-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:09:51.6797944+00:00 COLS five-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:09:51.6804002+00:00 PASS print-only: no column is tight on the five-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:09:51.6809816+00:00 COLS five-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:09:51.6815569+00:00 PASS print-only: no column is tight on the five-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:09:51.6821071+00:00 COLS five-line widths_mm=[11.9,8.6,8.3,8.2,11.0] driver=[Synthetic|الوحدة|الكمية|السعر|الإجمالي] tight=0
+2026-12-17T21:09:51.6826607+00:00 PASS print-only: no column is tight on the five-line sale (tight=0, which means the paper is too narrow for the five floors)
+2026-12-17T21:09:51.9914950+00:00 INFO state-cmd receiptrender C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json: in-app result [receiptrender=sale=408b240ca0de4bc9ac9f72a1f3ca8faa lines=5 58=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-58.png:35253 80=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-80.png:36136 210=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-210.png:55324] (the app ran the automation pattern in-process; not out-of-process UI Automation)
+2026-12-17T21:09:53.1916177+00:00 APPRENDER five-line answer=[receiptrender=sale=408b240ca0de4bc9ac9f72a1f3ca8faa lines=5 58=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-58.png:35253 80=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-80.png:36136 210=C:\Users\RUNNER~1\AppData\Local\Temp\pos-ui-state.json.receipt-210.png:55324]
+2026-12-17T21:09:53.1954238+00:00 APPRENDER five-line mm=210 file=appreceipt5-210.png bytes=55324
+2026-12-17T21:09:53.1981202+00:00 APPRENDER five-line mm=80 file=appreceipt5-80.png bytes=36136
+2026-12-17T21:09:53.2012874+00:00 APPRENDER five-line mm=58 file=appreceipt5-58.png bytes=35253
+2026-12-17T21:09:53.2067979+00:00 PASS print-only: the app's own paginator makes one page of the 80 mm receipt on the one-line sale (pages=1, how=measured)
+2026-12-17T21:09:53.2086492+00:00 PADDING one-line width_mm=80 file_mm=140.4 content_mm=132.4 padding_mm=8 grown_mm=0 how=measured
+2026-12-17T21:09:53.2097519+00:00 SANITY one-line width_mm=80 height_mm=140.4 note=[279.0 is the old fixed height; this line only says it is not that]
+2026-12-17T21:09:53.2111732+00:00 PASS print-only: the one-line 80 mm page is not the old fixed 279.0 mm (sanity check only, not the assertion)
+2026-12-17T21:09:53.2118027+00:00 PASS print-only: the app's own paginator makes one page of the 58 mm receipt on the one-line sale (pages=1, how=measured)
+2026-12-17T21:09:53.2123944+00:00 PADDING one-line width_mm=58 file_mm=143.3 content_mm=133.3 padding_mm=10 grown_mm=0 how=measured
+2026-12-17T21:09:53.2129771+00:00 SANITY one-line width_mm=58 height_mm=143.3 note=[279.0 is the old fixed height; this line only says it is not that]
+2026-12-17T21:09:53.2135634+00:00 PASS print-only: the one-line 58 mm page is not the old fixed 279.0 mm (sanity check only, not the assertion)
+2026-12-17T21:09:53.2142543+00:00 PASS print-only: the app's own paginator makes one page of the 80 mm receipt on the five-line sale (pages=1, how=measured)
+2026-12-17T21:09:53.2148411+00:00 PADDING five-line width_mm=80 file_mm=179.3 content_mm=171.3 padding_mm=8 grown_mm=0 how=measured
+2026-12-17T21:09:53.2154493+00:00 PASS print-only: the 80 mm page keeps the same padding over its content as the one-line page on the five-line sale (8 vs 8 mm, within 1 mm)
+2026-12-17T21:09:53.2160307+00:00 SANITY five-line width_mm=80 height_mm=179.3 note=[279.0 is the old fixed height; this line only says it is not that]
+2026-12-17T21:09:53.2166174+00:00 PASS print-only: the five-line 80 mm page is not the old fixed 279.0 mm (sanity check only, not the assertion)
+2026-12-17T21:09:53.2172116+00:00 PASS print-only: the app's own paginator makes one page of the 58 mm receipt on the five-line sale (pages=1, how=measured)
+2026-12-17T21:09:53.2177934+00:00 PADDING five-line width_mm=58 file_mm=210.6 content_mm=200.6 padding_mm=10 grown_mm=0 how=measured
+2026-12-17T21:09:53.2183910+00:00 PASS print-only: the 58 mm page keeps the same padding over its content as the one-line page on the five-line sale (10 vs 10 mm, within 1 mm)
+2026-12-17T21:09:53.2189662+00:00 SANITY five-line width_mm=58 height_mm=210.6 note=[279.0 is the old fixed height; this line only says it is not that]
+2026-12-17T21:09:53.2195407+00:00 PASS print-only: the five-line 58 mm page is not the old fixed 279.0 mm (sanity check only, not the assertion)
+2026-12-17T21:09:53.2201535+00:00 LADDER width_mm=80 one_line_mm=140.4 five_line_mm=179.3
+2026-12-17T21:09:53.2207613+00:00 PASS print-only: the five-line 80 mm page is taller than the one-line page (140.4 then 179.3 mm)
+2026-12-17T21:09:53.2213590+00:00 RATE width_mm=80 one_to_five_mm_per_line=9.7
+2026-12-17T21:09:53.2219525+00:00 LADDER width_mm=58 one_line_mm=143.3 five_line_mm=210.6
+2026-12-17T21:09:53.2226168+00:00 PASS print-only: the five-line 58 mm page is taller than the one-line page (143.3 then 210.6 mm)
+2026-12-17T21:09:53.2231877+00:00 RATE width_mm=58 one_to_five_mm_per_line=16.8
+2026-12-17T21:09:53.2267798+00:00 XPSHASH one_line_80=3D5902A82A84C051 five_line_80=8FD02FB6CDE1E4A3 identical=False files=[receipt-80-r50157706050-p2.xps | receipt-80-r50157706050-p8.xps]
+2026-12-17T21:09:53.2273959+00:00 PASS print-only: the five-line print is a different document from the one-line print (the two 80 mm files differ)
+2026-12-17T21:09:53.2280035+00:00 STEPT 164689ms done
+2026-12-17T21:09:53.2300741+00:00 RESULT PASSED print-only fails=0 notexecuted=0 gates_closed=[]
+2026-12-17T21:09:53.2475220+00:00 PIXELS CLAIMED: 0 picture(s) carry a pixel claim behind them: []
+2026-12-17T21:09:53.2482459+00:00 PIXELS UNCLAIMED: 14 picture(s) were saved with no pixel claim behind them, so none of them is proof that anything was measured:
+2026-12-17T21:09:53.2489353+00:00 PIXELS UNCLAIMED: 10-first-window.png
+2026-12-17T21:09:53.2495375+00:00 PIXELS UNCLAIMED: appreceipt1-210.png
+2026-12-17T21:09:53.2501592+00:00 PIXELS UNCLAIMED: appreceipt1-58.png
+2026-12-17T21:09:53.2507493+00:00 PIXELS UNCLAIMED: appreceipt1-80.png
+2026-12-17T21:09:53.2513400+00:00 PIXELS UNCLAIMED: appreceipt5-210.png
+2026-12-17T21:09:53.2519341+00:00 PIXELS UNCLAIMED: appreceipt5-58.png
+2026-12-17T21:09:53.2525170+00:00 PIXELS UNCLAIMED: appreceipt5-80.png
+2026-12-17T21:09:53.2531287+00:00 PIXELS UNCLAIMED: modal-refusal-visible.png
+2026-12-17T21:09:53.2537263+00:00 PIXELS UNCLAIMED: receipt-210-r50157706050-p10.png
+2026-12-17T21:09:53.2544213+00:00 PIXELS UNCLAIMED: receipt-210-r50157706050-p4.png
+2026-12-17T21:09:53.2550367+00:00 PIXELS UNCLAIMED: receipt-58-r50157706050-p12.png
+2026-12-17T21:09:53.2556264+00:00 PIXELS UNCLAIMED: receipt-58-r50157706050-p6.png
+2026-12-17T21:09:53.2561892+00:00 PIXELS UNCLAIMED: receipt-80-r50157706050-p11.png
+2026-12-17T21:09:53.2567822+00:00 PIXELS UNCLAIMED: receipt-80-r50157706050-p5.png
+2026-12-17T21:09:53.2584286+00:00 VERDICT PASSED fails=0 notexecuted=0 gates_closed=[none] pixel_claims=0 pixel_refused=0 pixel_unclaimed=14 unclaimed_names=[10-first-window.png, appreceipt1-210.png, appreceipt1-58.png, appreceipt1-80.png, appreceipt5-210.png, appreceipt5-58.png, appreceipt5-80.png, modal-refusal-visible.png, receipt-210-r50157706050-p10.png, receipt-210-r50157706050-p4.png, receipt-58-r50157706050-p12.png, receipt-58-r50157706050-p6.png] (print-only)

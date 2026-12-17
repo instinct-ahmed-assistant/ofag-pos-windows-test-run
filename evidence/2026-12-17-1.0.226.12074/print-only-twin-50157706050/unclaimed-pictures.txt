@@ -1,0 +1,14 @@
+10-first-window.png
+appreceipt1-210.png
+appreceipt1-58.png
+appreceipt1-80.png
+appreceipt5-210.png
+appreceipt5-58.png
+appreceipt5-80.png
+modal-refusal-visible.png
+receipt-210-r50157706050-p10.png
+receipt-210-r50157706050-p4.png
+receipt-58-r50157706050-p12.png
+receipt-58-r50157706050-p6.png
+receipt-80-r50157706050-p11.png
+receipt-80-r50157706050-p5.png
