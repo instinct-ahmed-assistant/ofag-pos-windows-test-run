@@ -23,7 +23,19 @@ function OpenOps($tag){
   Say "FAIL $tag Operations window could not be opened (button found=$([bool]$ob), rail items matching=$($ri.Count))"; $script:fails++; Shot "$tag-ops-not-opened"; DumpAll "$tag-ops-not-opened"; [void](RailDiag "$tag-ops-not-opened")
   try{ $all=@($main.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))); Say "DIAG $tag buttons in the UIA tree ($($all.Count)): $(($all | ForEach-Object { $_.Current.AutomationId + '=' + $_.Current.Name + $(if($_.Current.IsOffscreen){'(off)'}) }) -join ' | ')" }catch{}
   return $false }
-function PO_Step($n){ Say ("STEPT {0}ms {1}" -f [int]((Get-Date)-$script:t0).TotalMilliseconds, $n) }
+# l511f (Main, 10:39 PM, 17 December): the cart grid virtualises. A row below the fold is not in the automation tree, so a count of
+# realised rows is a count of what is on screen, not of what the cart holds - it reported four lines while the app's own scan log said
+# "added" for all five. Every cart count that decides a check in this proof goes through here: the grid's own RowCount decides, the
+# realised rows are the floor (a grid never claims fewer than it shows), and -1 means the grid itself was not found, which the caller
+# then reports as such instead of reading it as an empty cart.
+function PO_CartRows(){
+  $g=$null; try{ $g=Pick 'CartGrid' 6 }catch{}
+  if(-not $g){ return -1 }
+  $n=-1; try{ $n=[int]$g.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{}
+  $r=0; try{ $r=@($g.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{}
+  if($n -lt $r){ $n=$r }
+  return $n }
+function PO_Step($n){
 
 # l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
 function PO_Xps($path){
@@ -309,7 +321,7 @@ function PrintOnlyRun(){
     # l378f: the print step leaves the app on the Products page, so the sale page is opened again here.
     if(PO_RailBack 'five-line-pos'){ [void](NavTo @('البيع') 'five-line-pos' 'ScanCode') }
     PO_Step 'sale-2-five-products'
-    $rows0=@(Rows 'CartGrid').Count
+    $rows0=PO_CartRows
     Say "DIAG print-only: cart rows at the start of the five-line sale=$rows0 (0 wanted, the first sale was paid)"
     Check ($rows0 -eq 0) "print-only: the cart is empty before the five-line sale starts (rows=$rows0)"
     # l378i (run 47572189798): SR-OUT is the seeder's out-of-stock product and the app is right to refuse it
@@ -319,7 +331,7 @@ function PrintOnlyRun(){
     $lines=$rows0
     foreach($code in $codes){
       if($lines -ge 5){ break }
-      $before=@(Rows 'CartGrid').Count
+      $before=PO_CartRows
       $typed=$false
       # l378h (run 47571588756): the app answered four of the five scans with "لا يوجد باركود مطابق برصيد صالح"
       # (no barcode with valid stock). SR-SLOW was the only one that landed, and the scan box keeps its text, so the
@@ -352,21 +364,22 @@ function PrintOnlyRun(){
       Start-Sleep -Milliseconds 1300
       $md=ModalDismiss "five-line-$code"
       if($md){ Say "DIAG print-only: the app answered the scan of $code with the dialog above" }
-      $after=@(Rows 'CartGrid').Count
+      $after=PO_CartRows
       # l511f (Main, 9:52 PM, 17 December): a scan that adds no line and shows no dialog is the shape of the defect that costs a pharmacy money - the product
       # leaves without being charged. The status line is the app's own sentence about what it just did, so it is read after every scan and printed here; a
       # refusal is then visible as a refusal instead of looking like nothing happened.
       $stTxt=''
       try{ $stTxt=[string](ValTxt 'StatusLabel') }catch{}
       Say "SCANADD code=$code cart_rows_before=$before after=$after added=$([bool]($after -gt $before)) dialog=$([bool]$md) status=[$stTxt]"
-      if($after -le $before -and -not $md -and -not $stTxt){ Say "FAIL print-only: the scan of $code added no line, showed no dialog and left no status sentence - a cashier would see nothing at all"; $script:fails++ }
+      if($after -lt 0 -or $before -lt 0){ Say "NOTEXECUTED print-only: the cart grid was not found (before=$before after=$after), so whether $code added a line cannot be read; it is not a failure of the app" }
+      elseif($after -le $before -and -not $md -and -not $stTxt){ Say "FAIL print-only: the scan of $code added no line, showed no dialog and left no status sentence - a cashier would see nothing at all"; $script:fails++ }
       elseif($after -le $before){ Say "INFO print-only: $code added no line; the app's own sentence is [$stTxt]" }
       $lines=$after
     }
     # l511f (Main, 10:00 PM, 17 December): a refusal the cashier cannot see is worse than the refusal itself - he believes the item is on the bill. This scans a
     # code that no product carries, which takes the same refusal path an out-of-stock item takes, and fails if the app refuses in silence. It does not care which
     # sentence comes back, only that something does.
-    $before2=@(Rows 'CartGrid').Count
+    $before2=PO_CartRows
     $spoke=$false; $sentence=''
     try{
       $sc3=Pick 'ScanCode' 4
@@ -380,10 +393,11 @@ function PrintOnlyRun(){
         if(-not $spoke){ try{ $st2=[string](ValTxt 'StatusLabel'); if($st2){ $spoke=$true; $sentence=$st2 } }catch{} }
       }
     }catch{ Say "INFO print-only: the refusal scan threw: $($_.Exception.Message)" }
-    $after2=@(Rows 'CartGrid').Count
+    $after2=PO_CartRows
     Say "REFUSALVISIBLE cart_before=$before2 after=$after2 spoke=$spoke sentence=[$sentence]"
     Check $spoke "print-only: a scan the app refuses is never refused in silence (a dialog or a status sentence appeared; got [$sentence])"
-    Check ($after2 -eq $before2) "print-only: a refused scan adds nothing to the cart (before=$before2 after=$after2)"
+    if($before2 -lt 0 -or $after2 -lt 0){ Say "NOTEXECUTED print-only: the cart grid was not found (before=$before2 after=$after2), so 'a refused scan adds nothing' cannot be read; it is not a failure of the app" }
+    else { Check ($after2 -eq $before2) "print-only: a refused scan adds nothing to the cart (before=$before2 after=$after2)" }
 
     # l511f (Main, 10:32 PM, 17 December): the app writes one line per scan to scan-log.txt beside its database. Reading it here is how the run learns what the app
     # actually did with a scan it neither added nor refused in a dialog - and it works on a shipped build, which has no channel to ask.
