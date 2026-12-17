@@ -64,11 +64,33 @@ $p=Start-Process -FilePath $Exe -PassThru
 $w=WinOf $p.Id 90
 Say "CHECK the app started: $(if($w){'window'}else{'timeout'})"
 if(-not $w){ Fail 'the app did not start'; 'VERDICT FAILED' | Set-Content (Join-Path $OutDir 'VERDICT.txt'); exit 1 }
+# l510zv: the account and the stock come from the hooks, but the sign-in itself has to be the app's own, because the phone service sends as the session the login
+# screen established. A hook that only sets the database session leaves the service with nobody to send as, which the first run of this proof showed.
 $so=Ask $state 'session' 'owner:PwPhone1234567' 40
-Say "INFO sign-in: [$so]"
+Say "INFO owner created: [$so]"
 $sb=Ask $state 'seedbiz' '' 60
 Say "INFO synthetic stock: [$sb]"
-Start-Sleep -Seconds 8
+try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
+Start-Sleep -Milliseconds 1500
+$p=Start-Process -FilePath $Exe -PassThru
+$w=WinOf $p.Id 90
+Say "CHECK the app started for the sign-in: $(if($w){'window'}else{'timeout'})"
+if(-not $w){ Fail 'the app did not start for the sign-in'; 'VERDICT FAILED' | Set-Content (Join-Path $OutDir 'VERDICT.txt'); exit 1 }
+Start-Sleep -Milliseconds 1500
+$user=$null
+$endU=(Get-Date).AddSeconds(15)
+do{ try{ $user=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginUsername'))) }catch{}; if($user){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $endU)
+if($user){
+  try{ $user.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{}
+  $pw=$null
+  try{ $pw=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginPassword'))) }catch{}
+  if($pw){ try{ $pw.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('PwPhone1234567') }catch{} }
+  $lb=$null
+  try{ $lb=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginButton'))) }catch{}
+  if($lb){ try{ $lb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'CHECK the login button was pressed' }catch{} }
+  Start-Sleep -Seconds 4
+} else { Fail 'the login form did not appear, so the phone service would have nobody to send as' }
+Start-Sleep -Seconds 6
 
 # 1. before anything is switched on, the phone service must not have been contacted at all
 $before=@(PhoneLines)
