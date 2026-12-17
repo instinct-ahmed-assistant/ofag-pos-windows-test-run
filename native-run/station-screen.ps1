@@ -83,7 +83,7 @@ $op=Ask $hostState 'ops' 'open' 40
 Say "INFO operations window: [$op]"
 $ow=$null
 $end=(Get-Date).AddSeconds(20)
-do{ foreach($w in @($AE::RootElement.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$hp.Id))))){ try{ if(([string]$w.Current.Name) -like '*العمليات*'){ $ow=$w; break } }catch{} }; if($ow){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
+do{ foreach($w in @($AE::RootElement.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$hp.Id))))){ try{ if(([string]$w.Current.Name) -like '*العمليات*' -and ([string]$w.Current.ClassName) -like '*Window*'){ $ow=$w; break } }catch{} }; if($ow){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $end)
 if(-not $ow){ Fail 'the operations window did not open, so the host could not be put on the network from its own screen' }
 $code=''
 if($ow){
