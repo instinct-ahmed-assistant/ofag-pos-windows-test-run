@@ -54,15 +54,45 @@ $state=Join-Path $OutDir 'design.json'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 $env:OFAG_TRIAL_BASE=$data
 $env:POS_UI_STATE=$state
+# First launch: an empty database shows the first-run screen, and the session hook is what creates the owner there. The hook signs the session in on the database
+# side only, so this launch is only used to make the account and the synthetic stock; the screen a cashier sees needs the app's own login path, which is the second
+# launch below. l510zm: the first version of this pass photographed the first-run screen and called it the cashier screen.
 $p=Start-Process -FilePath $Exe -PassThru
 $w=WinOf $p.Id 90
 Say "CHECK the app started: $(if($w){'window'}else{'timeout'})"
 if(-not $w){ 'VERDICT FAILED' | Set-Content (Join-Path $OutDir 'VERDICT.txt'); exit 1 }
 $so=Ask $state 'session' 'owner:PwDesign123456' 40
-Say "INFO sign-in: [$so]"
+Say "INFO owner created: [$so]"
 $sb=Ask $state 'seedbiz' '' 60
 Say "INFO synthetic stock: [$sb]"
+try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
+Start-Sleep -Milliseconds 1500
+
+# Second launch: the database now has an owner, so the app shows its login screen. The form is driven the way a person drives it.
+$p=Start-Process -FilePath $Exe -PassThru
+$w=WinOf $p.Id 90
+Say "CHECK the app started for the sign-in: $(if($w){'window'}else{'timeout'})"
+if(-not $w){ 'VERDICT FAILED' | Set-Content (Join-Path $OutDir 'VERDICT.txt'); exit 1 }
 try{ [void][OFAGDESIGN.Win]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle) }catch{}
+Start-Sleep -Milliseconds 1500
+$user=$null
+$endU=(Get-Date).AddSeconds(15)
+do{ try{ $user=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginUsername'))) }catch{}; if($user){ break }; Start-Sleep -Milliseconds 400 }while((Get-Date) -lt $endU)
+if($user){
+  try{ $user.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ Say "WARN could not type the user name: $($_.Exception.Message)" }
+  $pw=$null
+  try{ $pw=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginPassword'))) }catch{}
+  if($pw){ try{ $pw.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('PwDesign123456') }catch{ Say "WARN could not type the password: $($_.Exception.Message)" } }
+  $lb=$null
+  try{ $lb=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginButton'))) }catch{}
+  if($lb){ try{ $lb.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'CHECK the login button was pressed' }catch{ Say "WARN could not press login: $($_.Exception.Message)" } }
+  Start-Sleep -Milliseconds 3000
+} else { Say 'FAIL the login form did not appear, so the sell page could not be reached' }
+# the sell page is the one a cashier works on; it carries the search box
+$onSell=$false
+$endS=(Get-Date).AddSeconds(20)
+do{ try{ $sb2=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvSearchBox'))); if($sb2){ $onSell=$true; break } }catch{}; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $endS)
+Say "CHECK the cashier sell page is showing: $onSell"
 Start-Sleep -Milliseconds 1200
 
 $results=@()
