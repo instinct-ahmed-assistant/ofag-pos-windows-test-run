@@ -57,6 +57,10 @@ Start-Sleep 4; Shot 'tamper-01-app-running'
 $staged=''
 if($w -eq 'window'){
   $staged=StateCmd 'updatestage' 'tamper' 900
+  # l510za (Main, 2:28 AM, 17 December): StateCmd returns the line it logged as well as the app's answer, so $staged was an array. -like on an array works, which
+  # is why the state checks passed, but -match on an array never sets $Matches, so the two extractions below threw and read as "the app said no sentence". The
+  # answer is taken as the last element, which is the one the app wrote.
+  $staged=@($staged)[-1]
   Shot 'tamper-02-after-stage'
   if($staged -like '*decision=update*'){ Say 'PASS the app judged the signed manifest an update, so the refusal below is about the bytes and not about the version' } else { Say "FAIL the app did not judge the signed manifest an update: [$staged]"; $fails++ }
   if($staged -like "*staged=mismatch*"){ Say 'PASS the app refused the payload: it says the bytes on disk are not the bytes the manifest names' } else { Say "FAIL the app did not report a mismatch: [$staged]"; $fails++ }
