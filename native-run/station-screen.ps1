@@ -201,11 +201,26 @@ function SellOnStation($w,$tag){
   [void](Click (ById $w 'StationSearchButton' 10)); Start-Sleep -Milliseconds 2000
   $row=Grid $w
   Say "INFO $tag search row: [$row]"
+  # l510zk: the add button needs a chosen row, exactly as a cashier would click one. Pressing it with nothing chosen is refused with "Choose a product first.",
+  # which is what the first runs of this proof did: the sale never existed and every number after it was the cascade.
+  $picked=$false
+  $g=ById $w 'StationGrid' 5
+  if($g){
+    $items=@($g.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
+    Say "INFO $tag rows in the grid: $($items.Count)"
+    if($items.Count -gt 0){ try{ $items[0].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $picked=$true; Start-Sleep -Milliseconds 500 }catch{ Say "WARN $tag could not select the first row: $($_.Exception.Message)" } }
+  }
+  if(-not $picked){ Say "FAIL $tag no row could be chosen, so nothing can be added to the cart" }
   [void](SetVal (ById $w 'StationUnits' 10) '1')
   [void](Click (ById $w 'StationAddButton' 10)); Start-Sleep -Milliseconds 1200
+  $afterAdd=Status $w
+  Say "INFO $tag after add: [$afterAdd]"
+  $cart=Txt (ById $w 'StationCart' 5)
+  Say "INFO $tag cart: [$cart]"
   [void](Click (ById $w 'StationSellButton' 10)); Start-Sleep -Milliseconds 2500
   $rc=Txt (ById $w 'StationReceipt' 5)
   Say "INFO $tag receipt: [$rc]"
+  Say "INFO $tag after sell: [$(Status $w)]"
   return @{row=$row; receipt=$rc; status=(Status $w)}
 }
 
