@@ -47,11 +47,33 @@ $state=Join-Path $OutDir 'state.json'
 $env:POS_UI_STATE=$state
 $env:POS_UPDATE_MANIFEST_URL=$ManifestUrl
 Say "INFO POS_UPDATE_MANIFEST_URL=$ManifestUrl"
+# l511d (Main, 9:24 PM, 17 December): on a machine that has never run the program, the trial notice is the first window and the app answers no state command
+# while it is up. This run then reported four failures that were all "the app said nothing", which reads as an updater that accepted wrong bytes when in fact it
+# was never asked. The notice is dismissed the way a person dismisses it, before any verb is sent.
+function DismissNotice($procId){
+  try{
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+    $AE2=[System.Windows.Automation.AutomationElement]; $TS2=[System.Windows.Automation.TreeScope]
+    $end2=(Get-Date).AddSeconds(20)
+    do{
+      Start-Sleep -Milliseconds 400
+      $c2=New-Object System.Windows.Automation.PropertyCondition($AE2::ProcessIdProperty,$procId)
+      $w2=$AE2::RootElement.FindFirst($TS2::Children,$c2)
+      if($w2){
+        $okc=New-Object System.Windows.Automation.PropertyCondition($AE2::NameProperty,'OK')
+        $ok=$w2.FindFirst($TS2::Descendants,$okc)
+        if($ok){ try{ $iv=$ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $iv.Invoke(); Start-Sleep -Seconds 2; return 'dismissed' }catch{} }
+      }
+    }while((Get-Date) -lt $end2)
+  }catch{}
+  return 'no notice on screen'
+}
 $p=Start-Process -FilePath $installed -PassThru
 $w=WaitWindow $p 90
 Say "CHECK the app started: $w"
 if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; $fails++ }
 Start-Sleep 4; Shot 'tamper-01-app-running'
+Say "CHECK the trial notice on a fresh profile: $(DismissNotice $p.Id)"
 
 # 3. ask it to stage the update: it reads the signed manifest, downloads the payload and hashes it
 $staged=''

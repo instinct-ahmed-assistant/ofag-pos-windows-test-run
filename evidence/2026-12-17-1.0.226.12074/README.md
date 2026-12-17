@@ -1,0 +1,41 @@
+# Evidence for the build the download serves: 1.0.226.12074
+
+Everything here was produced on 17 December 2026 by the harness in `instinct-ahmed-assistant/ofag-pos-windows-test-run`, and copied out of the run artifacts because those expire after a few days.
+
+## The bytes these proofs belong to
+
+The public download, `releases/latest` in the harness repository, serves:
+
+- version `1.0.226.12074+ca4a32b1b6e0bd5cdfb8cb06af8d177e38b3d29c` (from the exe's own PE resource)
+- `POS-TRIAL-win-x64.zip`, sha256 `290a49738f365f36404d9885d34751e023d2213abc9d52d3aa581ea06f4d886b`, 64,090,803 bytes
+- `OneForAllGood.Pharmacy.TRIAL.exe` inside it, sha256 `b014e5bc65c1063dd6813fa6f65ffd4441dd067e7d3138d918a79a6fc8bdf874`
+- `update.json`, sha256 `a91753d86f58ebb3b9b10ea9d700376b47b01e7675b544f52a1097fe3fbb2510`, and its signature `59b2ccb93cdc58a92ed8cb6c67c2b88454c6b5d0b20b3556a92e848471637c53`, verified against the pinned key
+
+Source commit: `ca4a32b1b6e0bd5cdfb8cb06af8d177e38b3d29c` in `instinct-ahmed-assistant/ofag-pos-windows`, branch `feat/balance-sheet-batch-discount`.
+
+## Which proof ran on which bytes, and why it matters
+
+Two kinds of proof exist here, and reading them as the same thing would be a mistake:
+
+- **On the shipped bytes themselves** (the zip the link serves): the wire capture, hooks absent, the self-contained start, the update round trip, and the release alias check.
+- **On the twin** (`l511b`, version `1.0.226.12071`, zip sha256 `51ce8da004f0f55b48b29e9946e0663f9bc7a1e00aed48ae496e90b5ad617fb6`, exe sha256 `a5bb8ca71156671da7f0e25fc7400f01859e0b39ee384635df7ee071eaa262fc`): every proof that has to drive the program's screen. The twin is built from the same commit with the test channel compiled in and nothing else changed. The shipped build has no channel by design - that is what "hooks absent" proves - so a screen-driving proof physically cannot run on it, and those proofs say NOT APPLICABLE there rather than pretending to pass.
+
+## What is in this folder
+
+| gate | bytes | run | result | folder |
+| --- | --- | --- | --- | --- |
+| wire capture | shipped | [50111439954](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111439954) | PASSED | `wire-50111439954/` |
+| hooks absent | shipped | [50111434424](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111434424) | PASSED | `hooks-absent-50111434424/` |
+| self-contained start | shipped | [50111444893](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111444893) | PASSED | `selfcontained-50111444893/` |
+| update round trip | shipped | [50111450231](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50111450231) | PASSED | `update-roundtrip-50111450231/` |
+| design pass and both help pages | twin | [50110649429](https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/actions/runs/50110649429) | MEASURED, scroll_h=0 on both pages | `design-pass-twin-50110649429/` |
+| balance sheet, read off the screen | twin | see its own folder | | |
+| shift close with a cash variance | twin | see its own folder | | |
+| tampered package refused | shipped | see its own folder | | |
+| paper at 80 mm and 210 mm | shipped | see its own folder | | |
+
+Each folder carries its own README with the run link, the build it tested and the sha256 of every file beside it.
+
+## What is not here, and will not be claimed
+
+No page has come out of a real printer. The paper numbers in these records are the program's own rendering, measured as a page - not paper in a pharmacy. That gap needs the owner's printer and cannot be closed from a runner.
