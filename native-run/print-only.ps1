@@ -73,13 +73,23 @@ function PO_LastInvoice(){
   }catch{ Say "INFO print-only: reading the last sale label failed: $($_.Exception.Message)" }
   return $null }
 
+# l511f (Main, 9:43 PM, 17 December): the driver started naming every file it saves with the run's token (receipt-210-<token>-p1.xps) so two runs in one folder
+# cannot read each other's output, and this reader kept looking for the old fixed name. The pages were written - 210, 80 and 58 mm, all three - and the check
+# reported "no receipt-210.xps", which reads as a program that printed nothing. The reader takes whatever this run actually wrote.
+function PO_ReceiptFile($mm){
+  $exact=Join-Path $OutDir ("receipt-$mm.xps")
+  if(Test-Path $exact){ return $exact }
+  $c=@(Get-ChildItem -Path $OutDir -Filter ("receipt-$mm-*.xps") -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+  if($c.Count -gt 0){ return $c[0].FullName }
+  return $null
+}
 function PO_ParseXps($tag){
   # l378: one place that reads the page box of every receipt XPS the app wrote, so the one-line and five-line phases are
   # measured by the same code and nothing is copied by hand.
   $o=@{}
   foreach($mm in @(210,80,58)){
-    $f=Join-Path $OutDir ("receipt-$mm.xps")
-    if(-not (Test-Path $f)){ Say "XPSFACT $tag mm=$mm file missing"; Say "FAIL print-only: no receipt-$mm.xps in $OutDir after the $tag print"; $script:fails++; continue }
+    $f=PO_ReceiptFile $mm
+    if(-not $f){ Say "XPSFACT $tag mm=$mm file missing"; Say "FAIL print-only: no receipt-$mm.xps and no receipt-$mm-*.xps in $OutDir after the $tag print"; $script:fails++; continue }
     $x=PO_Xps $f; $o[$mm]=$x
     PO_HeaderCheck $f $tag
     Say ("XPSFACT {8} mm={0} file={1} bytes={2} pages={3} width_mm={4} height_mm={5} qr_mm={6} err=[{7}]" -f $mm,$x.file,$x.bytes,$x.pages,$x.w_mm,$x.h_mm,$x.qr_mm,$x.err,$tag)
@@ -218,7 +228,7 @@ function PrintOnlyRun(){
     if($hook){ Say "RECEIPTPAGE one-line $hook" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the one-line sale' }
     PO_Cols $hook 'one-line'
     PO_AppRender 'one-line' '1'
-    foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force }; $g=Join-Path $OutDir ("receipt-$mm.png"); if(Test-Path $g){ Copy-Item $g (Join-Path $OutDir ("receipt1-$mm.png")) -Force } }
+    foreach($mm in @(210,80,58)){ $f=PO_ReceiptFile $mm; if($f){ Copy-Item $f (Join-Path $OutDir ("receipt1-$mm.xps")) -Force }; $g=Join-Path $OutDir ("receipt-$mm.png"); if(Test-Path $g){ Copy-Item $g (Join-Path $OutDir ("receipt1-$mm.png")) -Force } }
     # l378k (run 47573370821): the two-line rung is opt-in. After the one-line print the app's rail came back with
     # zero TabItems and 19 unnamed offscreen RadioButtons, NavTo could not find البيع, the harness halted, and every
     # later navigation was SKIPPED. Until that return-to-the-sale-page step is fixed the rung stays behind POS_LADDER=1,
@@ -275,7 +285,7 @@ function PrintOnlyRun(){
       if($hookTwo){ Say "RECEIPTPAGE two-line $hookTwo" } else { Say 'INFO print-only: the receiptpage hook produced no answer for the two-line sale' }
       PO_Cols $hookTwo 'two-line'
       PO_AppRender 'two-line' '2'
-      foreach($mm in @(210,80,58)){ $f=Join-Path $OutDir ("receipt-$mm.xps"); if(Test-Path $f){ Copy-Item $f (Join-Path $OutDir ("receipt2-$mm.xps")) -Force } }
+      foreach($mm in @(210,80,58)){ $f=PO_ReceiptFile $mm; if($f){ Copy-Item $f (Join-Path $OutDir ("receipt2-$mm.xps")) -Force } }
     }
     # l378g (run 47571038728): the stock-row route added only two lines. Rows 3 to 5 came back as
     # "Item: System.Data.DataRowView, Column Display Index: 1" - the grid's containers below the fold are not
