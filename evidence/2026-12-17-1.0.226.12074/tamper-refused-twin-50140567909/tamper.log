@@ -1,0 +1,25 @@
+19:39:47 SOURCE OF RECORD: the shipped build D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (sha256 2d14e7f917b5911dd503e9763bf5e9e9ccaa408a736fc7b55033211bb6aef154), a signed manifest at https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l511e-tamper/update.json that names those bytes, and a package whose bytes are f8d5c8907c4d0366386b91ad3e0bcc651f0b42297f055adec8ca39cb0751bf6e
+19:39:47 INFO installed build: D:\a\_temp\evidence-tamper\install\OneForAllGood.Pharmacy.TRIAL.exe (155826973 bytes), sha256 2d14e7f917b5911dd503e9763bf5e9e9ccaa408a736fc7b55033211bb6aef154
+19:39:47 PASS the installed build is the shipped build byte for byte
+19:39:47 INFO POS_UPDATE_MANIFEST_URL=https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l511e-tamper/update.json
+19:40:13 INFO harness probe on the installed build: [HARNESS yes: the app answered a verb, so these bytes carry the harness]
+19:40:14 CHECK the app started: window
+19:40:18 SCREENSHOT tamper-01-app-running.png
+19:40:39 CHECK the trial notice on a fresh profile: no notice on screen
+19:40:41 INFO state-cmd updatestage tamper: in-app result [updatestage=decision=update;why=;manifest_version=1.0.999.0+tamper;staged=mismatch:the download is f8d5c8907c4d0366386b91ad3e0bcc651f0b42297f055adec8ca39cb0751bf6e and the manifest says 290a49738f365f36404d9885d34751e023d2213abc9d52d3aa581ea06f4d886b;running=1.0.226.12071;url=https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l511e-tamper/update.json;key=64AD-DB21-68A8-9B98;sentence=الملف الذي نُزّل لا يطابق البيان الموقّع للتحديث، فلم يُثبَّت. النسخة التي تعمل عليها لم تتغيّر.]
+19:40:42 SCREENSHOT tamper-02-after-stage.png
+19:40:42 PASS the app judged the signed manifest an update, so the refusal below is about the bytes and not about the version
+19:40:42 PASS the app refused the payload: it says the bytes on disk are not the bytes the manifest names
+19:40:42 PASS the refusal names the bytes it actually got (f8d5c8907c4d0366386b91ad3e0bcc651f0b42297f055adec8ca39cb0751bf6e)
+19:40:42 DIAG the machine words beside the refusal: []
+19:40:42 DIAG the sentence a person reads: [الملف الذي نُزّل لا يطابق البيان الموقّع للتحديث، فلم يُثبَّت. النسخة التي تعمل عليها لم تتغيّر.]
+19:40:42 PASS the refusal is a sentence in Arabic with no internal code in it, and it says nothing was installed
+19:40:42 PASS the sentence says the running build did not change
+19:40:42 INFO running build after the refusal: sha256 2d14e7f917b5911dd503e9763bf5e9e9ccaa408a736fc7b55033211bb6aef154
+19:40:42 PASS the running build is untouched, byte for byte
+19:40:42 PASS no backup was made, so nothing tried to swap the running exe
+19:40:43 INFO state-cmd about after-refusal: in-app result [after-refusal=about=open;version=1.0.226.12071;key=64AD-DB21-68A8-9B98;header=yes;scrollers=1;scroll_h=0;window=960x620;rect=324,297,960,620;FIT=fits]
+19:40:44 INFO the app still answers after the refusal: [19:40:43 INFO state-cmd about after-refusal: in-app result [after-refusal=about=open;version=1.0.226.12071;key=64AD-DB21-68A8-9B98;header=yes;scrollers=1;scroll_h=0;window=960x620;rect=324,297,960,620;FIT=fits] after-refusal=about=open;version=1.0.226.12071;key=64AD-DB21-68A8-9B98;header=yes;scrollers=1;scroll_h=0;window=960x620;rect=324,297,960,620;FIT=fits]
+19:40:44 PASS the app is still running and still answers its own channel after refusing the update
+19:40:44 SCREENSHOT tamper-03-app-after-refusal.png
+19:40:44 VERDICT PASSED fails=0
