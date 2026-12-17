@@ -100,11 +100,23 @@ if($ow){
       # connect below used an empty code and the run proved nothing about connecting.
       $code=''
       $end2=(Get-Date).AddSeconds(10)
+      $edits=0
       do{
-        foreach($ed in @($ow.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))){ try{ $v=Txt $ed; if($v -like 'OFAGN1.*'){ $code=$v.Trim(); break } }catch{} }
+        $all=@()
+        try{ $all=@($ow.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)) }catch{}
+        foreach($ed in $all){
+          try{
+            if($ed.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit){ $edits++ }
+            $v=''
+            try{ $v=[string]$ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ continue }
+            if($v -like 'OFAGN1.*'){ $code=$v.Trim(); break }
+          }catch{}
+        }
         if($code -ne ''){ break }
-        Start-Sleep -Milliseconds 400
+        Start-Sleep -Milliseconds 500
       }while((Get-Date) -lt $end2)
+      Say "INFO code scan: $edits edit controls seen in the operations window, code found=$($code -ne '')"
+      if($code -eq ''){ try{ $edNames=@(); foreach($ed in @($ow.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $vv=[string]$ed.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if($vv -ne ''){ $edNames+=($ed.Current.ControlType.ProgrammaticName+'='+$vv.Substring(0,[Math]::Min(18,$vv.Length))) } }catch{} }; Say "INFO every field value on the ops window: [$($edNames -join ' | ')]" }catch{} }
       $state=Txt (ById $ow 'OpsNetState' 10)
       Say "INFO host says: [$state]"
       $shown=$code
