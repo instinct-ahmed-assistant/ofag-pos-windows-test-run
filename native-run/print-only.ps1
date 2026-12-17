@@ -39,7 +39,7 @@ function PO_Step($n){
 
 # l378: read the XPS itself. An XPS is a zip; the first page part carries the page box in 1/96 inch units.
 function PO_Xps($path){
-  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; qr_mm=0; qr_how=''; err='' }
+  $o=[pscustomobject]@{ file=[System.IO.Path]::GetFileName($path); bytes=0; pages=0; w_mm=0; h_mm=0; qr_mm=0; qr_how=''; bc_mm=0; bc_h_mm=0; err='' }
   try{
     $o.bytes=(Get-Item $path).Length
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
@@ -70,7 +70,21 @@ function PO_Xps($path){
           if(-not $q2.Success){ $q2=[regex]::Match($x,'<Image[^>]*Width="([0-9.]+)"[^>]*AutomationProperties\.AutomationId="(?:ReceiptQr|InvoiceQr)"') }
           if($q2.Success){ $o.qr_mm=[math]::Round([double]$q2.Groups[1].Value*25.4/96,2); $o.qr_how='image element carrying the QR automation id' }
         }
-        if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) } else { $o.qr_mm=-1; $o.qr_how='no marker matched (looked for the receipt name, InvoiceQr id and InvoiceQr name)' }
+        if($qr.Success){ $o.qr_mm=[math]::Round([double]$qr.Groups[1].Value*25.4/96,2) }
+        else {
+          $o.qr_mm=-1; $o.qr_how='no marker matched (looked for the receipt name, InvoiceQr id and InvoiceQr name)'
+          # l511f (Main, 11:00 PM, 17 December): the A4 invoice draws its QR as a filled square vector block whose only marker is an automation id, and an id
+          # does not survive into the printed page - so a name-or-id reader reports "no QR" on an A4 sheet that visibly carries one (this run's own render shows
+          # it, 40 mm, and the page's geometry carries the block). The code is found by its shape here instead: the largest square filled block on the page,
+          # which is the code's own outline, and it only counts when a multi-module path sits on the same page. The name and id stay the fast path above.
+          $mods=0; foreach($pp in [regex]::Matches($x,'<Path[^>]*Data="([^"]*)"')){ if((($pp.Groups[1].Value -split 'M').Count - 1) -ge 100){ $mods++ } }
+          $best=0.0
+          foreach($sm in [regex]::Matches($x,'Data="M0,0L([0-9.]+),0\s+\1,\1\s+0,\1Z"')){ $v=[double]$sm.Groups[1].Value; if($v -gt $best){ $best=$v } }
+          if(($best -gt 0.0) -and ($mods -ge 1)){ $o.qr_mm=[math]::Round($best*25.4/96,2); $o.qr_how="geometry: the largest square vector block on the page, $mods multi-module path(s) beside it (the page carries no automation name for the code)" }
+        }
+        # l511f (Main, 11:00 PM, 17 December): nothing in this run checked the invoice barcode at all, on any page size. It is the same shape of proof as the
+        # QR - a filled block of bars - so it is read from the page's geometry the same way and reported in millimetres.
+        foreach($bm in [regex]::Matches($x,'Data="M0,0L([0-9.]+),0\s+\1,([0-9.]+)\s+0,\2Z"')){ $bw=[double]$bm.Groups[1].Value; $bh=[double]$bm.Groups[2].Value; if(($bh -gt 0) -and ((($bw*25.4/96) / ($bh*25.4/96)) -ge 2.0) -and ((($bh*25.4/96) -ge 5.0) -and (($bh*25.4/96) -le 20.0))){ $o.bc_mm=[math]::Round($bw*25.4/96,2); $o.bc_h_mm=[math]::Round($bh*25.4/96,2); break } }
       } else { $o.err='no page parts in the package' }
     } finally { $z.Dispose() }
   }catch{ $o.err=$_.Exception.Message }
@@ -117,6 +131,8 @@ function PO_ParseXps($tag){
     Check ($x.pages -eq 1) "print-only: the $mm mm receipt is one page (pages=$($x.pages))"
     if($mm -eq 210){ Say ("XPSHEIGHT $tag mm=210 height_mm={0} expected=297.0+-0.5" -f $x.h_mm); Check ([math]::Abs($x.h_mm-297.0) -le 0.5) "print-only: the 210 mm page is A4 height, 297.0 mm +-0.5 (measured $($x.h_mm))" }
     else { Say ("XPSHEIGHT $tag mm={0} height_mm={1} expected=the content height; the padding, growth and rate assertions below are the test" -f $mm,$x.h_mm); Check ($x.h_mm -gt 40) "print-only: the $mm mm page has a real height (measured $($x.h_mm) mm)" }
+    Say ("XPSBAR {0} mm={1} width_mm={2} height_mm={3}" -f $tag,$mm,$x.bc_mm,$x.bc_h_mm)
+    Check ($x.bc_mm -gt 0) "print-only: the $mm mm receipt carries the invoice barcode ($($x.bc_mm) x $($x.bc_h_mm) mm)"
     if($x.qr_mm -gt 0){ $cap=if($mm -eq 210){40.0}else{30.0}; Say ("XPSQR $tag mm={0} qr_mm={1} expected={2}" -f $mm,$x.qr_mm,$cap); Check ([math]::Abs($x.qr_mm-$cap) -le 0.5) "print-only: the invoice QR on the $mm mm page is $cap mm square (measured $($x.qr_mm) mm)" }
     else { Say "INFO print-only: no invoice QR path on the $mm mm page, and the reader looked for all three markers [$($x.qr_how)]"; Check $false "print-only: the $mm mm receipt carries the invoice QR (no QR path found in the page; markers tried: receipt automation name, InvoiceQr automation id, InvoiceQr name)" }
     if($mm -eq 80){ Say ("XPSFITS80 {3} one_page={0} height_mm={1} width_mm={2}" -f ($x.pages -eq 1), $x.h_mm, $x.w_mm, $tag) } }
