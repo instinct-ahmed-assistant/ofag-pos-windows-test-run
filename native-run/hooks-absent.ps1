@@ -11,7 +11,10 @@
 
 param(
   [Parameter(Mandatory=$true)][string]$Exe,
-  [Parameter(Mandatory=$true)][string]$OutDir
+  [Parameter(Mandatory=$true)][string]$OutDir,
+  # l510zs (Main, 12:16 PM, 17 December): a ship build has no state channel at all, so the control verb that proves "the app is alive, the verb is missing" cannot
+  # answer either. In this mode the proof is stronger and simpler: the app draws its window (so it is alive), and every verb answers nothing, the control included.
+  [switch]$ShipBuild
 )
 
 $ErrorActionPreference='Continue'
@@ -41,10 +44,18 @@ $w=WaitWindow $p 90
 Say "CHECK the shipped build started: $w"
 if($w -ne 'window'){ Say "FAIL the shipped build did not start ($w)"; $fails++; }
 
-# The control first: a verb this build does have. Without it, every "no answer" below could be a dead app.
-$control=AskVerb $stateFile 'about' 'control' 20
-Say "INFO control verb (about) answered: [$control]"
-if($control -like '*about=open*'){ Say 'PASS the app answers a verb it does have, so a missing answer below means a missing verb' } else { Say "FAIL the control verb did not answer, so this run proves nothing about the others: [$control]"; $fails++ }
+if($ShipBuild){
+  # The window is the proof the app is alive. If a verb answered here, the door would be in a build that ships.
+  $control=AskVerb $stateFile 'about' 'control' 20
+  Say "INFO control verb (about) on a build with no harness: [$control]"
+  if($control -eq ''){ Say 'PASS the app drew its window and the control verb answered nothing, so the state channel is not in these bytes at all' }
+  else { Say "FAIL a verb answered in a build that should have no state channel: [$control]"; $fails++ }
+} else {
+  # The control first: a verb this build does have. Without it, every "no answer" below could be a dead app.
+  $control=AskVerb $stateFile 'about' 'control' 20
+  Say "INFO control verb (about) answered: [$control]"
+  if($control -like '*about=open*'){ Say 'PASS the app answers a verb it does have, so a missing answer below means a missing verb' } else { Say "FAIL the control verb did not answer, so this run proves nothing about the others: [$control]"; $fails++ }
+}
 
 # What the channel says when it has no such verb. Measured on this build, on a verb no build could have, before it is used to judge the three real ones.
 $nonsense=AskVerb $stateFile 'zzzz-not-a-verb' 'probe' 8
@@ -56,7 +67,10 @@ else { Say "FAIL an unknown verb did not give the expected refusal, so this run 
 foreach($v in @(@('datadir',''),@('session','owner:not-a-password'),@('figures',''))){
   $verb=$v[0]; $arg=$v[1]
   $answer=AskVerb $stateFile $verb $arg 8
-  if($answer -eq '' -or $answer.EndsWith($refusalShape)){
+  if($answer -eq '' -and $ShipBuild){
+    Say "PASS the shipped build has no '$verb' hook and no channel to refuse it: nothing answered"
+  }
+  elseif($answer -eq '' -or $answer.EndsWith($refusalShape)){
     Say "PASS the shipped build has no '$verb' hook: the channel refused it the way it refuses an unknown verb [$answer], while the control verb answered"
   }
   else { Say "FAIL the shipped build answered '$verb' with more than a refusal, so the hook is in the build: [$answer]"; $fails++ }

@@ -10,6 +10,10 @@ on:
         description: 'release tag to test (empty = the latest release)'
         required: false
         default: ''
+      ship_build:
+        description: "1 = these bytes are built without the harness, so no verb should answer at all"
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -42,7 +46,9 @@ jobs:
         run: ./native-run/dpi-set.ps1 -Scale 100
       - name: Ask the shipped build for the hooks
         shell: pwsh
-        run: ./native-run/hooks-absent.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-hooks')
+        run: |
+          $ship = "${{ inputs.ship_build }}" -eq '1'
+          ./native-run/hooks-absent.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-hooks') -ShipBuild:$ship
       - name: Verdict into the run summary
         if: always()
         shell: pwsh

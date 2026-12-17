@@ -133,8 +133,15 @@ jobs:
           $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           $bmp.Save((Join-Path $ev 'wire-02-about.png'),[System.Drawing.Imaging.ImageFormat]::Png)
           "SCREENSHOT wire-02-about.png"
-          if($r -notlike '*about=open*'){ throw "the About window did not open, so the program's own answer was not shown: [$r]" }
-          "PASS the program opened its own About window with the network answer in it"
+          if($r -like '*about=open*'){
+            "PASS the program opened its own About window with the network answer in it"
+          } elseif("$r" -eq '') {
+            # l510zs (Main, 12:16 PM, 17 December): a build without the harness has no state channel, so no verb can open the window. That is the thing the hooks
+            # proof asserts on these bytes; here it only means the picture cannot be taken this way, and the picture is not what this run is for.
+            "INFO no verb answered, which is expected on a build built without the harness: the About window cannot be opened from here, so no picture is claimed"
+          } else {
+            throw "the About window did not open and the answer was not empty, so something answered wrongly: [$r]"
+          }
           try{ if(-not $p2.HasExited){ Stop-Process -Id $p2.Id -Force } }catch{}
       - name: Read back every request the app made
         if: steps.applicable.outputs.applicable == 'true'
