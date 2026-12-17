@@ -19,6 +19,25 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $script:fails=0
 function Fail($m){ Say "FAIL $m"; $script:fails++ }
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+namespace OFAGHELP {
+  public static class M {
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+  }
+}
+"@
+function Press($el){
+  # l510zz: press it the way the automation client presses it; if the element exposes no pattern, click its middle, which is what a person does.
+  try{ $iv=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $iv.Invoke(); return 'invoked' }catch{}
+  try{ $r=$el.Current.BoundingRectangle; if($r.Width -gt 0){
+      [OFAGHELP.M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)) | Out-Null
+      [OFAGHELP.M]::mouse_event(0x0002,0,0,0,[IntPtr]::Zero); [OFAGHELP.M]::mouse_event(0x0004,0,0,0,[IntPtr]::Zero)
+      return 'clicked' } }catch{}
+  return 'not_pressed'
+}
 function Shot($name,$r){
   try{
     $bmp=New-Object System.Drawing.Bitmap ([int]$r.Width),([int]$r.Height)
@@ -63,10 +82,24 @@ try{
   foreach($l in $lines){ Say "TREE $l" }
 }catch{ Say "WARN could not read the first window's tree: $($_.Exception.Message)" }
 
+# l510zz: on a machine that has never run the program the first thing on screen is the trial notice, with one button on it. A person presses it; the
+# proof does the same, then looks for the About button on the screen underneath.
+try{
+  $okc=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,'OK')
+  $ok=$w.FindFirst($TS::Descendants,$okc)
+  if($ok){ Say "CHECK the trial notice is on screen and is being dismissed: $(Press $ok)"; Start-Sleep -Seconds 3 } else { Say "INFO no trial notice on screen" }
+}catch{ Say "WARN could not dismiss the trial notice: $($_.Exception.Message)" }
+
 $cond=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginAbout')
 $btn=$null; $end=(Get-Date).AddSeconds(60)
 do{ try{ $btn=$w.FindFirst($TS::Descendants,$cond) }catch{}; if(-not $btn){ Start-Sleep -Milliseconds 500 } }while(-not $btn -and (Get-Date) -lt $end)
-if(-not $btn){ Fail "the screen a new install shows carries no About button (id LoginAbout), so a person cannot reach the help window at all" }
+if(-not $btn){
+  Fail "the screen a new install shows carries no About button (id LoginAbout), so a person cannot reach the help window at all"
+  try{
+    $all2=$w.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+    foreach($e in $all2){ $ct=''; $id=''; $nm=''; try{ $ct=[string]$e.Current.ControlType.ProgrammaticName }catch{}; try{ $id=[string]$e.Current.AutomationId }catch{}; try{ $nm=[string]$e.Current.Name }catch{}; if($ct -match 'Button|Edit|Text|Tab|Hyperlink|MenuItem'){ Say "TREE after-dismiss $ct id=[$id] name=[$($nm.Substring(0,[Math]::Min(70,$nm.Length)))]" } }
+  }catch{}
+}
 else{
   try{ $iv=$btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $iv.Invoke(); Say "CHECK the About button was pressed, the way a person presses it" }catch{ Fail "the About button could not be pressed: $($_.Exception.Message)" }
 }
