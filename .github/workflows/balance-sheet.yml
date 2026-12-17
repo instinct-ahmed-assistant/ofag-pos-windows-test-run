@@ -98,7 +98,15 @@ jobs:
         if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: Does this build carry the harness at all?
+        id: harness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Continue'
+          ./native-run/harness-probe.ps1 -Exe $env:EXE
+          if($LASTEXITCODE -eq 3){ "harness=no" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 } else { "harness=yes" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8 }
       - name: 'Journey: the balance sheet read as a manager, then refused to a cashier'
+        if: env.harness == 'yes'
         if: steps.applicable.outputs.applicable == 'true'
         shell: pwsh
         timeout-minutes: 45
@@ -132,3 +140,9 @@ jobs:
           path: ${{ runner.temp }}/evidence-balance-${{ inputs.part }}
           retention-days: 3
           if-no-files-found: warn
+
+      - name: Not applicable, said out loud
+        if: env.harness != 'yes'
+        shell: pwsh
+        run: |
+          "NOT APPLICABLE: this build carries no harness, so this proof cannot drive it. That is the hooks proof's subject, not a failure of this one."
