@@ -1,0 +1,68 @@
+name: "The station screen: a cashier connects a second till through the window, sells, and the host figures agree (manual, synthetic data only)"
+
+# l510zk (Main, 6:45 AM, 17 December): the station screen is the one a cashier on a second till types a host, a port and a code into.
+# This drives that window on the build it is given: the owner turns hosting on in the operations window, two station windows are launched with --station, each
+# connects with the code the host screen showed, signs in and sells, and the host's own figures must agree. It also drives a wrong code and a host that is not
+# there, and prints word for word what the screen says, because the moment it goes wrong is the moment that sentence matters.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to test (empty = the latest release)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  station:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the shipped build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ inputs.tag }}"
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO shipped build: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: 'Display: 1920x1080 at 100 percent'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: Ask the shipped build for the hooks
+        shell: pwsh
+        run: ./native-run/station-screen.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-station')
+      - name: Verdict into the run summary
+        if: always()
+        shell: pwsh
+        run: |
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-station\VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT: $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT: no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: This proof ran, it was not skipped
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-station\VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the station run wrote no VERDICT.txt, so this run proved nothing" }
+          "PASS the proof ran: $((Get-Content $vf -Raw).Trim())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: station-screen
+          path: ${{ runner.temp }}/evidence-station
+          retention-days: 3
+          if-no-files-found: warn
