@@ -139,6 +139,12 @@ foreach($size in @(@(1024,680,'1024x680'),@(1440,900,'1440x900'))){
   $results+=("$tag window=${gotW}x${gotH} rowHeight=$rowH rowPitch=$pitch smallestButton=$minH buttonsUnder32=$small clipped=[$clipped]")
 }
 
+# l510zp: the privacy table lives in the About window, so the same run photographs it. A table nobody has looked at is a table nobody knows is readable.
+$ab=Ask $state 'about' 'open' 30
+Say "INFO about window: [$ab]"
+Start-Sleep -Milliseconds 1800
+Shot 'design-about-privacy'
+[void](Ask $state 'about' 'close' 20)
 foreach($line in $results){ Say "RESULT $line" }
 try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
 "VERDICT MEASURED" | Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Encoding UTF8
