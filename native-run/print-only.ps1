@@ -385,6 +385,18 @@ function PrintOnlyRun(){
     Check $spoke "print-only: a scan the app refuses is never refused in silence (a dialog or a status sentence appeared; got [$sentence])"
     Check ($after2 -eq $before2) "print-only: a refused scan adds nothing to the cart (before=$before2 after=$after2)"
 
+    # l511f (Main, 10:32 PM, 17 December): the app writes one line per scan to scan-log.txt beside its database. Reading it here is how the run learns what the app
+    # actually did with a scan it neither added nor refused in a dialog - and it works on a shipped build, which has no channel to ask.
+    try{
+      $df=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
+      $cand=@(Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'scan-log.txt' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+      if($cand.Count -gt 0){
+        Copy-Item $cand[0].FullName (Join-Path $OutDir 'scan-log.txt') -Force
+        Say "SCANLOG file=$($cand[0].FullName) copied to the evidence folder"
+        foreach($l in (Get-Content $cand[0].FullName -Tail 12)){ Say "SCANLOG $l" }
+      } else { Say "WARN print-only: no scan-log.txt was found under $env:LOCALAPPDATA, so the app wrote no scan record" }
+    }catch{ Say "WARN print-only: could not read the scan log: $($_.Exception.Message)" }
+
     $cart=@(Rows 'CartGrid')
     Say "DIAG print-only: cart rows after the scans=$($cart.Count)"
     $names=@(); $i=0
