@@ -68,6 +68,17 @@ function DismissNotice($procId){
   }catch{}
   return 'no notice on screen'
 }
+# l511d: before anything is asked, say whether these bytes can answer at all. A shipped build carries no channel by design, and five failures about a silent app
+# read as an updater that accepted wrong bytes. The honest answer on such bytes is that this proof cannot reach the updater, and it is said once, up front.
+try{
+  $probe=(& (Join-Path $PSScriptRoot 'harness-probe.ps1') -Exe $installed | Out-String).Trim()
+  Say "INFO harness probe on the installed build: [$probe]"
+  if($probe -notlike 'HARNESS yes*'){
+    Say "NOT APPLICABLE: the installed build carries no state channel ($probe), so this proof cannot ask the updater anything on these bytes. The refusal stays unproved here; run it on a twin of the same commit."
+    "NOT APPLICABLE: no state channel on the installed build" | Set-Content -Path (Join-Path $OutDir 'VERDICT.txt') -Encoding UTF8
+    exit 0
+  }
+}catch{ Say "WARN harness probe failed: $($_.Exception.Message)" }
 $p=Start-Process -FilePath $installed -PassThru
 $w=WaitWindow $p 90
 Say "CHECK the app started: $w"
@@ -110,7 +121,11 @@ $p.Refresh()
 if(-not $p.HasExited){
   $answer=StateCmd 'about' 'after-refusal' 60
   Say "INFO the app still answers after the refusal: [$answer]"
-  if($answer){ Say 'PASS the app is still running and still answers its own channel after refusing the update' } else { Say 'FAIL the app stopped answering after the refusal'; $fails++ }
+  # l511d (Main, 9:33 PM, 17 December): this passed on the line StateCmd logs when there is NO answer, because that line is a non-empty string. So a build with
+  # no channel at all scored "still answers its own channel". It now needs the app's own words, and a build that says nothing is named as that.
+  if($answer -like '*about=open*'){ Say 'PASS the app is still running and still answers its own channel after refusing the update' }
+  elseif($answer -match 'no answer from the app'){ Say 'FAIL the app answered nothing after the refusal: these bytes carry no state channel, so this proof cannot drive them at all'; $fails++ }
+  else { Say "FAIL the app answered something that is not its channel: [$answer]"; $fails++ }
   Shot 'tamper-03-app-after-refusal'
 } else { Say 'FAIL the app exited when it refused the update'; $fails++ }
 try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
