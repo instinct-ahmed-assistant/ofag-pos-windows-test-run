@@ -44,6 +44,27 @@ function Ask($stateFile,$verb,$arg,$secs){
     return ''
   }catch{ Say "WARN asking ${verb} failed: $($_.Exception.Message)"; return '' }
 }
+function WinNamed($procId,$name,$secs){
+  try{
+    $c1=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$procId)
+    $c2=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
+    $and=New-Object System.Windows.Automation.AndCondition($c1,$c2)
+    $end=(Get-Date).AddSeconds($secs)
+    do{ try{ $w=$AE::RootElement.FindFirst($TS::Children,$and); if($w){ return $w } }catch{}; Start-Sleep -Milliseconds 300 }while((Get-Date) -lt $end)
+  }catch{}
+  return $null
+}
+function ShotWin($name,$el){
+  try{
+    $r=Rect $el
+    if(-not $r){ Say "WARN $name : the window's own rectangle could not be read, so this picture was not taken"; return }
+    $bmp=New-Object System.Drawing.Bitmap ([int]$r.Width),([int]$r.Height)
+    $g=[System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png)
+    Say "SCREENSHOT $name.png is the window itself: $([int]$r.Width)x$([int]$r.Height) at $([int]$r.X),$([int]$r.Y)"
+  }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
+}
 function AllOf($root,$type){
   try{ return @($root.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,$type)))) }catch{ return @() }
 }
@@ -139,11 +160,18 @@ foreach($size in @(@(1024,680,'1024x680'),@(1440,900,'1440x900'))){
   $results+=("$tag window=${gotW}x${gotH} rowHeight=$rowH rowPitch=$pitch smallestButton=$minH buttonsUnder32=$small clipped=[$clipped]")
 }
 
-# l510zp: the privacy table lives in the About window, so the same run photographs it. A table nobody has looked at is a table nobody knows is readable.
+# l510zp: the privacy table lives in the help window, so the same run photographs it. A table nobody has looked at is a table nobody knows is readable.
+# l510zw: the window is two pages, and the question is whether each page fits the smallest supported window without scrolling. The app answers that as a
+# number (how far any scroll viewer in the window can scroll), and the picture is taken of the window itself at the size it really opens at, not of the desktop.
 $ab=Ask $state 'about' 'open' 30
-Say "INFO about window: [$ab]"
+Say "MEASURE help page 1 (privacy): [$ab]"
 Start-Sleep -Milliseconds 1800
-Shot 'design-about-privacy'
+$hw=WinNamed $p.Id 'المساعدة وحول البرنامج' 10
+ShotWin 'design-help-privacy' $hw
+$ab2=Ask $state 'about' 'page2' 20
+Say "MEASURE help page 2 (printing): [$ab2]"
+Start-Sleep -Milliseconds 1500
+ShotWin 'design-help-printing' $hw
 [void](Ask $state 'about' 'close' 20)
 foreach($line in $results){ Say "RESULT $line" }
 try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
