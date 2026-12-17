@@ -1,0 +1,72 @@
+name: "Backup and restore: two tills agree on the numbers, and neither failure leaves half a history (manual, synthetic data only)"
+
+# l510zd (Main, 6:04 AM, 17 December): backup and restore were reachable only through buttons behind a file dialog, so the one thing a pharmacy cannot afford to
+# get wrong was the least proved part of the program. This run seeds a till, closes a shift with a deliberate variance, backs it up, restores that backup into a
+# second separate install, and requires the two to answer with the same numbers. Then it cuts a backup in half and kills a till mid-restore.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to test (empty = the latest release)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve the release and fetch its own asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ inputs.tag }}"
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXESHA=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO under test: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Parse gate
+        shell: pwsh
+        run: ./native-run/parse-gate.ps1
+      - name: 'Display: 1920x1080 at 100 percent'
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: The backup and restore proof
+        shell: pwsh
+        timeout-minutes: 45
+        run: ./native-run/backup-restore.ps1 -Exe $env:EXE -ExeSha $env:EXESHA -SeedExe ./native-run/seedfresh/SeedFresh.exe -SeedSha 1bd48cecd913134656bfc57b94fcd79c69be0477b1ee649fdfa2cab93e0191a3 -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-backup')
+      - name: Verdict into the run summary
+        if: always()
+        shell: pwsh
+        run: |
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-backup\VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT: $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT: no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - name: This proof ran, it was not skipped
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-backup\VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the backup and restore run wrote no VERDICT.txt, so this run proved nothing" }
+          "PASS the proof ran: $((Get-Content $vf -Raw).Trim())"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backup-restore
+          path: ${{ runner.temp }}/evidence-backup
+          retention-days: 3
+          if-no-files-found: warn
