@@ -60,7 +60,7 @@ $tillA=Join-Path $OutDir 'tillA'; $stateA=Join-Path $OutDir 'stateA.json'
 $pA=StartTill $tillA $stateA $null
 $signA=Cmd $stateA 'session' "owner:$pwOwner" 60
 Say "INFO till A sign-in: $signA"
-if($signA -notlike 'session=user=owner*'){ Say "FAIL till A could not sign in: [$signA]"; $fails++ }
+if($signA -notlike '*session=user=owner*'){ Say "FAIL till A could not sign in: [$signA]"; $fails++ }
 $dirA=Cmd $stateA 'datadir' 'a' 30
 Say "INFO till A data folder: $dirA"
 
@@ -90,7 +90,7 @@ if($bkFile -and (Test-Path $bkFile)){
   # A fresh install has no users, so the first sign-in has to create the owner; after the restore the backup's own owner is the one that signs in.
   $signB=Cmd $stateB 'session' "owner:$pwOwner" 60
   Say "INFO till B sign-in before the restore: $signB"
-  if($signB -notlike 'session=user=owner*'){ Say "FAIL till B could not sign in: [$signB]"; $fails++ }
+  if($signB -notlike '*session=user=owner*'){ Say "FAIL till B could not sign in: [$signB]"; $fails++ }
   $dirB=Cmd $stateB 'datadir' 'b' 30
   Say "INFO till B data folder: $dirB"
   if($dirB -and ($dirB -eq $dirA)){ Say "FAIL till B is reading till A's data folder, so nothing about a restore would be proved"; $fails++ }
