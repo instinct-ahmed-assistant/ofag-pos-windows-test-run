@@ -92,7 +92,7 @@ if($bkFile -and (Test-Path $bkFile)){
   Say "DIAG till B figures after the restore: $figB1"
   if($figA -and ($figB1 -eq $figA)){ Say 'PASS the restored till answers with the same numbers as the original: shifts, closures with their variances, stock and the balance sheet' }
   else { Say "FAIL the restored till does not agree with the original"; Say "  original: $figA"; Say "  restored: $figB1"; $fails++ }
-  if($figB1 -and ($figB1 -ne $figB0)){ Say 'PASS the restored till is not simply its old self: the figures changed to the backup\'s' } else { Say 'FAIL the restored till looks unchanged, so the restore may not have happened'; $fails++ }
+  if($figB1 -and ($figB1 -ne $figB0)){ Say "PASS the restored till is not simply its old self: the figures changed to the backup's" } else { Say 'FAIL the restored till looks unchanged, so the restore may not have happened'; $fails++ }
 
   # 5. a backup cut in half: refused, and the till keeps the history it had
   $half=Join-Path $OutDir 'backup-cut-half.db'
