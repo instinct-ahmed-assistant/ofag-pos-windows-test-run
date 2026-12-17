@@ -54,15 +54,16 @@ function WinNamed($procId,$name,$secs){
   }catch{}
   return $null
 }
-function ShotWin($name,$el){
+function ShotWin($name,$answer){
   try{
-    $r=Rect $el
-    if(-not $r){ Say "WARN $name : the window's own rectangle could not be read, so this picture was not taken"; return }
-    $bmp=New-Object System.Drawing.Bitmap ([int]$r.Width),([int]$r.Height)
+    $m=[regex]::Match([string]$answer,'rect=(-?\d+),(-?\d+),(\d+),(\d+)')
+    if(-not $m.Success){ Say "WARN $name : the app did not report the window's own rectangle, so this picture was not taken"; return }
+    $x=[int]$m.Groups[1].Value; $y=[int]$m.Groups[2].Value; $w=[int]$m.Groups[3].Value; $h=[int]$m.Groups[4].Value
+    $bmp=New-Object System.Drawing.Bitmap $w,$h
     $g=[System.Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen([int]$r.X,[int]$r.Y,0,0,$bmp.Size)
+    $g.CopyFromScreen($x,$y,0,0,$bmp.Size)
     $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png)
-    Say "SCREENSHOT $name.png is the window itself: $([int]$r.Width)x$([int]$r.Height) at $([int]$r.X),$([int]$r.Y)"
+    Say "SCREENSHOT $name.png is the window itself: ${w}x${h} at $x,$y"
   }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
 }
 function AllOf($root,$type){
@@ -166,12 +167,11 @@ foreach($size in @(@(1024,680,'1024x680'),@(1440,900,'1440x900'))){
 $ab=Ask $state 'about' 'open' 30
 Say "MEASURE help page 1 (privacy): [$ab]"
 Start-Sleep -Milliseconds 1800
-$hw=WinNamed $p.Id 'المساعدة وحول البرنامج' 10
-ShotWin 'design-help-privacy' $hw
+ShotWin 'design-help-privacy' $ab
 $ab2=Ask $state 'about' 'page2' 20
 Say "MEASURE help page 2 (printing): [$ab2]"
 Start-Sleep -Milliseconds 1500
-ShotWin 'design-help-printing' $hw
+ShotWin 'design-help-printing' $ab2
 [void](Ask $state 'about' 'close' 20)
 foreach($line in $results){ Say "RESULT $line" }
 try{ if(-not $p.HasExited){ Stop-Process -Id $p.Id -Force } }catch{}
