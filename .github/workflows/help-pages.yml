@@ -1,0 +1,74 @@
+name: "Help pages: the two pages of the help window, photographed on the bytes the download serves (manual, synthetic data only)"
+
+# l510zz (Main, 4:37 PM, 17 December): the pictures that matter are of the build on the link, not of a twin. This drives the shipping bytes through
+# the About button a person presses, because those bytes carry no command channel, and it reads the pages as well as photographing them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to photograph (empty = the bytes the download serves now)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  help:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the bytes the download serves
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ inputs.tag }}"
+          if($tag){ $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip" }
+          else { $url="https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/POS-TRIAL-win-x64.zip" }
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "INFO bytes under test: $url, zip sha256 $((Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()), exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Display 1920x1080 at 100 percent
+        shell: pwsh
+        run: ./native-run/dpi-set.ps1 -Scale 100
+      - name: Parse gate
+        shell: pwsh
+        run: |
+          $t=$null;$e=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./native-run/help-pages.ps1).Path,[ref]$t,[ref]$e) | Out-Null
+          if($e.Count -gt 0){ $e | ForEach-Object { "PARSE ERROR line $($_.Extent.StartLineNumber): $($_.Message)" }; throw "the help-pages proof does not parse" }
+          "PASS parse gate: the help-pages proof parses"
+      - name: Photograph and read the two help pages
+        shell: pwsh
+        run: ./native-run/help-pages.ps1 -Exe $env:EXE -OutDir (Join-Path $env:RUNNER_TEMP 'evidence-help')
+      - name: Verdict into the run summary
+        if: always()
+        shell: pwsh
+        run: |
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-help\VERDICT.txt'
+          if(Test-Path $vf){ "VERDICT: $((Get-Content $vf -Raw).Trim())" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 } else { "VERDICT: no VERDICT.txt was written" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: help-pages
+          path: ${{ runner.temp }}/evidence-help
+          retention-days: 3
+          if-no-files-found: warn
+      - name: This proof ran, it was not skipped
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $vf=Join-Path $env:RUNNER_TEMP 'evidence-help\VERDICT.txt'
+          if(-not (Test-Path $vf)){ throw "the help-pages run wrote no VERDICT.txt, so this run proved nothing" }
+          $v=(Get-Content $vf -Raw).Trim()
+          if($v -notmatch '^VERDICT PASSED'){ throw "the help-pages proof did not pass: $v" }
+          "PASS the proof ran: $v"
