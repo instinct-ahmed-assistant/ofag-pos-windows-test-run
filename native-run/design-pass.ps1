@@ -127,6 +127,8 @@ foreach($size in @(@(1024,680,'1024x680'),@(1440,900,'1440x900'))){
   $minH=if($heights.Count -gt 0){ ($heights | Measure-Object -Minimum).Minimum } else { -1 }
   $small=@($heights | Where-Object { $_ -lt 32 }).Count
   Say "MEASURE $tag buttons: $($btns.Count) buttons, smallest $minH px tall, $small under the 32px floor (standard asks 32 minimum)"
+  # l510zm: name the buttons that are under the floor, so the fix is aimed at a button and not at a style that would move the whole screen.
+  foreach($b in $btns){ $br=Rect $b; if($br -and $br.Height -gt 0 -and $br.Height -lt 34){ $id=''; try{ $id=[string]$b.Current.AutomationId }catch{}; $nm=''; try{ $nm=[string]$b.Current.Name }catch{}; Say "MEASURE $tag button under 34px: id=[$id] name=[$nm] height=$([int][math]::Round($br.Height))" } }
 
   # what the app's own layout reader says is cut off on the page that is showing
   Start-Sleep -Milliseconds 800
