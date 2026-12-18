@@ -35,17 +35,12 @@ public class NavMouse {
 
 function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) @"
+# The helper only declares the Win32 call; the bitmap is made in PowerShell, so this needs no extra assembly references and cannot fail to compile on a runner.
+Add-Type @"
 using System;
-using System.Drawing;
 using System.Runtime.InteropServices;
 public class OfagCap {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
-  public static Bitmap Grab(IntPtr h, int w, int ht) {
-    var bmp = new Bitmap(w, ht);
-    using (var g = Graphics.FromImage(bmp)) { IntPtr hdc = g.GetHdc(); PrintWindow(h, hdc, 2); g.ReleaseHdc(hdc); }
-    return bmp;
-  }
 }
 "@
 function Shot($name){
@@ -53,7 +48,9 @@ function Shot($name){
   try{
     $h=[IntPtr]$script:proc.MainWindowHandle
     $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($h))
-    $bmp=[OfagCap]::Grab($h,[int]$r.w,[int]$r.h)
+    $bmp=New-Object System.Drawing.Bitmap ([int]$r.w),([int]$r.h)
+    $g=[System.Drawing.Graphics]::FromImage($bmp)
+    $hdc=$g.GetHdc(); [OfagCap]::PrintWindow($h,$hdc,2) | Out-Null; $g.ReleaseHdc($hdc); $g.Dispose()
     $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
     Say "SCREENSHOT $name.png ($($r.w)x$($r.h), the window's own surface; the desktop was $([System.Windows.Forms.SystemInformation]::VirtualScreen.Width)x$([System.Windows.Forms.SystemInformation]::VirtualScreen.Height))"
   }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
