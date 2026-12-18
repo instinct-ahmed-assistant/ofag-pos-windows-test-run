@@ -64,6 +64,20 @@ jobs:
           "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
           try { & ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - name: Put the numbers where anyone can read them
+        if: always()
+        shell: pwsh
+        run: |
+          # l512b (Main, 7:29 AM): the artifact needs a token to download and this account has none, so the decisive lines go on the run's own page,
+          # which is public. The picture stays in the artifact; the numbers are what say whether the header is doubled and why.
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          "## First screen, release $env:RELEASE" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "~~~" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if(Test-Path "$ev/first-screen.log"){ Get-Content "$ev/first-screen.log" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          if(Test-Path "$ev/header-diag.txt"){ "--- header-diag ---" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8; Get-Content "$ev/header-diag.txt" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          if(Test-Path "$ev/console.txt"){ "--- console tail ---" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8; Get-Content "$ev/console.txt" -Tail 20 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          "~~~" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Get-ChildItem $ev | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - uses: actions/upload-artifact@v4
         if: always()
         with:
