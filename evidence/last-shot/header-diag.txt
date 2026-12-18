@@ -1,1 +1,2 @@
-06:05:29 header-diag handler-enter
+06:10:50 header-diag handler-enter
+06:10:50 header-diag handler-exit check_buttons=2 about_buttons=2 version_lines=2 header_children=7 shell_built=False

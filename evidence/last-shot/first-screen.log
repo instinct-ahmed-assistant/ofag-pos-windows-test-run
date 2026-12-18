@@ -1,12 +1,13 @@
-06:05:18 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (239616 bytes), version 1.0.232.12801+b962f58bfcebf346d88c2550f4ee941d055d0088
-06:05:18 INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it
-06:05:29 CHECK the app drew a window: window
-06:05:34 SCREENSHOT fs-01-first-window.png (1024x768 at 0,0)
-06:05:34 DIAG window [[TRIAL DATA] One For All Good | Pharmacy Pilot] handle=393534 rect=1024x728
-06:05:34 SCREENSHOT fs-02-trial-notice.png (1024x728 at 0,0)
-06:05:35 INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [[TRIAL DATA] One For All Good | Pharmacy Pilot]
-06:05:39 PASS photographing [[TRIAL DATA] One For All Good | Pharmacy Pilot] at 1024x728
-06:05:39 SCREENSHOT fs-03-first-screen.png (1024x728 at 0,0)
-06:05:39 DIAG the build wrote header-diag.txt; copied into the evidence
-06:05:39 HEADERDIAG 06:05:29 header-diag handler-enter
-06:05:39 RESULT first-screen fails=0
+06:10:43 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (239616 bytes), version 1.0.233.12847+3ad04ac2fd2b0a88b601a25669377f1f73884418
+06:10:43 INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it
+06:10:50 CHECK the app drew a window: window
+06:10:54 SCREENSHOT fs-01-first-window.png (1024x768 at 0,0)
+06:10:54 DIAG window [[TRIAL DATA] One For All Good | Pharmacy Pilot] handle=196836 rect=1024x728
+06:10:54 SCREENSHOT fs-02-trial-notice.png (1024x728 at 0,0)
+06:10:55 INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [[TRIAL DATA] One For All Good | Pharmacy Pilot]
+06:11:00 PASS photographing [[TRIAL DATA] One For All Good | Pharmacy Pilot] at 1024x728
+06:11:00 SCREENSHOT fs-03-first-screen.png (1024x728 at 0,0)
+06:11:00 DIAG the build wrote header-diag.txt; copied into the evidence
+06:11:00 HEADERDIAG 06:10:50 header-diag handler-enter
+06:11:00 HEADERDIAG 06:10:50 header-diag handler-exit check_buttons=2 about_buttons=2 version_lines=2 header_children=7 shell_built=False
+06:11:00 RESULT first-screen fails=0
