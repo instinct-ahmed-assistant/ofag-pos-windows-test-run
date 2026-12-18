@@ -149,5 +149,5 @@ jobs:
             fi
             sleep 15
           done
-          echo "::error::the fixed download URL did not serve the latest candidate's bytes in six attempts; the link in Ahmed's hands is broken"
+          echo "::error::the fixed download URL did not serve the latest candidate's bytes in six attempts; the link the owner holds is broken"
           exit 1
