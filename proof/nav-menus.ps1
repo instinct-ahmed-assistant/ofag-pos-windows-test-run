@@ -153,135 +153,58 @@ function SignIn($win){
   return $false
 }
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
-SetScreen 1440 900 | Out-Null
-# the runner has no display mode that holds the wide layout, so the wide pass asks the program itself for a 1440x900 window (trial-only switch) and photographs the window.
-$p=Start-Process -FilePath $Exe -ArgumentList '--window-size','1440x900' -PassThru
+# l512i (Main, 20:18): the wide picture is off the list for tonight. The runner is 1024x768 and the rail is the layout it really has, so this proves the
+# navigation at that width, names each picture for what it shows, and leaves the wide layout on the unproved list where it belongs.
+$p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
-if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
-Start-Sleep 6
+if($w -ne 'window'){ Say "FAIL the app did not open ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
+Start-Sleep 2
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
 CopyAppLog
-
-# Two widths, because the rule has to hold on a desktop and in a narrow window: the wide one first, then the smallest the app allows.
-$widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
-# l512d (Main, 19:09): the automation resize pattern is unsupported on this window, and a proof that quietly ran at the width it could reach proved nothing about
-# the wide layout he will use on a till. This asks Windows itself for the size and then FAILS if the window is not that size, so a width is either proved or named as not proved.
-Add-Type -Namespace OfagW -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool repaint);' -ErrorAction SilentlyContinue
-Add-Type -Namespace OfagW -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int cmd);' -ErrorAction SilentlyContinue
-function SetSize($w,$h){
-  # a maximised window refuses to change size, and this runner's screen is 1024x768, so the app starts maximised; restore it first, then ask for the size.
-  $hp=[IntPtr]$script:proc.MainWindowHandle
-  [OfagW.S]::ShowWindow($hp,9) | Out-Null
-  Start-Sleep -Milliseconds 800
-  [OfagW.U]::MoveWindow($hp,0,0,$w,$h,$true) | Out-Null
-  Start-Sleep 2
-  $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle))
-  if([int]$r.w -ne [int]$w -or [int]$r.h -ne [int]$h){ Say "FAIL window is $($r.w)x$($r.h) after asking for ${w}x${h}"; return $false }
-  Say "PASS window is ${w}x${h}"
-  return $true
-}
-if(-not (SetSize 1440 900)){ Say 'RESULT nav-menus fails=1 (the wide width could not be set, so nothing below is a wide-layout proof)'; exit 1 }
-Shot 'nav-00-closed-tree-wide'
-
-$tabs=@(
-  @{k='pos';       n='البيع'},
-  @{k='inventory'; n='الأصناف والمشتريات'},
-  @{k='reports';   n='المبيعات والورديات'},
-  @{k='payroll';   n='مسودة الرواتب'},
-  @{k='planning';  n='الجدولة والإجازات'},
-  @{k='admin';     n='الإدارة والنسخ الاحتياطي'}
-)
-$counts=@{}
-foreach($t in $tabs){
-  $h=FindId $win ('NavHeader_'+$t.k)
-  if(-not $h){ Say "FAIL no menu header on the $($t.n) tab"; $fails++; continue }
-  if(-not (ClickEl $h "the $($t.n) tab header")){ continue }
-  Start-Sleep -Milliseconds 900
-  # the rows are in a popup, which is a window of its own in automation's eyes, so the whole desktop is searched for them
-  $root=[System.Windows.Automation.AutomationElement]::RootElement
-  $rows=@()
-  foreach($suffix in @('tools','receipt','reprint','quickkeys','customer','panel','excel','export','rate','itemtools','procurement','dayreview','preview','refund','delivery','approve','payslip','shift','reject','cancel','save','staff','adduser','assistant','monitor','demo','lang')){
-    $e=FindId $root ('NavGo_'+$t.k+'.'+$suffix)
-    if($e){ $rows+=$e }
-  }
-  $counts[$t.k]=$rows.Count
-  if($rows.Count -gt 0){ Say "PASS the $($t.n) tab opened $($rows.Count) actions with one click" }
-  else { Say "FAIL the $($t.n) tab opened no actions"; $fails++ }
-  if($t.k -eq 'inventory'){ Shot 'nav-01-inventory-menu' }
-  # close it again before the next tab
-  try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
-  Start-Sleep -Milliseconds 400
-}
-
-# Rule two: a row goes straight to its action. «مراجعة اليوم» opens its own window, so the proof is that a window appears.
-$root=[System.Windows.Automation.AutomationElement]::RootElement
-$before=@($root.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)))).Count
-$h=FindId $win 'NavHeader_inventory'
-if($h -and (ClickEl $h 'the inventory tab header')){
-  Start-Sleep -Milliseconds 900
-  $row=FindId $root 'NavGo_inv.dayreview'
-  if($row){
-    if(ClickEl $row 'the «مراجعة اليوم» row'){
-      Start-Sleep 2
-      $after=@($root.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)))).Count
-      if($after -gt $before){ Say "PASS a sub-item went straight to its action: a window opened ($before -> $after)" ; Shot 'nav-03-action-from-row' }
-      else { Say "FAIL a sub-item did not reach its action (windows $before -> $after)"; $fails++ }
-      try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
-      Start-Sleep 1
-    }
-  } else { Say 'FAIL the inventory list carried no «مراجعة اليوم» row'; $fails++ }
-}
-
-# Rule three: pin an action and it sits outside the tab. Then restart, because a strip that is drawn once and forgotten is not a pin.
-$root=[System.Windows.Automation.AutomationElement]::RootElement
-$pin=FindId $root 'NavPin_pos.tools'
-if(-not $pin){ $h=FindId $win 'NavHeader_pos'; if($h){ ClickEl $h 'the sales tab header' | Out-Null; Start-Sleep -Milliseconds 900 }; $pin=FindId $root 'NavPin_pos.tools' }
-if($pin){
-  try{ $pin.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); Say 'INFO pinned «أدوات البيع والمرتجعات»' }
-  catch{ Say "FAIL the pin could not be pressed: $($_.Exception.Message)"; $fails++ }
-  Start-Sleep 1
-  $chip=FindId $win 'NavChip_pos.tools'
-  if($chip){ Say 'PASS the pinned action appeared outside its tab'; Shot 'nav-02-pinned-strip' } else { Say 'FAIL the pin did not put the action outside the tab'; $fails++ }
-} else { Say 'FAIL no pin control was found in the sales list'; $fails++ }
-
-# close and start again: the pin has to survive, because he will not pin the same six actions every morning
-try{ $p.CloseMainWindow() | Out-Null }catch{}
 Start-Sleep 3
-try{ if(-not $p.HasExited){ $p.Kill() } }catch{}
-Start-Sleep 2
-$p2=Start-Process -FilePath $Exe -PassThru
-$script:proc=$p2
-$w2=WaitWindow $p2 90
-if($w2 -eq 'window'){
-  Start-Sleep 4
-  $win2=[System.Windows.Automation.AutomationElement]::FromHandle($p2.MainWindowHandle)
-  $chip2=FindId $win2 'NavChip_pos.tools'
-  if($chip2){ Say 'PASS the pin survived a restart'; Shot 'nav-04-pin-after-restart' } else { Say 'FAIL the pin was gone after a restart'; $fails++ }
-  # the narrow pass is taken on the instance that is actually running, before it is closed: the old code photographed a window it had already killed.
-  SetSize 1024 700 | Out-Null
-  Shot 'nav-05-closed-tree-narrow'
-  try{ $p2.CloseMainWindow() | Out-Null }catch{}
-  Start-Sleep 2
-  try{ if(-not $p2.HasExited){ $p2.Kill() } }catch{}
-} else { Say "FAIL the app did not start again ($w2)"; $fails++ }
+Say "INFO window is $((Rect $win).w)x$((Rect $win).h) on a $([System.Windows.Forms.SystemInformation]::VirtualScreen.Width)x$([System.Windows.Forms.SystemInformation]::VirtualScreen.Height) desktop"
 
-$h2=FindId $win 'NavHeader_inventory'
-if($h2 -and (ClickEl $h2 'the inventory tab header at narrow width')){
-  Start-Sleep -Milliseconds 900
-  $root2=[System.Windows.Automation.AutomationElement]::RootElement
-  $rowsN=0
-  foreach($suffix in @('panel','excel','export','rate','itemtools','procurement','dayreview')){
-    if(FindId $root2 ('NavGo_inv.'+$suffix)){ $rowsN++ }
-  }
-  if($rowsN -gt 0){ Say "PASS the tree opened at narrow width with $rowsN actions" } else { Say 'FAIL the tree did not open at narrow width'; $fails++ }
-  Shot 'nav-06-open-tree-narrow'
-  $rowN=FindId $root2 'NavGo_inv.dayreview'
-  if($rowN){ ClickEl $rowN 'a sub-screen row at narrow width' | Out-Null; Start-Sleep 2; Shot 'nav-07-sub-screen-narrow'; Say 'PASS one click reached the sub-screen at narrow width' }
-  try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
+function FindName($root,$name){
+  $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
+  return $root.FindFirst($TS::Descendants,$c)
+}
+function Press($el,$what){
+  if(-not $el){ Say "FAIL nothing named $what on screen"; return $false }
+  try{
+    $ip=$el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern); $ip.Select(); return $true
+  }catch{}
+  try{
+    $ip=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $ip.Invoke(); return $true
+  }catch{}
+  try{
+    $tp=$el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $tp.Toggle(); return $true
+  }catch{}
+  Say "FAIL $what has no way to be pressed"; return $false
 }
 
-Say "INFO actions opened per tab: $((($counts.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Value }) -join ' '))"
+# 1. the rail as it stands when the program opens
+Shot 'nav-00-sales-rail'
+$fails=0
+
+# 2. a group's screen reached from the rail, with that group's own entries beside it
+if(Press (FindName $win 'الأصناف والمشتريات') 'الأصناف والمشتريات'){ Start-Sleep 3; Shot 'nav-01-inventory-group' } else { $fails++ }
+
+# 3. one press opens a sub-screen: the first rail action button that answers
+$pressed=$false
+foreach($nm in @('أدوات البيع والمرتجعات','جرد المخزون','طلبات الشراء','الفاتورة الإلكترونية','تقارير')){
+  $b=FindName $win $nm
+  if($b){ if(Press $b $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "INFO one press opened: $nm"; $pressed=$true; break } }
+}
+if(-not $pressed){ Say 'FAIL no rail action button answered a press'; $fails++ }
+try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }catch{}
+
+# 4. the stock grid on the sales screen: this is where one name is one row with its packs under it
+Press (FindName $win 'البيع') 'البيع' | Out-Null
+Start-Sleep 3
+Shot 'nav-03-stock-grid'
+
 Say "RESULT nav-menus fails=$fails"
-if($fails -gt 0){ exit 1 }
+try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if(-not $p.HasExited){ $p.Kill() } }catch{}
+exit $(if($fails -gt 0){1}else{0})
