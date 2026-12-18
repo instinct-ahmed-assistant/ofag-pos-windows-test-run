@@ -51,6 +51,8 @@ function Shot($name){
     $bmp=New-Object System.Drawing.Bitmap ([int]$r.w),([int]$r.h)
     $g=[System.Drawing.Graphics]::FromImage($bmp)
     $hdc=$g.GetHdc(); [OfagCap]::PrintWindow($h,$hdc,2) | Out-Null; $g.ReleaseHdc($hdc); $g.Dispose()
+    # the window flows right to left and PrintWindow returns the surface mirrored; the picture has to be what a person sees, not its reflection.
+    $bmp.RotateFlip([System.Drawing.RotateFlipType]::RotateNoneFlipX)
     $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
     Say "SCREENSHOT $name.png ($($r.w)x$($r.h), the window's own surface; the desktop was $([System.Windows.Forms.SystemInformation]::VirtualScreen.Width)x$([System.Windows.Forms.SystemInformation]::VirtualScreen.Height))"
   }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
@@ -163,12 +165,21 @@ Start-Sleep 2
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
 CopyAppLog
-Start-Sleep 3
+# the catalogue import runs right after sign-in; the screen is only worth pressing when it has stopped working
+Start-Sleep 20
 Say "INFO window is $((Rect $win).w)x$((Rect $win).h) on a $([System.Windows.Forms.SystemInformation]::VirtualScreen.Width)x$([System.Windows.Forms.SystemInformation]::VirtualScreen.Height) desktop"
 
 function FindName($root,$name){
-  $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
-  return $root.FindFirst($TS::Descendants,$c)
+  # the app is busy importing when the driver first looks, and a UI Automation call that times out is a busy program, not a missing control.
+  for($i=0;$i -lt 30;$i++){
+    try{
+      $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
+      $e=$root.FindFirst($TS::Descendants,$c)
+      if($e){ return $e }
+    }catch{ Start-Sleep -Milliseconds 900; continue }
+    Start-Sleep -Milliseconds 600
+  }
+  return $null
 }
 function Press($el,$what){
   if(-not $el){ Say "FAIL nothing named $what on screen"; return $false }
