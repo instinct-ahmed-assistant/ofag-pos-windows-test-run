@@ -117,6 +117,11 @@ foreach($w in (ProcWindows)){
 if($best){
   Say "PASS photographing [$((WinName $best.win))] at $($best.rect.w)x$($best.rect.h)"
   ShotRegion 'fs-03-first-screen' $best.rect
+  # l512b: if the build writes a diagnostic of its own, it comes home with the picture.
+  try{
+    $diag=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\header-diag.txt'
+    if(Test-Path $diag){ Copy-Item $diag (Join-Path $OutDir 'header-diag.txt') -Force; Say 'DIAG the build wrote header-diag.txt; copied into the evidence'; foreach($l in (Get-Content $diag -Tail 12)){ Say "HEADERDIAG $l" } }
+  }catch{ Say "WARN could not read the build's header diagnostic: $($_.Exception.Message)" }
 } else { Say 'FAIL no window of this process was left to photograph after the notice'; $fails++ }
 
 if(-not $p.HasExited){ try{ Stop-Process -Id $p.Id -Force }catch{} }
