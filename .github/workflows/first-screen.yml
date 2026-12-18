@@ -32,7 +32,15 @@ jobs:
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Start it, dismiss the trial notice, photograph the first screen
         shell: pwsh
-        run: ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir "$env:RUNNER_TEMP/evidence-first"
+        run: |
+          # l512a (Main, 6:42 AM): three runs died before writing anything and the only thing left to read was "exit code 1", because the job log
+          # needs admin rights. The console of this step is now part of the evidence: the folder exists before the script runs, and everything the
+          # script says - including a parse error, which is what a run that writes nothing usually is - lands in console.txt beside the pictures.
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
       - name: Artifact path check before upload
         if: always()
         shell: pwsh
