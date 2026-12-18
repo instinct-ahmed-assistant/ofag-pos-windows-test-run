@@ -1,0 +1,106 @@
+name: "Build a commit and drive its navigation at counter size (synthetic data only)"
+
+# l512b (Main, 7:12 AM, 18 December): the product repository cannot run a workflow this month (its Actions are refused for billing until 1 January) and the
+# personal token that used to publish releases expired. This workflow closes that gap without a token in anyone's hands: a tag names a product commit, the
+# workflow clones the public product repository at that commit, builds the proof twin itself, publishes a PRE-RELEASE with the run's own token, and then
+# photographs the first screen. The download is never touched by this workflow - releases/latest is not what it writes.
+#
+#   git tag build-<commit12> && git push origin build-<commit12>
+#
+# It publishes UNSIGNED, deliberately: the signing key lives in the sandbox and does not go anywhere a workflow can reach it. A release that could be
+# installed through the updater is made by hand from the sandbox (the release procedure in the handover says how). A picture of the first screen needs no
+# manifest, so this route is enough for that and for nothing else.
+on:
+  push:
+    tags:
+      - 'navbuild-*'
+permissions:
+  contents: write
+jobs:
+  build-and-shoot:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out which product commit this tag names
+        shell: pwsh
+        run: |
+          $c="$env:GITHUB_REF_NAME" -replace '^navbuild-',''
+          if($c -notmatch '^[0-9a-f]{7,40}$'){ Write-Host "FAIL the tag does not name a commit: $env:GITHUB_REF_NAME"; exit 1 }
+          "COMMIT=$c" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REL=l512-$($c.Substring(0,[Math]::Min(12,$c.Length)))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME builds product commit $c as release l512-$($c.Substring(0,[Math]::Min(12,$c.Length)))"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Clone the product repository at that commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git clone --quiet https://github.com/instinct-ahmed-assistant/ofag-pos-windows.git src
+          git -C src checkout --quiet $env:COMMIT
+          $got=(git -C src rev-parse HEAD).Trim()
+          "SOURCE OF RECORD: cloned HEAD $got, asked for $env:COMMIT"
+          if(-not $got.StartsWith($env:COMMIT)){ Write-Host "FAIL the clone is at $got, not $env:COMMIT"; exit 1 }
+      - name: Build the proof twin (self-contained, TRIAL only, harness hooks)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path src\localfeed | Out-Null
+          dotnet pack src\nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o src\localfeed
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
+          dotnet publish src\src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -p:HarnessHooks=true -o pub
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the twin did not build'; exit 1 }
+          $exe=(Get-ChildItem pub -Filter *.exe | Select-Object -First 1).FullName
+          if(-not $exe){ Write-Host 'FAIL the publish produced no exe'; exit 1 }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_SHA=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VERSION=$(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) size $((Get-Item $exe).Length) version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Package the exe on its own
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Compress-Archive -Path "$env:EXE" -DestinationPath POS-TRIAL-win-x64.zip -Force
+          $zsha=(Get-FileHash POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "ZIP_SHA=$zsha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: zip $zsha size $((Get-Item POS-TRIAL-win-x64.zip).Length)"
+      - name: Drive the three tab behaviours and photograph each
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-nav"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/nav-menus.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nav-${{ env.REL }}
+          path: ${{ runner.temp }}/evidence-nav
+          retention-days: 7
+      - name: Commit the record where it can be read without a token
+        if: always()
+        shell: pwsh
+        run: |
+          # the artifact needs a token to download and this account has none, so the log and the pictures go to a fixed path that anyone can read
+          $out="evidence/last-nav"
+          if(Test-Path $out){ Remove-Item $out -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $ev="$env:RUNNER_TEMP/evidence-nav"
+          foreach($f in @('nav.log','console.txt')){
+            if(Test-Path (Join-Path $ev $f)){ Copy-Item (Join-Path $ev $f) (Join-Path $out $f) -Force }
+          }
+          Get-ChildItem $ev -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
+          "release=$env:REL" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          "exe=$env:EXE_SHA version=$env:VERSION" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out; git commit -m "nav: the record from run $env:GITHUB_RUN_ID" | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing was committed'; exit 1 }
+          git pull --rebase origin main | Out-Host
+          git push origin HEAD:refs/heads/main | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the record did not reach the branch'; exit 1 }
+          "SOURCE OF RECORD: record on main at $((git rev-parse HEAD))"

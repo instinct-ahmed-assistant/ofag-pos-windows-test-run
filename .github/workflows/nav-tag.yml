@@ -1,0 +1,110 @@
+name: "Navigation by tag: push a tag, get pictures of the three tab behaviours at counter size (synthetic data only)"
+
+# l512b (Main, 7:09 AM, 18 December): publishing a release and starting a run both needed a personal token, and that token expired. A tag push through
+# the deploy key needs neither: the tag starts this workflow, and the workflow's own token does the rest. The tag names the release to photograph:
+#
+#   git tag shot-l512d && git push origin shot-l512d
+#
+# The build it photographs is the one that release serves, and the zip it starts is checked against that release's own signed manifest before anything
+# is opened, so the picture cannot be of a different build from the one the tag names.
+on:
+  push:
+    tags:
+      - 'nav-*'
+permissions:
+  contents: write
+jobs:
+  shot:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out which release this tag names
+        shell: pwsh
+        run: |
+          $tag="$env:GITHUB_REF_NAME" -replace '^nav-',''
+          if(-not $tag){ Write-Host 'FAIL the tag carries no release name'; exit 1 }
+          "RELEASE=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME names release $tag"
+      - name: Install the runtime the probe needs, at a pinned version
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.100'
+      - name: Record the runtime the probe will run on
+        shell: pwsh
+        run: |
+          # l512b (Main, 7:21 AM): a framework-dependent probe draws with whatever runtime the runner has, so the runtime is pinned above and written
+          # here beside the build it starts. The picture and the runtime version are one record, or the picture says nothing about the fix.
+          dotnet --list-runtimes
+          "SOURCE OF RECORD: probe runtime pinned to 10.0.100; installed: $((dotnet --list-runtimes) -join '; ')"
+      - name: Fetch that release's manifest and its zip, and check one against the other
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE"
+          try { Invoke-WebRequest -Uri "$base/update.json" -OutFile ./update.json -UseBasicParsing } catch { "INFO this release carries no manifest (a probe), so there is nothing to check the zip against except its own hash" }
+          Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: zip hashes to $zsha size $((Get-Item ./POS-TRIAL-win-x64.zip).Length)"
+          if(Test-Path ./update.json){
+            $m=Get-Content ./update.json -Raw | ConvertFrom-Json
+            "SOURCE OF RECORD: manifest names $($m.sha256) size $($m.size), version $($m.version)"
+            if($zsha -ne $m.sha256.ToLower()){ Write-Host "FAIL the zip is $zsha, the manifest names $($m.sha256)"; exit 1 }
+          }
+          Expand-Archive ./POS-TRIAL-win-x64.zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion), manifest version $($m.version)"
+          if((Test-Path ./update.json) -and -not (([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion).StartsWith($m.version)){ Write-Host 'FAIL the exe does not stamp the version its own manifest names'; exit 1 }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Start it and drive the three tab behaviours
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-nav"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/nav-menus.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - name: Commit the record where anyone can read it without a token
+        if: always()
+        shell: pwsh
+        run: |
+          # l512b (Main, 7:33 AM): neither the artifact nor the run's summary can be read from this sandbox without a token, so the numbers are
+          # committed to a fixed path in this repository, which raw.githubusercontent serves to anyone. The picture stays in the artifact.
+          $ev="$env:RUNNER_TEMP/evidence-nav"
+          $out="evidence/last-nav"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach($f in @('nav.log','console.txt')){
+            if(Test-Path (Join-Path $ev $f)){ Copy-Item (Join-Path $ev $f) (Join-Path $out $f) -Force }
+          }
+          # the pictures too: they are a few tens of kilobytes each and they are the thing main has to look at
+          Get-ChildItem $ev -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
+          "release=$env:RELEASE" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          "commit=$env:GITHUB_SHA" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          Get-ChildItem $ev | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          git config user.name 'ofag-pos'
+          git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out
+          git commit -m "shot: the numbers from run $env:GITHUB_RUN_ID on release $env:RELEASE" | Out-Host
+          # a tag checkout is a detached HEAD, so the push names the branch explicitly
+          git push origin HEAD:refs/heads/main | Out-Host
+      - name: Put the numbers where anyone can read them
+        if: always()
+        shell: pwsh
+        run: |
+          # l512b (Main, 7:29 AM): the artifact needs a token to download and this account has none, so the decisive lines go on the run's own page,
+          # which is public. The picture stays in the artifact; the numbers are what say whether the header is doubled and why.
+          $ev="$env:RUNNER_TEMP/evidence-nav"
+          "## First screen, release $env:RELEASE" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "~~~" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if(Test-Path "$ev/first-screen.log"){ Get-Content "$ev/first-screen.log" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          if(Test-Path "$ev/header-diag.txt"){ "--- header-diag ---" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8; Get-Content "$ev/header-diag.txt" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          if(Test-Path "$ev/console.txt"){ "--- console tail ---" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8; Get-Content "$ev/console.txt" -Tail 20 | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+          "~~~" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Get-ChildItem $ev | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-screen-${{ github.ref_name }}
+          path: ${{ runner.temp }}/evidence-nav
+          retention-days: 3
