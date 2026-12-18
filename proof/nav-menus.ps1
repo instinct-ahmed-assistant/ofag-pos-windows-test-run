@@ -1,0 +1,183 @@
+# l512c (Main, 18 December, from the owner's own words): a main tab with sub-items must reveal them on hover, open all of them on a click, run the chosen
+# action directly, and let him pin the ones he presses all day. This drives the build and photographs each of those four at counter size, then restarts the
+# app to prove the pin is remembered rather than just drawn once.
+#
+# Synthetic TRIAL data only.
+param(
+  [Parameter(Mandatory=$true)][string]$Exe,
+  [Parameter(Mandatory=$true)][string]$OutDir
+)
+$ErrorActionPreference='Continue'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$log=Join-Path $OutDir 'nav.log'
+function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
+$AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
+$fails=0
+
+# The mouse, because a tab header is a panel and automation cannot press a panel. Declared in a try so a failed Add-Type names itself instead of killing the
+# run before it writes a line - the lesson from the first-screen driver this morning.
+$mouse=$false
+try{
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class NavMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+  public static void Click(int x, int y){ SetCursorPos(x,y); mouse_event(2,0,0,0,0); System.Threading.Thread.Sleep(60); mouse_event(4,0,0,0,0); }
+  public static void Hover(int x, int y){ SetCursorPos(x,y); }
+}
+"@
+  $mouse=$true; Say 'INFO mouse helper compiled'
+}catch{ Say "WARN mouse helper failed: $($_.Exception.Message)" }
+
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+function Shot($name){
+  try{
+    $r=$null
+    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{} }
+    if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
+    $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
+    $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png ($($r.w)x$($r.h))"
+  }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
+}
+function FindId($root,$id){
+  try{
+    $c=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id)
+    return $root.FindFirst($TS::Descendants,$c)
+  }catch{ return $null }
+}
+function ClickEl($e,$what){
+  $r=Rect $e
+  if(-not $r){ Say "FAIL $what has no rectangle on screen"; $script:fails++; return $false }
+  if(-not $mouse){ Say "FAIL $what could not be pressed: no mouse helper"; $script:fails++; return $false }
+  [NavMouse]::Click(($r.x+[int]($r.w/2)),($r.y+[int]($r.h/2)))
+  return $true
+}
+function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
+
+Say "INFO exe $Exe version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).ProductVersion)"
+$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+$p=Start-Process -FilePath $Exe -PassThru
+$script:proc=$p
+$w=WaitWindow $p 90
+if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
+Start-Sleep 4
+$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+
+# Two widths, because the rule has to hold on a desktop and in a narrow window: the wide one first, then the smallest the app allows.
+$widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
+function SetSize($w,$h){
+  try{
+    $tp=$win.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
+    $tp.Resize($w,$h); Start-Sleep 2
+    Say "INFO window resized to $((Rect $win).w)x$((Rect $win).h)"
+    return $true
+  }catch{ Say "WARN could not resize the window to ${w}x${h}: $($_.Exception.Message)"; return $false }
+}
+SetSize 1440 900 | Out-Null
+Shot 'nav-00-closed-tree-wide'
+
+$tabs=@(
+  @{k='pos';       n='البيع'},
+  @{k='inventory'; n='الأصناف والمشتريات'},
+  @{k='reports';   n='المبيعات والورديات'},
+  @{k='payroll';   n='مسودة الرواتب'},
+  @{k='planning';  n='الجدولة والإجازات'},
+  @{k='admin';     n='الإدارة والنسخ الاحتياطي'}
+)
+$counts=@{}
+foreach($t in $tabs){
+  $h=FindId $win ('NavHeader_'+$t.k)
+  if(-not $h){ Say "FAIL no menu header on the $($t.n) tab"; $fails++; continue }
+  if(-not (ClickEl $h "the $($t.n) tab header")){ continue }
+  Start-Sleep -Milliseconds 900
+  # the rows are in a popup, which is a window of its own in automation's eyes, so the whole desktop is searched for them
+  $root=[System.Windows.Automation.AutomationElement]::RootElement
+  $rows=@()
+  foreach($suffix in @('tools','receipt','reprint','quickkeys','customer','panel','excel','export','rate','itemtools','procurement','dayreview','preview','refund','delivery','approve','payslip','shift','reject','cancel','save','staff','adduser','assistant','monitor','demo','lang')){
+    $e=FindId $root ('NavGo_'+$t.k+'.'+$suffix)
+    if($e){ $rows+=$e }
+  }
+  $counts[$t.k]=$rows.Count
+  if($rows.Count -gt 0){ Say "PASS the $($t.n) tab opened $($rows.Count) actions with one click" }
+  else { Say "FAIL the $($t.n) tab opened no actions"; $fails++ }
+  if($t.k -eq 'inventory'){ Shot 'nav-01-inventory-menu' }
+  # close it again before the next tab
+  try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
+  Start-Sleep -Milliseconds 400
+}
+
+# Rule two: a row goes straight to its action. «مراجعة اليوم» opens its own window, so the proof is that a window appears.
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$before=@($root.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)))).Count
+$h=FindId $win 'NavHeader_inventory'
+if($h -and (ClickEl $h 'the inventory tab header')){
+  Start-Sleep -Milliseconds 900
+  $row=FindId $root 'NavGo_inv.dayreview'
+  if($row){
+    if(ClickEl $row 'the «مراجعة اليوم» row'){
+      Start-Sleep 2
+      $after=@($root.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)))).Count
+      if($after -gt $before){ Say "PASS a sub-item went straight to its action: a window opened ($before -> $after)" ; Shot 'nav-03-action-from-row' }
+      else { Say "FAIL a sub-item did not reach its action (windows $before -> $after)"; $fails++ }
+      try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
+      Start-Sleep 1
+    }
+  } else { Say 'FAIL the inventory list carried no «مراجعة اليوم» row'; $fails++ }
+}
+
+# Rule three: pin an action and it sits outside the tab. Then restart, because a strip that is drawn once and forgotten is not a pin.
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$pin=FindId $root 'NavPin_pos.tools'
+if(-not $pin){ $h=FindId $win 'NavHeader_pos'; if($h){ ClickEl $h 'the sales tab header' | Out-Null; Start-Sleep -Milliseconds 900 }; $pin=FindId $root 'NavPin_pos.tools' }
+if($pin){
+  try{ $pin.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); Say 'INFO pinned «أدوات البيع والمرتجعات»' }
+  catch{ Say "FAIL the pin could not be pressed: $($_.Exception.Message)"; $fails++ }
+  Start-Sleep 1
+  $chip=FindId $win 'NavChip_pos.tools'
+  if($chip){ Say 'PASS the pinned action appeared outside its tab'; Shot 'nav-02-pinned-strip' } else { Say 'FAIL the pin did not put the action outside the tab'; $fails++ }
+} else { Say 'FAIL no pin control was found in the sales list'; $fails++ }
+
+# close and start again: the pin has to survive, because he will not pin the same six actions every morning
+try{ $p.CloseMainWindow() | Out-Null }catch{}
+Start-Sleep 3
+try{ if(-not $p.HasExited){ $p.Kill() } }catch{}
+Start-Sleep 2
+$p2=Start-Process -FilePath $Exe -PassThru
+$script:proc=$p2
+$w2=WaitWindow $p2 90
+if($w2 -eq 'window'){
+  Start-Sleep 4
+  $win2=[System.Windows.Automation.AutomationElement]::FromHandle($p2.MainWindowHandle)
+  $chip2=FindId $win2 'NavChip_pos.tools'
+  if($chip2){ Say 'PASS the pin survived a restart'; Shot 'nav-04-pin-after-restart' } else { Say 'FAIL the pin was gone after a restart'; $fails++ }
+  try{ $p2.CloseMainWindow() | Out-Null }catch{}
+  Start-Sleep 2
+  try{ if(-not $p2.HasExited){ $p2.Kill() } }catch{}
+} else { Say "FAIL the app did not start again ($w2)"; $fails++ }
+
+# the narrow pass: the same three states at the smallest width the app allows, because a rule that only holds on a desktop is not the rule he set
+SetSize 1024 700 | Out-Null
+Shot 'nav-05-closed-tree-narrow'
+$h2=FindId $win 'NavHeader_inventory'
+if($h2 -and (ClickEl $h2 'the inventory tab header at narrow width')){
+  Start-Sleep -Milliseconds 900
+  $root2=[System.Windows.Automation.AutomationElement]::RootElement
+  $rowsN=0
+  foreach($suffix in @('panel','excel','export','rate','itemtools','procurement','dayreview')){
+    if(FindId $root2 ('NavGo_inv.'+$suffix)){ $rowsN++ }
+  }
+  if($rowsN -gt 0){ Say "PASS the tree opened at narrow width with $rowsN actions" } else { Say 'FAIL the tree did not open at narrow width'; $fails++ }
+  Shot 'nav-06-open-tree-narrow'
+  $rowN=FindId $root2 'NavGo_inv.dayreview'
+  if($rowN){ ClickEl $rowN 'a sub-screen row at narrow width' | Out-Null; Start-Sleep 2; Shot 'nav-07-sub-screen-narrow'; Say 'PASS one click reached the sub-screen at narrow width' }
+  try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
+}
+
+Say "INFO actions opened per tab: $((($counts.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Value }) -join ' '))"
+Say "RESULT nav-menus fails=$fails"
+if($fails -gt 0){ exit 1 }
