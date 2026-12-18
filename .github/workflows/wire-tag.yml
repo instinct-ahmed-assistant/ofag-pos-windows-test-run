@@ -206,10 +206,12 @@ jobs:
           $out="evidence/last-wire"
           if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $ev="$env:RUNNER_TEMP"
-          Get-ChildItem $ev -Recurse -File -Include *.json,*.jsonl,*.txt,*.log,*.png -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch 'cand|probe|old' } |
-            ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
+          # l512b (Main, 9:40 AM): this walked RUNNER_TEMP with -Include, which matches nothing without a wildcard path, so the record never landed.
+          # It now copies the folder the workflow itself writes, and prints every file it copied so the next failure names the file, not the step.
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'
+          if(Test-Path $ev){
+            Get-ChildItem $ev -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force; "COPIED $($_.Name) $($_.Length)" }
+          } else { "WARN there was no $ev to copy" }
           "release=$env:GITHUB_REF_NAME" | Out-File -FilePath "$out/record.txt" -Encoding utf8
           "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
           Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
