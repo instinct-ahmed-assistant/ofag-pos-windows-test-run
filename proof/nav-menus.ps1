@@ -60,13 +60,26 @@ function ClickEl($e,$what){
 function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
 
 Say "INFO exe $Exe version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).ProductVersion)"
+# The program keeps its own log beside its database, and the navigation installer writes its reason there when it refuses to install. Without it the driver
+# can only say "no menu header", which is the symptom; with it, the evidence carries the sentence the program wrote.
+function CopyAppLog {
+  try{
+    $dir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
+    foreach($f in @('nav.log','scan-log.txt')){
+      $src=Join-Path $dir $f
+      if(Test-Path $src){ Copy-Item $src (Join-Path $OutDir ('app-' + $f)) -Force; Say "COPIED app-$f ($((Get-Item $src).Length) bytes)" }
+      else { Say "INFO the app wrote no $f at $src" }
+    }
+  }catch{ Say "WARN could not copy the app log: $($_.Exception.Message)" }
+}
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
 $p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
 if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
-Start-Sleep 4
+Start-Sleep 6
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+CopyAppLog
 
 # Two widths, because the rule has to hold on a desktop and in a narrow window: the wide one first, then the smallest the app allows.
 $widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
