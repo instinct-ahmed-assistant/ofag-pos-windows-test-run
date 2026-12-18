@@ -172,11 +172,12 @@ Add-Type -Namespace OfagW -Name U -MemberDefinition '[DllImport("user32.dll")] p
 Add-Type -Namespace OfagW -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int cmd);' -ErrorAction SilentlyContinue
 function SetSize($w,$h){
   # a maximised window refuses to change size, and this runner's screen is 1024x768, so the app starts maximised; restore it first, then ask for the size.
-  [OfagW.S]::ShowWindow([IntPtr]$p.MainWindowHandle,9) | Out-Null
+  $hp=[IntPtr]$script:proc.MainWindowHandle
+  [OfagW.S]::ShowWindow($hp,9) | Out-Null
   Start-Sleep -Milliseconds 800
-  [OfagW.U]::MoveWindow([IntPtr]$p.MainWindowHandle,0,0,$w,$h,$true) | Out-Null
+  [OfagW.U]::MoveWindow($hp,0,0,$w,$h,$true) | Out-Null
   Start-Sleep 2
-  $r=Rect $win
+  $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle))
   if([int]$r.w -ne [int]$w -or [int]$r.h -ne [int]$h){ Say "FAIL window is $($r.w)x$($r.h) after asking for ${w}x${h}"; return $false }
   Say "PASS window is ${w}x${h}"
   return $true
@@ -258,14 +259,14 @@ if($w2 -eq 'window'){
   $win2=[System.Windows.Automation.AutomationElement]::FromHandle($p2.MainWindowHandle)
   $chip2=FindId $win2 'NavChip_pos.tools'
   if($chip2){ Say 'PASS the pin survived a restart'; Shot 'nav-04-pin-after-restart' } else { Say 'FAIL the pin was gone after a restart'; $fails++ }
+  # the narrow pass is taken on the instance that is actually running, before it is closed: the old code photographed a window it had already killed.
+  SetSize 1024 700 | Out-Null
+  Shot 'nav-05-closed-tree-narrow'
   try{ $p2.CloseMainWindow() | Out-Null }catch{}
   Start-Sleep 2
   try{ if(-not $p2.HasExited){ $p2.Kill() } }catch{}
 } else { Say "FAIL the app did not start again ($w2)"; $fails++ }
 
-# the narrow pass: the same three states at the smallest width the app allows, because a rule that only holds on a desktop is not the rule he set
-SetSize 1024 700 | Out-Null
-Shot 'nav-05-closed-tree-narrow'
 $h2=FindId $win 'NavHeader_inventory'
 if($h2 -and (ClickEl $h2 'the inventory tab header at narrow width')){
   Start-Sleep -Milliseconds 900
