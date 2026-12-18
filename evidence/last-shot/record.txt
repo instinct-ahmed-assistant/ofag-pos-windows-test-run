@@ -1,10 +1,9 @@
-release=probe-c765948
-run=50239326699
-commit=f938762b6ed586c435ad0e60b4c71dbd8de23c08
-file console.txt 1310
-file first-screen.log 1289
-file fs-01-first-window.png 71715
-file fs-02-trial-notice.png 56636
-file fs-03-first-screen.png 56636
+release=l512e
+run=50245458732
+commit=3a3dce51723ab30bfa7ca2584c43cfd6efba2305
+file console.txt 1313
+file first-screen.log 1292
+file fs-01-first-window.png 71650
+file fs-02-trial-notice.png 56637
+file fs-03-first-screen.png 56637
 file header-diag.txt 238
-file state.json 1119
