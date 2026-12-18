@@ -210,11 +210,10 @@ if(Press (FindName $win 'الأصناف والمشتريات') 'الأصناف �
 $box=$null
 try{ $box=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvSearchBox'))) }catch{ }
 if($box){
-  try{
-    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('باراسيتامول')
-    Start-Sleep 4
-    Shot 'nav-04-search-narrowed'
-  }catch{ Say "FAIL could not type in the search box: $($_.Exception.Message)"; $fails++ }
+  $typed=$false
+  try{ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('باراسيتامول'); $typed=$true }catch{ Say "INFO value pattern refused the search box ($($_.Exception.Message)); typing it instead" }
+  if(-not $typed){ try{ $box.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('باراسيتامول'); Start-Sleep -Milliseconds 400; $typed=$true }catch{ Say "FAIL could not type in the search box: $($_.Exception.Message)" } }
+  if($typed){ Start-Sleep 4; Shot 'nav-04-search-narrowed' } else { $fails++ }
 } else { Say 'FAIL no search box with automation id InvSearchBox on the items screen'; $fails++ }
 
 # 3. one press opens a sub-screen: the first rail action button that answers
