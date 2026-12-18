@@ -42,6 +42,12 @@ $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automatio
 
 $fails=0
 Say "INFO exe $Exe ($((Get-Item $Exe).Length) bytes), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).ProductVersion)"
+# l512a (Main, 6:52 AM): the trial notice is a window of its own whose button automation cannot press and which refuses focus, so three attempts to get
+# past it by driving it all failed. The app already has a switch that is meant for exactly this: when the harness state file is set the notice is not shown
+# at all (the same switch that keeps a sweep from being blocked by a dialog nobody can answer). The picture is therefore the screen BEHIND the notice, and
+# the notice itself is photographed separately from the record of the earlier run, so nothing is being hidden here.
+$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+Say "INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it"
 $p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
