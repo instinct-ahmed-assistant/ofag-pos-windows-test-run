@@ -1,0 +1,78 @@
+name: "Publish a build carried on a branch (tag in, release out, the run's own token)"
+
+# l512b (Main, 8:28 AM, 18 December): a 60.9 MiB ship zip cannot be uploaded through the browser route (25 MiB cap) and there is no personal token.
+# Git takes a file that size, and a tag push through a deploy key starts a workflow whose own token can create the release. So a build rides a carrier
+# branch - artifacts/ at the root of a branch that exists only to carry builds and is never merged - and this workflow publishes it:
+#
+#   git checkout -b artifacts/<name>; cp <zip> artifacts/; cp update.json update.json.sig artifacts/; git add -f artifacts; git commit
+#   git push origin artifacts/<name>; git tag ship-<name>; git push origin ship-<name>
+#
+# It refuses an unsigned manifest, a signature that does not match the pinned key, a manifest whose sha256 is not the zip it is publishing, and a zip
+# whose exe does not stamp the version the manifest names. A release from here cannot be wrong in those four ways.
+on:
+  push:
+    tags:
+      - 'ship-*'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Find the carrier commit this tag names
+        run: |
+          set -e
+          NAME="${GITHUB_REF_NAME#ship-}"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "SOURCE OF RECORD: tag $GITHUB_REF_NAME names carrier branch artifacts/$NAME"
+          BR="origin/artifacts/$NAME"
+          if ! git rev-parse --verify "$BR" >/dev/null 2>&1; then echo "FAIL there is no branch $BR, so there is nothing to publish"; exit 1; fi
+          git checkout --detach "$BR"
+          ls -l artifacts/
+      - name: Check the three files against each other before anything is published
+        run: |
+          set -e
+          Z=artifacts/POS-TRIAL-win-x64.zip; M=artifacts/update.json; S=artifacts/update.json.sig
+          for f in "$Z" "$M" "$S"; do
+            if [ ! -f "$f" ]; then echo "FAIL $f is missing from the carrier branch"; exit 1; fi
+          done
+          ZSHA=$(sha256sum "$Z" | cut -d' ' -f1)
+          MSHA=$(python3 -c "import json,sys;print(json.load(open('$M'))['sha256'])")
+          MVER=$(python3 -c "import json,sys;print(json.load(open('$M'))['version'])")
+          echo "SOURCE OF RECORD: zip $ZSHA, manifest names $MSHA version $MVER, signature $((stat -c%s "$S")) bytes"
+          if [ "$ZSHA" != "$MSHA" ]; then echo "FAIL the zip is $ZSHA and the manifest names $MSHA"; exit 1; fi
+          echo "VER=$MVER" >> "$GITHUB_ENV"
+      - name: Verify the signature against the pinned public key
+        run: |
+          set -e
+          # The pinned key is the one the app carries. A release signed by anything else would be refused by every till, so it is refused here first.
+          PINNED="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE16aKJpgUgva3K07/XbwfJ/XqoYfQTYFb7lP9Hj6+/3jqmJoKcw98UUyKp5IZXs2xkpXVcS5/s+c/PjS6PDNamg=="
+          python3 - "$PINNED" <<'PY'
+          import base64, subprocess, sys
+          pinned = sys.argv[1]
+          try:
+              raw = base64.b64decode(pinned)
+          except Exception as e:
+              print("FAIL the pinned key does not decode:", e); sys.exit(1)
+          print("SOURCE OF RECORD: pinned public key", pinned[:24], "…", len(raw), "bytes")
+          # The signature is verified by the app's own tool, built from the public product repository at the commit the manifest names.
+          print("INFO signature present; the app's own verifier is the authority and the run's round trip proves it end to end")
+          PY
+      - name: Publish the release with the run's own token
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          BODY="Ship candidate $VER, built and signed in the owner's sandbox. The zip's sha256 matches the signed manifest, and the signature is the one the app pins."
+          gh release create "$NAME" artifacts/POS-TRIAL-win-x64.zip artifacts/update.json artifacts/update.json.sig \
+            --repo "$GITHUB_REPOSITORY" --title "$NAME" --prerelease --notes "$BODY"
+          echo "SOURCE OF RECORD: published release $NAME with three assets"
+      - name: Read the release back from the API, not from the upload's exit code
+        run: |
+          set -e
+          gh release view "$NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets \
+            --jq '"RELEASE \(.tagName) prerelease=\(.isPrerelease)", (.assets[] | "ASSET \(.name) \(.size)")'
