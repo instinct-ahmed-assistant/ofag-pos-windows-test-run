@@ -160,6 +160,31 @@ function CopyAppLog {
 
 # l512c (Main, 18:53): this program does not show its tabs until an owner account exists, so every driver signs in first, exactly as a person would. The first
 # run found this the hard way: the drivers looked for tab menus on a screen that had no tabs yet and reported eight failures that all meant "nobody has signed in".
+
+# l513e (Main, 01:42): when a wait fails the driver says what is actually on screen. Three runs were spent guessing whether an element was missing,
+# renamed or behind a dialog; this writes the ids and names it can see into the evidence folder, so the next failure answers that in one line.
+function DumpUi($win,$why){
+  try{
+    $lines=@("why: $why")
+    try{ $lines += "window title: " + $win.Current.Name }catch{ }
+    $all=@($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+    $lines += "controls: $($all.Count)"
+    foreach($e in $all){
+      try{
+        $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName
+        if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) }
+      }catch{ }
+    }
+    # every top-level window as well, so a modal dialog is visible even when the main window has no such control
+    try{
+      $tops=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))
+      foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ } }
+    }catch{ }
+    $lines | Out-File -FilePath (Join-Path $OutDir 'ui-dump.txt') -Encoding utf8
+    Say "COPIED ui-dump.txt ($($lines.Count) lines)"
+  }catch{ Say "WARN could not dump the screen: $($_.Exception.Message)" }
+}
+
 function SignIn($win){
   $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))
   Say "INFO sign-in: $($edits.Count) text field(s) on the first screen"
@@ -170,15 +195,18 @@ function SignIn($win){
   $btn=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginButton')))
   if(-not $btn){ Say 'FAIL no login button with automation id LoginButton'; return $false }
   try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO pressed the login button' }catch{ Say "FAIL could not press the login button: $($_.Exception.Message)"; return $false }
-  # the catalogue import runs after sign-in and takes a while on 6,119 products, so the wait is generous and it says what it is waiting for
-  $end=(Get-Date).AddSeconds(120)
+  # l513e (Main, 01:42): poll for the marker that means the sales screen is ready, and stop the moment it exists. The app refreshes the whole shelf in
+  # under two seconds, so a wait of a minute and a half is the wrong condition, not a slow program - and when it fails the driver says what it saw.
+  $end=(Get-Date).AddSeconds(45)
   do{
-    Start-Sleep -Seconds 2
-    # every wait names a control that exists at the width the runner actually has: the sales cart is on screen in both layouts, a menu header is not.
-    $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
-    if($cart){ Say 'PASS signed in: the sales screen is on screen'; return $true }
+    try{
+      $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
+      if($cart){ Say 'PASS signed in: the sales screen is ready'; return $true }
+    }catch{ }
+    Start-Sleep -Milliseconds 500
   }while((Get-Date) -lt $end)
-  Say 'FAIL signed in but the tab strip never appeared'
+  Say 'FAIL expected the sales screen (CartGrid) within 45 seconds and it is not there'
+  DumpUi $win 'the sales screen never became ready after pressing the login button'
   return $false
 }
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
