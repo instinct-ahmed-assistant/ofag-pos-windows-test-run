@@ -16,7 +16,9 @@ on:
       - 'wire-*'
 
 permissions:
-  contents: read
+  # l512b (Main, 9:51 AM): this file was copied from the manual capture, which only reads. The step that commits the record needs write, and with
+  # contents: read its push was refused - which is why a green capture kept producing no record and the commit step looked like it had "succeeded".
+  contents: write
 
 jobs:
   wire:
