@@ -77,6 +77,8 @@ jobs:
           foreach($f in @('first-screen.log','header-diag.txt','console.txt')){
             if(Test-Path (Join-Path $ev $f)){ Copy-Item (Join-Path $ev $f) (Join-Path $out $f) -Force }
           }
+          # the pictures too: they are a few tens of kilobytes each and they are the thing main has to look at
+          Get-ChildItem $ev -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
           "release=$env:RELEASE" | Out-File -FilePath "$out/record.txt" -Encoding utf8
           "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
           "commit=$env:GITHUB_SHA" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
