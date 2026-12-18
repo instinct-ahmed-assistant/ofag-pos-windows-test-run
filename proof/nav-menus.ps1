@@ -229,15 +229,17 @@ function FindId($root,$id){
   }
   return $null
 }
-$railActions=@('NavAction_nav.salestools','NavAction_nav.stocktake','NavAction_nav.procurement','NavAction_nav.insurance','NavAction_nav.ops')
-foreach($nm in $railActions){
+$pressed=$false
+foreach($nm in @('NavAction_nav.salestools','NavAction_nav.stocktake','NavAction_nav.procurement','NavAction_nav.insurance','NavAction_nav.ops')){
   $el=FindId $win $nm
   if(-not $el){ continue }
-  if(Press $el $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "PASS one press opened: $nm"; $pressed=$true; break }
-}
-if($pressed){ } else { foreach($nm in @('__none__')){
-  $b=FindName $win $nm
-  if($b){ if(Press $b $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "INFO one press opened: $nm"; $pressed=$true; break } }
+  if(Press $el $nm){
+    Start-Sleep 3
+    Shot 'nav-02-one-click-action'
+    Say "PASS one press opened: $nm"
+    $pressed=$true
+    break
+  }
 }
 if(-not $pressed){ Say 'FAIL no rail action button answered a press'; $fails++ }
 try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }catch{}
