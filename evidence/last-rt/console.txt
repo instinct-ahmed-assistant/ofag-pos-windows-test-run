@@ -1,0 +1,8 @@
+ParserError: D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\native-run\round-trip-hookless.ps1:85
+Line |
+  85 |  … IL the offer does not name the candidate version $NewVersion: [$offer …
+     |                                                     ~~~~~~~~~~~~
+     | Variable reference is not valid. ':' was not followed by a valid variable name character. Consider using ${} to
+     | delimit the name.
+
+
