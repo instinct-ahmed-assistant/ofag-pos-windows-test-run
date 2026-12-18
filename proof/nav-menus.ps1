@@ -47,7 +47,7 @@ function Shot($name){
   # l512g (Main, 19:47): the picture is the WINDOW's own surface, so a window larger than the desktop is photographed whole instead of being cropped to the screen.
   try{
     $script:proc.Refresh()
-    if(-not $script:proc.Responding){ Say "WARN screenshot $name skipped: the window is not responding, and a picture of a hung window proves nothing"; return }
+    if(-not $script:proc.Responding){ Say "WARN screenshot $name skipped: the window is not responding, and a picture of a hung window proves nothing"; CopyAppLog; return }
     $h=[IntPtr]$script:proc.MainWindowHandle
     $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($h))
     $bmp=New-Object System.Drawing.Bitmap ([int]$r.w),([int]$r.h)
@@ -220,6 +220,8 @@ Press (FindName $win 'البيع') 'البيع' | Out-Null
 Start-Sleep 3
 Shot 'nav-03-stock-grid'
 
+# the log that matters is the one written AFTER the screen was pressed, so it is copied again here and again on the way out
+CopyAppLog
 Say "RESULT nav-menus fails=$fails"
 try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if(-not $p.HasExited){ $p.Kill() } }catch{}
 exit $(if($fails -gt 0){1}else{0})
