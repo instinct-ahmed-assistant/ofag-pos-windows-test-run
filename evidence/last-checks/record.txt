@@ -1,0 +1,9 @@
+release=l512e
+run=50245127504
+commit=29cdbedf002079473c907bb8a71a8ec61738db66
+file hooks-absent.log 1333
+file sc-01-started.png 193929
+file selfcontained.log 2816
+file stages.txt 43
+file state.json.cmd 10
+file VERDICT.txt 24

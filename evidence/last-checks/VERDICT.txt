@@ -1,0 +1,1 @@
+VERDICT PASSED fails=0

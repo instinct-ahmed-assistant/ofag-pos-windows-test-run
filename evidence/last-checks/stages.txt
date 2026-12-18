@@ -1,0 +1,2 @@
+hooks-absent exit=0
+selfcontained exit=0

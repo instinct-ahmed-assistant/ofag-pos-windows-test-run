@@ -1,0 +1,14 @@
+07:05:12 INFO starting the shipped build with the test channel on and the data-folder override pointed at D:\a\_temp\evidence-checks\would-be-second-till
+07:05:14 CHECK the shipped build started: window
+07:05:34 INFO control verb (about) on a build with no harness: []
+07:05:34 PASS the app drew its window and the control verb answered nothing, so the state channel is not in these bytes at all
+07:05:42 INFO a verb that cannot exist answered: []
+07:05:42 PASS on these bytes a verb that cannot exist answers nothing, which is the same answer every hook got
+07:05:51 PASS the shipped build has no 'datadir' hook and no channel to refuse it: nothing answered
+07:05:59 PASS the shipped build has no 'session' hook and no channel to refuse it: nothing answered
+07:06:07 PASS the shipped build has no 'figures' hook and no channel to refuse it: nothing answered
+07:06:08 PASS the exe does not carry the literal 'OFAG_TRIAL_BASE' in any encoding, so the override cannot be read by this build
+07:06:08 PASS the exe does not carry the literal 'datadir' in any encoding, so the override cannot be read by this build
+07:06:08 INFO files the shipped build created under the override folder: 0
+07:06:08 PASS the shipped build ignored the data-folder override: nothing was created where it pointed
+07:06:08 VERDICT PASSED fails=0
