@@ -57,6 +57,51 @@ function ClickEl($e,$what){
   [NavMouse]::Click(($r.x+[int]($r.w/2)),($r.y+[int]($r.h/2)))
   return $true
 }
+
+# l512f (Main, 19:20): the app clamps its window into the screen's work area, so a 1024x768 runner can never show the wide layout and asking the window to be
+# 1440x900 was answered by the program itself, not by Windows. The runner's display is now set to a size that holds the wide layout BEFORE the app starts, so the
+# wide proof is a real wide proof; if the display cannot be changed the driver says so and stops instead of photographing a width it did not prove.
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class OfagDisplay {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+    public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+    public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+    public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+    public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+    public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+}
+"@
+function SetScreen($minW,$minH){
+  $dm = New-Object OfagDisplay+DEVMODE
+  $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+  $bestW = 0; $bestH = 0; $bestBpp = 0; $bestHz = 0; $i = 0
+  while ([OfagDisplay]::EnumDisplaySettings($null, $i, [ref]$dm)) {
+    if ($dm.dmPelsWidth -ge $minW -and $dm.dmPelsHeight -ge $minH -and $dm.dmBitsPerPel -ge 32) {
+      if ($bestW -eq 0 -or ($dm.dmPelsWidth + $dm.dmPelsHeight) -lt ($bestW + $bestH)) { $bestW = $dm.dmPelsWidth; $bestH = $dm.dmPelsHeight; $bestBpp = $dm.dmBitsPerPel; $bestHz = $dm.dmDisplayFrequency }
+    }
+    $i++
+  }
+  if ($bestW -eq 0) { Say "FAIL the display offers no mode at or above ${minW}x${minH}"; return $false }
+  $mode = New-Object OfagDisplay+DEVMODE
+  $mode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
+  $mode.dmPelsWidth = $bestW; $mode.dmPelsHeight = $bestH; $mode.dmBitsPerPel = $bestBpp; $mode.dmDisplayFrequency = $bestHz
+  $mode.dmFields = 0x80000 -bor 0x100000 -bor 0x400000 -bor 0x400000
+  $rc = [OfagDisplay]::ChangeDisplaySettings([ref]$mode, 0)
+  Start-Sleep 2
+  if ($rc -ne 0) { Say "FAIL changing the display to ${bestW}x${bestH} returned $rc"; return $false }
+  Say "PASS display is ${bestW}x${bestH}"
+  return $true
+}
+
 function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
 
 Say "INFO exe $Exe version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe)).ProductVersion)"
@@ -96,6 +141,7 @@ function SignIn($win){
   return $false
 }
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+if(-not (SetScreen 1440 900)){ Say 'RESULT nav-menus fails=1 (the display cannot hold the wide layout, so no wide proof was taken)'; exit 1 }
 $p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
