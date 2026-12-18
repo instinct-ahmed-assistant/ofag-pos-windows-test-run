@@ -82,7 +82,7 @@ try{ $offerText=[string]$offer.Current.Name }catch{}
 Say "OFFER button text=[$offerText]"
 Shot 'rt-03-offer'
 if($offerText -and $offerText -match '1\.0\.'){ Say "PASS the offer names the version it will install: [$offerText]" } else { Say "FAIL the offer carries no version a person can read: [$offerText]"; $fails++ }
-if($offerText -and $offerText.Contains($NewVersion.Split('+')[0])){ Say "PASS the offer names the candidate's own version ($NewVersion)" } else { Say "FAIL the offer does not name the candidate version $NewVersion: [$offerText]"; $fails++ }
+if($offerText -and $offerText.Contains($NewVersion.Split('+')[0])){ Say "PASS the offer names the candidate's own version ($NewVersion)" } else { Say "FAIL the offer does not name the candidate version ${NewVersion}: [$offerText]"; $fails++ }
 
 # 4. press it, and let the download, the signature check and the staging happen
 Say "STAGE press the offer"
