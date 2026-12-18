@@ -40,6 +40,7 @@ $script:proc=$p
 if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT purchase-scan fails=1'; exit 1 }
 Start-Sleep 4
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button
@@ -63,6 +64,25 @@ foreach($w in $root.FindAll($TS::Children,$proc)){ $g=FindId $w 'DraftGrid'; if(
 $rowCount=-1
 if($grids.Count -gt 0){
   try{ $rows=$grids[0].FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))); $rowCount=$rows.Count }catch{}
+}
+
+# l512c (Main, 18:53): this program does not show its tabs until an owner account exists, so every driver signs in first, exactly as a person would. The first
+# run found this the hard way: the drivers looked for tab menus on a screen that had no tabs yet and reported eight failures that all meant "nobody has signed in".
+function SignIn($win){
+  $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))
+  Say "INFO sign-in: $($edits.Count) text field(s) on the first screen"
+  if($edits.Count -lt 2){ Say 'FAIL the first screen has no user and password fields'; return $false }
+  try{ $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ Say "WARN could not fill the user: $($_.Exception.Message)" }
+  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL could not fill the password: $($_.Exception.Message)"; return $false }
+  # the catalogue import runs after sign-in and takes a while on 6,119 products, so the wait is generous and it says what it is waiting for
+  $end=(Get-Date).AddSeconds(120)
+  do{
+    Start-Sleep -Seconds 2
+    $hdr=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'NavHeader_pos')))
+    if($hdr){ Say 'PASS signed in: the tab strip is on screen'; return $true }
+  }while((Get-Date) -lt $end)
+  Say 'FAIL signed in but the tab strip never appeared'
+  return $false
 }
 Say "INFO rows in the draft grid after the known barcode: $rowCount"
 
