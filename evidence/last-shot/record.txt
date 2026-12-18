@@ -1,0 +1,10 @@
+release=probe-b962f58
+run=50233861728
+commit=8ed7c848c774be418a440221c4ac69b55fb5f29b
+file console.txt 1068
+file first-screen.log 1047
+file fs-01-first-window.png 75205
+file fs-02-trial-notice.png 60311
+file fs-03-first-screen.png 60311
+file header-diag.txt 36
+file state.json 1119

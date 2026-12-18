@@ -1,0 +1,14 @@
+pwsh 7.6.11
+05:40:03 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (239616 bytes), version 1.0.232.12801+b962f58bfcebf346d88c2550f4ee941d055d0088
+05:40:03 INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it
+05:40:11 CHECK the app drew a window: window
+05:40:15 SCREENSHOT fs-01-first-window.png (1024x768 at 0,0)
+05:40:15 DIAG window [[TRIAL DATA] One For All Good | Pharmacy Pilot] handle=131628 rect=1024x728
+05:40:16 SCREENSHOT fs-02-trial-notice.png (1024x728 at 0,0)
+05:40:17 INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [[TRIAL DATA] One For All Good | Pharmacy Pilot]
+05:40:21 PASS photographing [[TRIAL DATA] One For All Good | Pharmacy Pilot] at 1024x728
+05:40:21 SCREENSHOT fs-03-first-screen.png (1024x728 at 0,0)
+05:40:21 DIAG the build wrote header-diag.txt; copied into the evidence
+05:40:21 HEADERDIAG 05:40:11 header-diag handler-enter
+05:40:21 RESULT first-screen fails=0
+exit=0
