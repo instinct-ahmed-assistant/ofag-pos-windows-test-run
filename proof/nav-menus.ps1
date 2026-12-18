@@ -46,6 +46,8 @@ public class OfagCap {
 function Shot($name){
   # l512g (Main, 19:47): the picture is the WINDOW's own surface, so a window larger than the desktop is photographed whole instead of being cropped to the screen.
   try{
+    $script:proc.Refresh()
+    if(-not $script:proc.Responding){ Say "WARN screenshot $name skipped: the window is not responding, and a picture of a hung window proves nothing"; return }
     $h=[IntPtr]$script:proc.MainWindowHandle
     $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($h))
     $bmp=New-Object System.Drawing.Bitmap ([int]$r.w),([int]$r.h)
@@ -157,6 +159,7 @@ function SignIn($win){
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
 # l512i (Main, 20:18): the wide picture is off the list for tonight. The runner is 1024x768 and the rail is the layout it really has, so this proves the
 # navigation at that width, names each picture for what it shows, and leaves the wide layout on the unproved list where it belongs.
+$script:deadline=(Get-Date).AddMinutes(10)
 $p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
@@ -171,7 +174,7 @@ Say "INFO window is $((Rect $win).w)x$((Rect $win).h) on a $([System.Windows.For
 
 function FindName($root,$name){
   # the app is busy importing when the driver first looks, and a UI Automation call that times out is a busy program, not a missing control.
-  for($i=0;$i -lt 30;$i++){
+  for($i=0;$i -lt 10;$i++){
     try{
       $c=New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty,$name)
       $e=$root.FindFirst($TS::Descendants,$c)
@@ -182,6 +185,7 @@ function FindName($root,$name){
   return $null
 }
 function Press($el,$what){
+  if((Get-Date) -gt $script:deadline){ Say "FAIL the navigation pass ran past its ten-minute limit at $what"; exit 1 }
   if(-not $el){ Say "FAIL nothing named $what on screen"; return $false }
   try{
     $ip=$el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern); $ip.Select(); return $true

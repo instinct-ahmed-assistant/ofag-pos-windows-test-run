@@ -80,6 +80,7 @@ jobs:
           "SOURCE OF RECORD: catalogue seed $($meta.sha256) $($meta.bytes) bytes placed beside the exe"
       - name: Prove the navigation at both widths
         shell: pwsh
+        timeout-minutes: 12
         run: |
           $ev="$env:RUNNER_TEMP/evidence-nav"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/nav-menus.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
@@ -88,6 +89,7 @@ jobs:
           if (-not (Test-Path "$ev/nav.log") -or -not (Select-String -Path "$ev/nav.log" -Pattern '^RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - name: Prove the pack picker
         shell: pwsh
+        timeout-minutes: 12
         run: |
           $ev="$env:RUNNER_TEMP/evidence-picker"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/pack-picker.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
@@ -96,6 +98,7 @@ jobs:
           if (-not (Test-Path "$ev/pack-picker.log") -or -not (Select-String -Path "$ev/pack-picker.log" -Pattern '^RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - name: Prove the purchase scan box
         shell: pwsh
+        timeout-minutes: 12
         run: |
           $ev="$env:RUNNER_TEMP/evidence-scan"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/purchase-scan.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
