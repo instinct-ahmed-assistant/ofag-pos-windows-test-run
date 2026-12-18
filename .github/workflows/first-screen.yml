@@ -1,0 +1,48 @@
+name: "First screen: a picture of what a new owner sees before he types anything (manual, synthetic data only)"
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to photograph'
+        required: true
+      zip_sha:
+        description: 'sha256 of POS-TRIAL-win-x64.zip on that release'
+        required: true
+permissions:
+  contents: read
+jobs:
+  shot:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the build and check its bytes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/${{ inputs.tag }}/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: tag ${{ inputs.tag }}, zip sha256 $zsha, expected ${{ inputs.zip_sha }}"
+          if($zsha -ne '${{ inputs.zip_sha }}'.ToLower()){ Write-Host "FAIL the zip is $zsha, not the pin"; exit 1 }
+          Expand-Archive ./POS-TRIAL-win-x64.zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          $esha=(Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: exe $esha, version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Start it, dismiss the trial notice, photograph the first screen
+        shell: pwsh
+        run: ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir "$env:RUNNER_TEMP/evidence-first"
+      - name: Artifact path check before upload
+        if: always()
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          if(-not (Test-Path $ev)){ Write-Host 'ARTIFACT CHECK: the evidence directory does not exist'; exit 0 }
+          Get-ChildItem $ev | ForEach-Object { "ARTIFACT $($_.Name) $($_.Length)" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-screen
+          path: ${{ runner.temp }}/evidence-first
+          retention-days: 3
