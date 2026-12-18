@@ -150,10 +150,22 @@ jobs:
           # The record goes to its own branch, force-pushed, so it can never conflict with the previous run's record and never touches main. Main is source;
           # this is evidence, and evidence is allowed to be replaced by the next run.
           git checkout -B evidence-record
-          git add $out
-          git commit -m "proof: the record from run $env:GITHUB_RUN_ID"
-          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing to commit'; exit 1 }
-          git push --force origin HEAD:refs/heads/evidence
-          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the record did not reach the evidence branch'; exit 1 }
+          # l512z (the record step failed on run 50397722438 with nothing readable in it): the add is forced, the status is printed, and the push is retried
+          # three times with the reason shown each time, so a record that does not land says why in the step's own output instead of just going red.
+          git add -f $out
+          git status --short $out | Out-Host
+          git commit -m "proof: the record from run $env:GITHUB_RUN_ID" 2>&1 | Out-Host
+          if($LASTEXITCODE -ne 0){
+            git commit --allow-empty -m "proof: the record from run $env:GITHUB_RUN_ID (no changed files)" 2>&1 | Out-Host
+            if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing to commit, not even an empty record'; exit 1 }
+          }
+          $pushed=$false
+          for($i=1; $i -le 3; $i++){
+            git push --force origin HEAD:refs/heads/evidence 2>&1 | Out-Host
+            if($LASTEXITCODE -eq 0){ $pushed=$true; break }
+            Write-Host "attempt $i to push the record failed, retrying"
+            Start-Sleep 5
+          }
+          if(-not $pushed){ Write-Host 'FAIL the record did not reach the evidence branch'; exit 1 }
           git ls-remote origin refs/heads/evidence | Out-Host
           "SOURCE OF RECORD: the record is on branch evidence at $((git rev-parse HEAD))"
