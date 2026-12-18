@@ -60,9 +60,18 @@ jobs:
                            | select(contains("TRIAL-candidate-win-x64"))
                            | select(. != "POS-TRIAL-win-x64.zip")][0] // empty' /tmp/rel.json)
           if [ -z "$hashed" ]; then
-            names=$(jq -r '[.assets[].name] | join(", ")' /tmp/rel.json)
-            echo "::error::$tag carries no hashed candidate zip (assets found: ${names:-none}), so there is nothing here to verify. An empty asset list is not a pass: it is either a release read before its upload or a release that never got one, and both need a person to look."
-            exit 1
+            # l512b (Main, 10:00 AM): the carrier path publishes the fixed name only, because putting the same 60 MB on the release twice to satisfy an
+            # older naming convention is the wrong trade. A release that carries the fixed name is exactly what the download link downloads, so that is
+            # the asset verified here. A release with no assets at all is still a failure: an empty list is either a release read before its upload or one
+            # that never got an asset, and both need a person to look.
+            if jq -e '[.assets[].name] | index("POS-TRIAL-win-x64.zip")' /tmp/rel.json >/dev/null; then
+              hashed="POS-TRIAL-win-x64.zip"
+              echo "INFO $tag carries the fixed name only; it is the asset the link downloads, so it is the asset this check verifies"
+            else
+              names=$(jq -r '[.assets[].name] | join(", ")' /tmp/rel.json)
+              echo "::error::$tag carries no zip this check can verify (assets found: ${names:-none}). An empty asset list is not a pass: it is either a release read before its upload or a release that never got one, and both need a person to look."
+              exit 1
+            fi
           fi
           echo "hashed=$hashed" >> "$GITHUB_OUTPUT"
           echo "candidate asset: $hashed"
