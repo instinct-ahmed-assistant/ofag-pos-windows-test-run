@@ -49,6 +49,28 @@ function SignIn($win){
   return $false
 }
 
+
+# l513a (the picture at proof-31e25fc): right after the catalogue arrives the program asks one question in a modal dialog - «الكاتالوج جاهز - اختار» - with
+# two buttons, start a fresh trial with the catalogue or keep my data as it is. A driver that does not answer it scans into a window that is waiting for an
+# answer, which is exactly why the picker proof looked like a broken picker. This answers it the way a person would: keep my data.
+function AnswerCatalogDialog($seconds){
+  $end=(Get-Date).AddSeconds($seconds)
+  do{
+    try{
+      $root=[System.Windows.Automation.AutomationElement]::RootElement
+      $c=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CatalogKeepMine')
+      $b=$root.FindFirst($TS::Descendants,$c)
+      if($b){
+        try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
+        catch{ Say "FAIL could not press the catalogue dialog's keep button: $($_.Exception.Message)"; return $false }
+      }
+    }catch{ }
+    Start-Sleep -Milliseconds 800
+  }while((Get-Date) -lt $end)
+  Say 'INFO no catalogue dialog appeared'
+  return $true
+}
+
 function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
 
 $barcode='6221113514800'
@@ -61,6 +83,7 @@ if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; S
 Start-Sleep 4
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
+AnswerCatalogDialog 25 | Out-Null
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button
