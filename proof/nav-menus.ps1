@@ -103,15 +103,18 @@ CopyAppLog
 
 # Two widths, because the rule has to hold on a desktop and in a narrow window: the wide one first, then the smallest the app allows.
 $widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
+# l512d (Main, 19:09): the automation resize pattern is unsupported on this window, and a proof that quietly ran at the width it could reach proved nothing about
+# the wide layout he will use on a till. This asks Windows itself for the size and then FAILS if the window is not that size, so a width is either proved or named as not proved.
+Add-Type -Namespace OfagW -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool repaint);' -ErrorAction SilentlyContinue
 function SetSize($w,$h){
-  try{
-    $tp=$win.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
-    $tp.Resize($w,$h); Start-Sleep 2
-    Say "INFO window resized to $((Rect $win).w)x$((Rect $win).h)"
-    return $true
-  }catch{ Say "WARN could not resize the window to ${w}x${h}: $($_.Exception.Message)"; return $false }
+  [OfagW.U]::MoveWindow([IntPtr]$p.MainWindowHandle,0,0,$w,$h,$true) | Out-Null
+  Start-Sleep 2
+  $r=Rect $win
+  if([int]$r.w -ne [int]$w -or [int]$r.h -ne [int]$h){ Say "FAIL window is $($r.w)x$($r.h) after asking for ${w}x${h}"; return $false }
+  Say "PASS window is ${w}x${h}"
+  return $true
 }
-SetSize 1440 900 | Out-Null
+if(-not (SetSize 1440 900)){ Say 'RESULT nav-menus fails=1 (the wide width could not be set, so nothing below is a wide-layout proof)'; exit 1 }
 Shot 'nav-00-closed-tree-wide'
 
 $tabs=@(
