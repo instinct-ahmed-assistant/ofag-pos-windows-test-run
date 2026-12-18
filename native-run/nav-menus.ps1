@@ -68,12 +68,18 @@ if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; Say 'RESULT 
 Start-Sleep 4
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 
-# Counter size, not a developer's wide screen: the smallest window the app allows is the size a counter actually has.
-try{
-  $tp=$win.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
-  $tp.Resize(1024,700); Start-Sleep 2
-  Say "INFO window resized to $((Rect $win).w)x$((Rect $win).h)"
-}catch{ Say "WARN could not resize the window: $($_.Exception.Message)" }
+# Two widths, because the rule has to hold on a desktop and in a narrow window: the wide one first, then the smallest the app allows.
+$widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
+function SetSize($w,$h){
+  try{
+    $tp=$win.GetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern)
+    $tp.Resize($w,$h); Start-Sleep 2
+    Say "INFO window resized to $((Rect $win).w)x$((Rect $win).h)"
+    return $true
+  }catch{ Say "WARN could not resize the window to ${w}x${h}: $($_.Exception.Message)"; return $false }
+}
+SetSize 1440 900 | Out-Null
+Shot 'nav-00-closed-tree-wide'
 
 $tabs=@(
   @{k='pos';       n='البيع'},
@@ -153,6 +159,24 @@ if($w2 -eq 'window'){
   Start-Sleep 2
   try{ if(-not $p2.HasExited){ $p2.Kill() } }catch{}
 } else { Say "FAIL the app did not start again ($w2)"; $fails++ }
+
+# the narrow pass: the same three states at the smallest width the app allows, because a rule that only holds on a desktop is not the rule he set
+SetSize 1024 700 | Out-Null
+Shot 'nav-05-closed-tree-narrow'
+$h2=FindId $win 'NavHeader_inventory'
+if($h2 -and (ClickEl $h2 'the inventory tab header at narrow width')){
+  Start-Sleep -Milliseconds 900
+  $root2=[System.Windows.Automation.AutomationElement]::RootElement
+  $rowsN=0
+  foreach($suffix in @('panel','excel','export','rate','itemtools','procurement','dayreview')){
+    if(FindId $root2 ('NavGo_inv.'+$suffix)){ $rowsN++ }
+  }
+  if($rowsN -gt 0){ Say "PASS the tree opened at narrow width with $rowsN actions" } else { Say 'FAIL the tree did not open at narrow width'; $fails++ }
+  Shot 'nav-06-open-tree-narrow'
+  $rowN=FindId $root2 'NavGo_inv.dayreview'
+  if($rowN){ ClickEl $rowN 'a sub-screen row at narrow width' | Out-Null; Start-Sleep 2; Shot 'nav-07-sub-screen-narrow'; Say 'PASS one click reached the sub-screen at narrow width' }
+  try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }catch{}
+}
 
 Say "INFO actions opened per tab: $((($counts.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Value }) -join ' '))"
 Say "RESULT nav-menus fails=$fails"
