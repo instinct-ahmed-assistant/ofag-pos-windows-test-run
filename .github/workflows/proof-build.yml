@@ -33,21 +33,32 @@ jobs:
           $ErrorActionPreference='Stop'
           Expand-Archive -Path proof/source.zip -DestinationPath src -Force
           Get-ChildItem src | Select-Object -First 12 | ForEach-Object { $_.Name }
-      - name: Build the native package
+      - name: Point the package source at the local feed
         shell: pwsh
         run: |
+          # The product tree's nuget.config names an absolute Linux path for the local feed, which is right on the machine that builds it by hand and wrong
+          # anywhere else. The runner writes a relative one, so the same commands work on any machine.
           $ErrorActionPreference='Stop'
-          New-Item -ItemType Directory -Force -Path src\localfeed | Out-Null
-          dotnet pack src\nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o src\localfeed
+          $cfg = '<configuration><packageSources><add key="local" value="localfeed" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+          Set-Content -Path src/nuget.config -Value $cfg -Encoding utf8
+          Get-Content src/nuget.config
+      - name: Build the native package
+        shell: pwsh
+        working-directory: src
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path localfeed | Out-Null
+          dotnet pack nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o localfeed
           if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
       - name: Publish win-x64, self-contained, TRIAL only
         shell: pwsh
+        working-directory: src
         run: |
           $ErrorActionPreference='Stop'
-          dotnet publish src\src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
-            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -o pub
+          dotnet publish src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -o $env:GITHUB_WORKSPACE\pub
           if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the publish failed'; exit 1 }
-          $exe=(Get-ChildItem pub -Filter *.exe | Select-Object -First 1).FullName
+          $exe=(Get-ChildItem "$env:GITHUB_WORKSPACE\pub" -Filter *.exe | Select-Object -First 1).FullName
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) size $((Get-Item $exe).Length) version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
       - name: Fetch the catalogue seed beside the exe
