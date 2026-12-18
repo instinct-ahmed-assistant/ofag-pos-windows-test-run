@@ -52,7 +52,9 @@ jobs:
         run: |
           Write-Host 'STAGE round-trip-hookless'
           $ev="$env:RUNNER_TEMP/evidence-rt"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
-          & ./native-run/round-trip-hookless.ps1 -OldZip ./old.zip -OldZipSha $env:OLDSHA -NewExeSha $env:NEWEXE -NewVersion $env:NEWVER -ManifestUrl $env:MANIFEST -OutDir $ev -OldVersion '1.0.226.12074'
+          # l512b (Main, 9:24 AM): a run that dies before the driver says anything leaves nothing to read, and the job log needs a token. The console of
+          # this step is kept with the evidence, so the next failure names itself.
+          try { & ./native-run/round-trip-hookless.ps1 -OldZip ./old.zip -OldZipSha $env:OLDSHA -NewExeSha $env:NEWEXE -NewVersion $env:NEWVER -ManifestUrl $env:MANIFEST -OutDir $ev -OldVersion '1.0.226.12074' 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
           "round-trip exit=$LASTEXITCODE" | Out-File "$ev/stages.txt" -Encoding utf8
       - name: Commit the record where it can be read without a token
         if: always()
@@ -60,6 +62,8 @@ jobs:
         shell: pwsh
         run: |
           $ev="$env:RUNNER_TEMP/evidence-rt"; $out="evidence/last-rt"
+          # stale files from the previous run must not sit beside this run's record: a failed run once committed the last run's log under its own id
+          if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force } }
           "release=$env:NEW" | Out-File -FilePath "$out/record.txt" -Encoding utf8
