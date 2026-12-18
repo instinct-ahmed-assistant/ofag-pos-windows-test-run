@@ -1,0 +1,91 @@
+name: "Build a commit, publish it as a proof twin, and photograph its first screen (synthetic data only)"
+
+# l512b (Main, 7:12 AM, 18 December): the product repository cannot run a workflow this month (its Actions are refused for billing until 1 January) and the
+# personal token that used to publish releases expired. This workflow closes that gap without a token in anyone's hands: a tag names a product commit, the
+# workflow clones the public product repository at that commit, builds the proof twin itself, publishes a PRE-RELEASE with the run's own token, and then
+# photographs the first screen. The download is never touched by this workflow - releases/latest is not what it writes.
+#
+#   git tag build-<commit12> && git push origin build-<commit12>
+#
+# It publishes UNSIGNED, deliberately: the signing key lives in the sandbox and does not go anywhere a workflow can reach it. A release that could be
+# installed through the updater is made by hand from the sandbox (the release procedure in the handover says how). A picture of the first screen needs no
+# manifest, so this route is enough for that and for nothing else.
+on:
+  push:
+    tags:
+      - 'build-*'
+permissions:
+  contents: write
+jobs:
+  build-and-shoot:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out which product commit this tag names
+        shell: pwsh
+        run: |
+          $c="$env:GITHUB_REF_NAME" -replace '^build-',''
+          if($c -notmatch '^[0-9a-f]{7,40}$'){ Write-Host "FAIL the tag does not name a commit: $env:GITHUB_REF_NAME"; exit 1 }
+          "COMMIT=$c" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REL=l512-$($c.Substring(0,[Math]::Min(12,$c.Length)))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME builds product commit $c as release l512-$($c.Substring(0,[Math]::Min(12,$c.Length)))"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Clone the product repository at that commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git clone --quiet https://github.com/instinct-ahmed-assistant/ofag-pos-windows.git src
+          git -C src checkout --quiet $env:COMMIT
+          $got=(git -C src rev-parse HEAD).Trim()
+          "SOURCE OF RECORD: cloned HEAD $got, asked for $env:COMMIT"
+          if(-not $got.StartsWith($env:COMMIT)){ Write-Host "FAIL the clone is at $got, not $env:COMMIT"; exit 1 }
+      - name: Build the proof twin (self-contained, TRIAL only, harness hooks)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path src\localfeed | Out-Null
+          dotnet pack src\nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o src\localfeed
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
+          dotnet publish src\src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -p:HarnessHooks=true -o pub
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the twin did not build'; exit 1 }
+          $exe=(Get-ChildItem pub -Filter *.exe | Select-Object -First 1).FullName
+          if(-not $exe){ Write-Host 'FAIL the publish produced no exe'; exit 1 }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EXE_SHA=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VERSION=$(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) size $((Get-Item $exe).Length) version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Package the exe on its own
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Compress-Archive -Path "$env:EXE" -DestinationPath POS-TRIAL-win-x64.zip -Force
+          $zsha=(Get-FileHash POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "ZIP_SHA=$zsha" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: zip $zsha size $((Get-Item POS-TRIAL-win-x64.zip).Length)"
+      - name: Publish it as a pre-release, unsigned, on purpose
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $body="Proof twin of $env:COMMIT, built by the harness from public source. Version $env:VERSION. UNSIGNED: it carries no update.json, so the updater will not offer it. It exists to be started and photographed, not installed."
+          gh release create $env:REL POS-TRIAL-win-x64.zip --repo $env:GITHUB_REPOSITORY --title $env:REL --prerelease --notes $body
+          if($LASTEXITCODE -ne 0){ Write-Host "FAIL the release was not created"; exit 1 }
+          "SOURCE OF RECORD: published $env:REL with POS-TRIAL-win-x64.zip $env:ZIP_SHA, no manifest"
+      - name: Photograph the first screen of exactly those bytes
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-screen-${{ env.REL }}
+          path: ${{ runner.temp }}/evidence-first
+          retention-days: 7
