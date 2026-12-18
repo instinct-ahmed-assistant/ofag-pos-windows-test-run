@@ -220,13 +220,9 @@ if($box){
 # 3. one press opens a sub-screen: the first rail action button that answers
 $pressed=$false
 # the rail's action buttons carry their own Arabic labels; if none of the expected names answers, the driver asks the rail what it actually has and presses that.
-$names=@()
-try{
-  $btns=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button))))
-  foreach($b in $btns){ try{ $n=$b.Current.Name; if($n -and $n.Length -gt 1){ $names += $n } }catch{ } }
-  Say "INFO buttons on screen: " + (($names | Select-Object -First 12) -join ' | ')
-}catch{ }
-foreach($nm in @('أدوات البيع والمرتجعات','جرد المخزون','طلبات الشراء','الفاتورة الإلكترونية','تقارير') + $names){
+# only the rail's own action entries are pressed. The previous attempt pressed "the first button on screen", which happened to be قفل الحساب - a driver must
+# never press a control it did not ask for by name.
+foreach($nm in @('أدوات البيع والمرتجعات','جرد المخزون','طلبات الشراء','الفاتورة الإلكترونية','تقارير','المرتجعات')){
   $b=FindName $win $nm
   if($b){ if(Press $b $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "INFO one press opened: $nm"; $pressed=$true; break } }
 }
