@@ -1,0 +1,83 @@
+name: "Checks on a published build, started by a tag (synthetic data only)"
+
+# l512b (Main, 8:35 AM, 18 December): four of the five checks needed a manual dispatch, and dispatch needs a token. A tag push through the deploy key
+# needs none, so this workflow runs the checks that can run without one on the bytes a release actually serves:
+#
+#   git tag checks-l512e && git push origin checks-l512e
+#
+# Every stage names itself before it runs, writes its log into the evidence folder, and the whole folder is committed to evidence/last-checks/ so it can
+# be read without downloading an artifact. A stage that fails does not stop the ones after it: a red check and a green one in the same record is the
+# point.
+on:
+  push:
+    tags:
+      - 'checks-*'
+permissions:
+  contents: write
+jobs:
+  checks:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out which release this tag names
+        shell: pwsh
+        run: |
+          $rel="$env:GITHUB_REF_NAME" -replace '^checks-',''
+          if(-not $rel){ Write-Host 'FAIL the tag names no release'; exit 1 }
+          "REL=$rel" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME checks release $rel"
+      - name: Fetch that release and check its three files against each other
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:REL"
+          Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          Invoke-WebRequest -Uri "$base/update.json" -OutFile ./update.json -UseBasicParsing
+          Invoke-WebRequest -Uri "$base/update.json.sig" -OutFile ./update.json.sig -UseBasicParsing
+          $m=Get-Content ./update.json -Raw | ConvertFrom-Json
+          $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: zip $zsha size $((Get-Item ./POS-TRIAL-win-x64.zip).Length); manifest names $($m.sha256) size $($m.size) version $($m.version); signature $((Get-Item ./update.json.sig).Length) bytes"
+          if($zsha -ne $m.sha256.ToLower()){ Write-Host "FAIL the zip is $zsha, the manifest names $($m.sha256)"; exit 1 }
+          if((Get-Item ./POS-TRIAL-win-x64.zip).Length -ne [int64]$m.size){ Write-Host 'FAIL the zip size is not the size the manifest names'; exit 1 }
+          Expand-Archive ./POS-TRIAL-win-x64.zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          $ver=([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) version $ver"
+          if(-not $ver.StartsWith($m.version)){ Write-Host "FAIL the exe stamps $ver, the manifest names $($m.version)"; exit 1 }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PASS the release's manifest, its zip and the exe inside agree on bytes, size and version"
+      - name: hooks absent - a shipped build carries no test channel
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Write-Host 'STAGE hooks-absent'
+          $ev="$env:RUNNER_TEMP/evidence-checks"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          & ./native-run/hooks-absent.ps1 -Exe "$env:EXE" -OutDir $ev -ShipBuild
+          "hooks-absent exit=$LASTEXITCODE" | Out-File "$ev/stages.txt" -Append -Encoding utf8
+      - name: self-contained - it starts with no .NET installed
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Write-Host 'STAGE selfcontained'
+          $ev="$env:RUNNER_TEMP/evidence-checks"
+          & ./native-run/selfcontained-smoke.ps1 -Exe "$env:EXE" -OutDir $ev
+          "selfcontained exit=$LASTEXITCODE" | Out-File "$ev/stages.txt" -Append -Encoding utf8
+      - name: Commit the record where it can be read without a token
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-checks"
+          $out="evidence/last-checks"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force } }
+          "release=$env:REL" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          "commit=$env:GITHUB_SHA" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8 }
+          git config user.name 'ofag-pos'
+          git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out
+          git commit -m "checks: the record from run $env:GITHUB_RUN_ID on release $env:REL" | Out-Host
+          git push origin HEAD:refs/heads/main | Out-Host

@@ -67,6 +67,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
+          ls -l artifacts/
+          echo "SOURCE OF RECORD: publishing $NAME from $GITHUB_SHA with $(ls artifacts | wc -l) files"
           BODY="Ship candidate $VER, built and signed in the owner's sandbox. The zip's sha256 matches the signed manifest, and the signature is the one the app pins."
           gh release create "$NAME" artifacts/POS-TRIAL-win-x64.zip artifacts/update.json artifacts/update.json.sig \
             --repo "$GITHUB_REPOSITORY" --title "$NAME" --prerelease --notes "$BODY"
@@ -74,5 +76,6 @@ jobs:
       - name: Read the release back from the API, not from the upload's exit code
         run: |
           set -e
-          gh release view "$NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isPrerelease,assets \
-            --jq '"RELEASE \(.tagName) prerelease=\(.isPrerelease)", (.assets[] | "ASSET \(.name) \(.size)")'
+          # l512b (Main, 8:35 AM): this step used a gh flag combination the runner's gh does not accept, and failed after the release was already
+          # published - a red mark on a green publish. It reads the release through the API instead, which every gh understands.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$NAME" --jq '"RELEASE \(.tag_name) prerelease=\(.prerelease)", (.assets[] | "ASSET \(.name) \(.size)")'
