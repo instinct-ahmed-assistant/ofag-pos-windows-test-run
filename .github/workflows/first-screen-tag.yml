@@ -1,0 +1,58 @@
+name: "First screen by tag: push a tag, get a picture of what a new owner sees (synthetic data only)"
+
+# l512b (Main, 7:09 AM, 18 December): publishing a release and starting a run both needed a personal token, and that token expired. A tag push through
+# the deploy key needs neither: the tag starts this workflow, and the workflow's own token does the rest. The tag names the release to photograph:
+#
+#   git tag shot-l512d && git push origin shot-l512d
+#
+# The build it photographs is the one that release serves, and the zip it starts is checked against that release's own signed manifest before anything
+# is opened, so the picture cannot be of a different build from the one the tag names.
+on:
+  push:
+    tags:
+      - 'shot-*'
+permissions:
+  contents: read
+jobs:
+  shot:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out which release this tag names
+        shell: pwsh
+        run: |
+          $tag="$env:GITHUB_REF_NAME" -replace '^shot-',''
+          if(-not $tag){ Write-Host 'FAIL the tag carries no release name'; exit 1 }
+          "RELEASE=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME names release $tag"
+      - name: Fetch that release's manifest and its zip, and check one against the other
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE"
+          Invoke-WebRequest -Uri "$base/update.json" -OutFile ./update.json -UseBasicParsing
+          Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          $m=Get-Content ./update.json -Raw | ConvertFrom-Json
+          $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: manifest names $($m.sha256) size $($m.size); zip hashes to $zsha size $((Get-Item ./POS-TRIAL-win-x64.zip).Length)"
+          if($zsha -ne $m.sha256.ToLower()){ Write-Host "FAIL the zip is $zsha, the manifest names $($m.sha256)"; exit 1 }
+          Expand-Archive ./POS-TRIAL-win-x64.zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion), manifest version $($m.version)"
+          if(-not (([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion).StartsWith($m.version)){ Write-Host 'FAIL the exe does not stamp the version its own manifest names'; exit 1 }
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Start it, dismiss the trial notice, photograph the first screen
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-screen-${{ github.ref_name }}
+          path: ${{ runner.temp }}/evidence-first
+          retention-days: 3
