@@ -85,7 +85,20 @@ if($notice){
   try{ $okBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "PASS pressed the notice's own [$([string]$okBtn.Current.Name)] button" }
   catch{ Say "INFO invoke failed: $($_.Exception.Message)"; try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Say 'INFO sent Enter to the notice instead' }catch{} }
   Start-Sleep 4
-} else { Say 'FAIL no window of this process carries an OK button, so the trial notice could not be dismissed'; $fails++ }
+} else {
+  # l512a (Main, 6:49 AM): the notice is a window of its own whose title is TRIAL, and its button is not exposed to automation as a Button, so pressing
+  # it by name found nothing. It is the window that has the focus when the app starts, so the answer is to give it the focus and press Enter, then look
+  # again for the window behind it.
+  $only=$null
+  foreach($w in (ProcWindows)){ $only=$w }
+  if($only){
+    $nr=WinRect $only
+    ShotRegion 'fs-02-trial-notice' $nr
+    try{ $only.SetFocus(); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Say "INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [$((WinName $only))]" }
+    catch{ Say "INFO focusing the notice failed: $($_.Exception.Message)" }
+    Start-Sleep 4
+  } else { Say 'FAIL no window of this process was found at all'; $fails++ }
+}
 
 # 3. the window behind it: the largest one this process still has, photographed on its own rectangle
 $best=$null; $bestArea=0
