@@ -124,5 +124,12 @@ if($rowCount -ge 0 -and $rowCount2 -eq $rowCount){ Say 'PASS the unknown barcode
 try{ $p.CloseMainWindow() | Out-Null }catch{}
 Start-Sleep 2
 try{ if(-not $p.HasExited){ $p.Kill() } }catch{}
+# l513c: the program writes an unexpected exception to the temp folder, and nothing collected it - so a crash showed up only as a picture of a dialog.
+try{
+  $crash=Join-Path $env:TEMP 'OneForAllGood-crash.log'
+  if(Test-Path $crash){ Copy-Item $crash (Join-Path $OutDir 'app-crash.log') -Force; Say "COPIED app-crash.log ($((Get-Item $crash).Length) bytes)" }
+  $applog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\nav.log'
+  if(Test-Path $applog){ Copy-Item $applog (Join-Path $OutDir 'app-nav.log') -Force; Say "COPIED app-nav.log ($((Get-Item $applog).Length) bytes)" }
+}catch{ Say "WARN could not copy the program logs: $($_.Exception.Message)" }
 Say "RESULT purchase-scan fails=$fails"
 if($fails -gt 0){ exit 1 }
