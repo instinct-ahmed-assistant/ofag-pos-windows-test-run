@@ -1,0 +1,29 @@
+07:17:40 STAGE install the old build
+07:17:40 PASS old zip sha256 matches the pin (290a49738f365f36404d9885d34751e023d2213abc9d52d3aa581ea06f4d886b)
+07:17:42 INFO installed D:\a\_temp\evidence-rt\install\OneForAllGood.Pharmacy.TRIAL.exe version 1.0.226.12074+ca4a32b1b6e0bd5cdfb8cb06af8d177e38b3d29c sha256 b014e5bc65c1063dd6813fa6f65ffd4441dd067e7d3138d918a79a6fc8bdf874
+07:17:42 PASS the installed build is the one this run was asked to start from (1.0.226.12074+ca4a32b1b6e0bd5cdfb8cb06af8d177e38b3d29c)
+07:17:42 STAGE start it with the candidate manifest
+07:17:42 INFO POS_UPDATE_MANIFEST_URL=https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l512e/update.json, POS_UI_STATE deliberately not set
+07:17:47 SCREENSHOT rt-01-started.png
+07:17:50 SCREENSHOT rt-02-after-notice.png
+07:17:50 STAGE wait for the offer in the header
+07:17:51 PASS the app offered the update in its own header
+07:17:51 OFFER sentence=[الإصدار 1.0.226.12074]
+07:17:51 SCREENSHOT rt-03-offer.png
+07:17:51 PASS the offer carries a sentence a person can read
+07:17:51 STAGE press the offer
+07:17:51 INFO offer pressed
+07:17:53 PASS the app downloaded, verified and staged the payload
+07:17:53 INFO update-check.log tail: 2026-12-18T07:17:48.8697428+00:00 update_check decision=update candidate=1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 why=[] | 2026-12-18T07:17:51.7816357+00:00 update_install state=attempt why=[version 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 from https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l512e/POS-TRIAL-win-x64.zip into C:\Users\runneradmin\AppData\Local\Temp\OFAG-update] | 2026-12-18T07:17:53.2000836+00:00 update_install state=staged why=[ready 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 from https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l512e/POS-TRIAL-win-x64.zip]
+07:17:53 SCREENSHOT rt-04-staged.png
+07:17:53 STAGE close it so the swap happens
+07:17:54 PASS the old build exited
+07:17:58 INFO exe on disk after the close: version 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 sha256 ee3f015ab34fb5e0fb8abbdca086102221612ef04225279c46330545febe2ac6
+07:17:58 PASS the exe on disk is the candidate byte for byte
+07:17:58 PASS the exe on disk reports 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0
+07:17:58 STAGE start the updated build
+07:17:59 PASS the updated build drew a window
+07:17:59 SCREENSHOT rt-05-updated.png
+07:17:59 INFO update-check.log (last 12): 2026-12-18T07:17:48.8697428+00:00 update_check decision=update candidate=1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 why=[] | 2026-12-18T07:17:51.7816357+00:00 update_install state=attempt why=[version 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 from https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l512e/POS-TRIAL-win-x64.zip into C:\Users\runneradmin\AppData\Local\Temp\OFAG-update] | 2026-12-18T07:17:53.2000836+00:00 update_install state=staged why=[ready 1.0.235.12864+c765948738ab7cb964eceed24477d6d7376c62e0 from https://github.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/releases/download/l512e/POS-TRIAL-win-x64.zip] | 2026-12-18T07:17:53.3702450+00:00 update_install state=swapped why=[ D:\a\_temp\evidence-rt\install\OneForAllGood.Pharmacy.TRIAL.exe]
+07:17:59 PASS the app recorded the swap
+07:17:59 RESULT round-trip-hookless fails=0
