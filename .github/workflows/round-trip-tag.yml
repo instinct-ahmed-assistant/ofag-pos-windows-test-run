@@ -1,0 +1,70 @@
+name: "Update round trip on a published build, started by a tag (synthetic data only)"
+
+# l512b (Main, 9:10 AM, 18 December): the round trip is the one check that has to stand in for a real till, and it is the one that could never run on
+# shipped bytes because the old driver asked a channel a shipped build does not have. This runs the hook-less driver from a tag push, so no token:
+#
+#   git tag rt-<release> && git push origin rt-<release>
+#
+# It installs the build the download serves now, points it at the candidate's signed manifest, and then only touches what a pharmacist touches: the
+# offer button, the sentence beside it, and closing the program so the swap happens.
+on:
+  push:
+    tags:
+      - 'rt-*'
+permissions:
+  contents: write
+jobs:
+  round-trip:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Work out the old and the new build from the tag
+        shell: pwsh
+        run: |
+          $new="$env:GITHUB_REF_NAME" -replace '^rt-',''
+          if(-not $new){ Write-Host 'FAIL the tag names no candidate release'; exit 1 }
+          "NEW=$new" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "OLD=l510za-stable" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME, old build l510za-stable, candidate $new"
+      - name: Fetch both builds and the candidate's manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $old="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:OLD/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $old -OutFile ./old.zip -UseBasicParsing
+          $cand="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:NEW"
+          Invoke-WebRequest -Uri "$cand/update.json" -OutFile ./update.json -UseBasicParsing
+          Invoke-WebRequest -Uri "$cand/update.json.sig" -OutFile ./update.json.sig -UseBasicParsing
+          Invoke-WebRequest -Uri "$cand/POS-TRIAL-win-x64.zip" -OutFile ./cand.zip -UseBasicParsing
+          $m=Get-Content ./update.json -Raw | ConvertFrom-Json
+          $csha=(Get-FileHash ./cand.zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: old zip $((Get-FileHash ./old.zip -Algorithm SHA256).Hash.ToLower()), candidate zip $csha (manifest $($m.sha256)), version $($m.version)"
+          if($csha -ne $m.sha256.ToLower()){ Write-Host 'FAIL the candidate zip is not the one its manifest names'; exit 1 }
+          Expand-Archive ./cand.zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "NEWEXE=$((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NEWVER=$($m.version)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "OLDSHA=$((Get-FileHash ./old.zip -Algorithm SHA256).Hash.ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "MANIFEST=https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:NEW/update.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: The round trip, through the window a pharmacist uses
+        shell: pwsh
+        run: |
+          Write-Host 'STAGE round-trip-hookless'
+          $ev="$env:RUNNER_TEMP/evidence-rt"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          & ./native-run/round-trip-hookless.ps1 -OldZip ./old.zip -OldZipSha $env:OLDSHA -NewExeSha $env:NEWEXE -NewVersion $env:NEWVER -ManifestUrl $env:MANIFEST -OutDir $ev -OldVersion '1.0.226.12074'
+          "round-trip exit=$LASTEXITCODE" | Out-File "$ev/stages.txt" -Encoding utf8
+      - name: Commit the record where it can be read without a token
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-rt"; $out="evidence/last-rt"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force } }
+          "release=$env:NEW" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8 }
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out; git commit -m "round trip: the record from run $env:GITHUB_RUN_ID on $env:NEW" | Out-Host
+          git push origin HEAD:refs/heads/main | Out-Host
