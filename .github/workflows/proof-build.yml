@@ -78,6 +78,22 @@ jobs:
           if((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $meta.sha256){ Write-Host 'FAIL the seed did not join correctly'; exit 1 }
           Copy-Item $out (Join-Path (Split-Path $env:EXE) 'catalog-seed.db') -Force
           "SOURCE OF RECORD: catalogue seed $($meta.sha256) $($meta.bytes) bytes placed beside the exe"
+      - name: Parse every proof script before any of them runs
+        shell: pwsh
+        run: |
+          # l512y (Main, 00:03): a brace counter is not a parser. This is the real PowerShell parser, over every script the job invokes, and it runs
+          # before the drivers so a half-left if/else costs seconds instead of a whole run.
+          $bad = 0
+          Get-ChildItem ./proof/*.ps1 | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count) {
+              $bad = 1
+              $errors | ForEach-Object { "{0}:{1}:{2} {3}" -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message }
+            }
+          }
+          if ($bad) { throw "a proof script does not parse, so none of them is run" }
+          "PARSE GATE PASSED: every proof script parses"
       - name: Prove the navigation at the width the runner has (1024x728)
         shell: pwsh
         timeout-minutes: 12
