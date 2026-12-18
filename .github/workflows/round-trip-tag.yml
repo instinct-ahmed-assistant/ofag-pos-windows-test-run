@@ -67,4 +67,12 @@ jobs:
           if(Test-Path $ev){ Get-ChildItem $ev -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8 }
           git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
           git add $out; git commit -m "round trip: the record from run $env:GITHUB_RUN_ID on $env:NEW" | Out-Host
+          git pull --rebase origin main | Out-Host
           git push origin HEAD:refs/heads/main | Out-Host
+      - name: Keep the record as an artifact too
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: round-trip-${{ env.NEW }}
+          path: ${{ runner.temp }}/evidence-rt
+          retention-days: 7
