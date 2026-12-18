@@ -1,9 +1,2 @@
 release=l512e
-run=50246872614
-file round-trip.log 3500
-file rt-01-started.png 199335
-file rt-02-after-notice.png 84526
-file rt-03-offer.png 84526
-file rt-04-staged.png 79122
-file rt-05-updated.png 198364
-file stages.txt 19
+run=50247531694
