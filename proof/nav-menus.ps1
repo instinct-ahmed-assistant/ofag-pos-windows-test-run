@@ -34,7 +34,8 @@ public class NavMouse {
 }catch{ Say "WARN mouse helper failed: $($_.Exception.Message)" }
 
 function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
-Add-Type -ReferencedAssemblies System.Drawing @"
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) @"
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -46,7 +47,7 @@ public class OfagCap {
     return bmp;
   }
 }
-"@ -ErrorAction SilentlyContinue
+"@
 function Shot($name){
   # l512g (Main, 19:47): the picture is the WINDOW's own surface, so a window larger than the desktop is photographed whole instead of being cropped to the screen.
   try{

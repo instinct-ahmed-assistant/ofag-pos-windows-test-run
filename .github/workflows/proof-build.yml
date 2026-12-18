@@ -84,18 +84,24 @@ jobs:
           $ev="$env:RUNNER_TEMP/evidence-nav"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/nav-menus.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+          # a driver that dies half way used to leave this step green, and a green step with no answer is the worst kind of report.
+          if (-not (Test-Path "$ev/nav.log") -or -not (Select-String -Path "$ev/nav.log" -Pattern '^RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - name: Prove the pack picker
         shell: pwsh
         run: |
           $ev="$env:RUNNER_TEMP/evidence-picker"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/pack-picker.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+          # a driver that dies half way used to leave this step green, and a green step with no answer is the worst kind of report.
+          if (-not (Test-Path "$ev/pack-picker.log") -or -not (Select-String -Path "$ev/pack-picker.log" -Pattern '^RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - name: Prove the purchase scan box
         shell: pwsh
         run: |
           $ev="$env:RUNNER_TEMP/evidence-scan"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/purchase-scan.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+          # a driver that dies half way used to leave this step green, and a green step with no answer is the worst kind of report.
+          if (-not (Test-Path "$ev/purchase-scan.log") -or -not (Select-String -Path "$ev/purchase-scan.log" -Pattern '^RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
