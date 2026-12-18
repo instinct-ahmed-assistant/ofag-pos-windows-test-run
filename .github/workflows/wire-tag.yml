@@ -198,7 +198,6 @@ jobs:
 
       - name: Commit the record where it can be read without a token
         if: always()
-        continue-on-error: true
         shell: pwsh
         run: |
           # l512b (Main, 9:33 AM): the artifact needs a token to download and this account has none, so the capture's own files are committed to a
@@ -219,3 +218,8 @@ jobs:
           git add $out; git commit -m "wire: the record from run $env:GITHUB_RUN_ID" | Out-Host
           git pull --rebase origin main | Out-Host
           git push origin HEAD:refs/heads/main | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the record did not reach the branch'; exit 1 }
+          # read it back from GitHub rather than trusting the push's exit code
+          git ls-remote origin refs/heads/main | Out-Host
+          $head=(git rev-parse HEAD)
+          "SOURCE OF RECORD: the record is on main at $head"
