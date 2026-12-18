@@ -1,0 +1,50 @@
+name: "Photograph a candidate that is committed in this repository (synthetic data only)"
+
+# l512b (Main, 7:16 AM, 18 December): the product repository is private, so the public harness cannot clone it and the build cannot happen here.
+# What the harness can do with nothing but a deploy key is photograph a candidate that is committed beside it:
+#
+#   cp POS-TRIAL-win-x64.zip candidates/<name>.zip && git add candidates/<name>.zip && git commit && git push
+#   git tag cand-<name> && git push origin cand-<name>
+#
+# The tag names the file; the workflow hashes it, starts it, dismisses the trial notice, photographs the first screen, and brings back the build's own
+# header diagnostic if it writes one. Nothing is published and nothing is installed anywhere.
+on:
+  push:
+    tags:
+      - 'cand-*'
+permissions:
+  contents: read
+jobs:
+  shoot:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Find the candidate this tag names and hash it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $name="$env:GITHUB_REF_NAME" -replace '^cand-',''
+          $zip="candidates/$name.zip"
+          if(-not (Test-Path $zip)){ Write-Host "FAIL there is no $zip in this commit, so there is nothing to photograph"; exit 1 }
+          $zsha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME, file $zip, sha256 $zsha, size $((Get-Item $zip).Length)"
+          Expand-Archive $zip -DestinationPath ./cand -Force
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          if(-not $exe){ Write-Host 'FAIL the archive carries no exe'; exit 1 }
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Photograph the first screen of exactly those bytes
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-first"
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          "pwsh $($PSVersionTable.PSVersion)" | Out-File "$ev/console.txt" -Encoding utf8
+          try { & ./native-run/first-screen.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" -Append } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" -Append }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-screen-${{ github.ref_name }}
+          path: ${{ runner.temp }}/evidence-first
+          retention-days: 7
