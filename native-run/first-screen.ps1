@@ -12,9 +12,18 @@ param(
 $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -Namespace FS -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); public struct RECT { public int Left, Top, Right, Bottom; }' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $log=Join-Path $OutDir 'first-screen.log'
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
+function ShotRegion($name,$r){
+  try{
+    if(-not $r){ Shot $name; return }
+    $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
+    $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png ($($r.w)x$($r.h) at $($r.x),$($r.y))"
+  }catch{ Say "WARN screenshot of $name failed: $($_.Exception.Message)" }
+}
 function Shot($name){
   try{
     # The app's own rectangle when there is one: the runner keeps a console window on top of the desktop, and a picture of the desktop is a picture
@@ -22,7 +31,6 @@ function Shot($name){
     $r=$null
     if($script:proc -and -not $script:proc.HasExited){
       try{
-        Add-Type -Namespace FS -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); public struct RECT { public int Left, Top, Right, Bottom; }' -ErrorAction SilentlyContinue
         $rc=New-Object FS.W+RECT
         if([FS.W]::GetWindowRect($script:proc.MainWindowHandle,[ref]$rc)){ $r=@{x=$rc.Left; y=$rc.Top; w=($rc.Right-$rc.Left); h=($rc.Bottom-$rc.Top)} }
       }catch{ }
@@ -49,44 +57,50 @@ Start-Sleep 3; Shot 'fs-01-first-window'
 $cond=New-Object System.Windows.Automation.AndCondition(
   (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id)),
   (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window)))
-$dlg=$null
-foreach($win in $AE::RootElement.FindAll($TS::Children,$cond)){
-  $name=''; try{ $name=[string]$win.Current.Name }catch{}
-  if($win.Current.NativeWindowHandle -ne $p.MainWindowHandle){ $dlg=$win; Say "DIAG dialog window: [$name] class=$($win.Current.ClassName)" }
+function ProcWindows(){ return @($AE::RootElement.FindAll($TS::Children,$cond)) }
+function WinName($w){ try{ return [string]$w.Current.Name }catch{ return '' } }
+function WinRect($w){
+  try{
+    $rc=New-Object FS.W+RECT
+    if([FS.W]::GetWindowRect([IntPtr]$w.Current.NativeWindowHandle,[ref]$rc)){ return @{x=$rc.Left; y=$rc.Top; w=($rc.Right-$rc.Left); h=($rc.Bottom-$rc.Top)} }
+  }catch{ }
+  return $null
 }
-# l512a (Main, 6:19 AM): the notice is drawn inside the main window, not as a window of its own, so the OK that dismisses it lives in that window's
-# tree. The first version looked only for a second top-level window, found none, and photographed the notice twice.
-if(-not $dlg){
-  $main=$AE::FromHandle($p.MainWindowHandle)
-  $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
-  foreach($b in $main.FindAll($TS::Descendants,$btnCond)){
-    $bn=''; try{ $bn=[string]$b.Current.Name }catch{}
-    Say "DIAG main-window button: [$bn]"
-    if($bn -eq 'OK' -or $bn -eq 'موافق'){
-      try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "PASS pressed the notice's own [$bn] button inside the window"; $dlg=$main }catch{ Say "INFO invoke of [$bn] failed: $($_.Exception.Message)" }
-      break
-    }
-  }
-}
-if($dlg){
-  Shot 'fs-02-trial-notice'
-  $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
-  $pressed=($dlg -eq $main)
-  foreach($b in $(if($pressed){ @() } else { $dlg.FindAll($TS::Descendants,$btnCond) })){
-    $bn=''; try{ $bn=[string]$b.Current.Name }catch{}
-    Say "DIAG dialog button: [$bn]"
-    if($bn -eq 'OK' -or $bn -eq 'موافق'){
-      try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed=$true; Say "PASS pressed the notice's own [$bn] button" }catch{ Say "INFO invoke of [$bn] failed: $($_.Exception.Message)" }
-      break
-    }
-  }
-  if(-not $pressed){ try{ $dlg.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $pressed=$true; Say 'INFO no button matched by name, so Enter was sent to the dialog' }catch{} }
-  if(-not $pressed){ Say 'FAIL the trial notice could not be dismissed, so the screen behind it was never photographed'; $fails++ }
-  Start-Sleep 3
-} else { Say 'INFO no second window of this process was found; the app may draw its notice inside the main window' }
+$btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
 
-# The window behind the notice, at the size the runner gives it.
-try{ $p.Refresh(); if(-not $p.HasExited){ Start-Sleep 2; Shot 'fs-03-first-screen' } }catch{}
+# 1. every top-level window of this process, named and measured, so the record says what was on screen
+foreach($w in ProcWindows()){ $r=WinRect $w; Say "DIAG window [$((WinName $w))] handle=$($w.Current.NativeWindowHandle) rect=$($r.w)x$($r.h)" }
+
+# 2. the trial notice carries an OK. Whatever window carries it is photographed first, then that button is pressed - inside the window it lives in.
+$notice=$null
+foreach($w in ProcWindows()){
+  foreach($b in $w.FindAll($TS::Descendants,$btnCond)){
+    $bn=''; try{ $bn=[string]$b.Current.Name }catch{}
+    if($bn -eq 'OK' -or $bn -eq 'موافق'){ $notice=$w; $okBtn=$b; break }
+  }
+  if($notice){ break }
+}
+if($notice){
+  $nr=WinRect $notice
+  ShotRegion 'fs-02-trial-notice' $nr
+  try{ $okBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say "PASS pressed the notice's own [$([string]$okBtn.Current.Name)] button" }
+  catch{ Say "INFO invoke failed: $($_.Exception.Message)"; try{ [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Say 'INFO sent Enter to the notice instead' }catch{} }
+  Start-Sleep 4
+} else { Say 'FAIL no window of this process carries an OK button, so the trial notice could not be dismissed'; $fails++ }
+
+# 3. the window behind it: the largest one this process still has, photographed on its own rectangle
+$best=$null; $bestArea=0
+foreach($w in ProcWindows()){
+  $r=WinRect $w
+  if(-not $r){ continue }
+  $area=[int]$r.w*[int]$r.h
+  if($area -gt $bestArea){ $bestArea=$area; $best=@{win=$w; rect=$r} }
+}
+if($best){
+  Say "PASS photographing [$((WinName $best.win))] at $($best.rect.w)x$($best.rect.h)"
+  ShotRegion 'fs-03-first-screen' $best.rect
+} else { Say 'FAIL no window of this process was left to photograph after the notice'; $fails++ }
+
 if(-not $p.HasExited){ try{ Stop-Process -Id $p.Id -Force }catch{} }
 Say "RESULT first-screen fails=$fails"
 exit $fails
