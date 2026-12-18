@@ -74,11 +74,15 @@ $win=MainWindowOf $p
 $offer=$null
 $found=WaitFor 'the app offered the update in its own header' 120 { $script:win=MainWindowOf $p; $script:offer=ByIdIn $script:win 'LoginUpdateOffer'; if(-not $script:offer){ $script:offer=ByIdIn $script:win 'HeaderUpdateOffer' }; return [bool]$script:offer }
 if(-not $found){ Say "INFO update-check.log so far: $((UpdateLogTail 6) -join ' | ')"; Shot 'rt-03-no-offer'; try{ Stop-Process -Id $p.Id -Force }catch{}; Say 'RESULT round-trip-hookless fails=1 (no offer)'; exit 1 }
-$sentence=''
-foreach($id in @('LoginStatus','HeaderStatus')){ $e=ByIdIn $win $id; if($e){ try{ $sentence=[string]$e.Current.Name }catch{}; if($sentence){ break } } }
-Say "OFFER sentence=[$sentence]"
+# l512b (Main, 9:19 AM): the first version of this read whatever carried the id LoginStatus, and in this build that is the version line, so it printed
+# "الإصدار 1.0.226.12074" and passed. A check that passes by reading the wrong element will keep passing. The offer's own text is on the offer button
+# itself, and that is what a person reads before pressing it, so that is what is asserted: it must name a version, and it must name the candidate.
+$offerText=''
+try{ $offerText=[string]$offer.Current.Name }catch{}
+Say "OFFER button text=[$offerText]"
 Shot 'rt-03-offer'
-if($sentence){ Say 'PASS the offer carries a sentence a person can read' } else { Say 'FAIL the offer appeared with no sentence beside it'; $fails++ }
+if($offerText -and $offerText -match '1\.0\.'){ Say "PASS the offer names the version it will install: [$offerText]" } else { Say "FAIL the offer carries no version a person can read: [$offerText]"; $fails++ }
+if($offerText -and $offerText.Contains($NewVersion.Split('+')[0])){ Say "PASS the offer names the candidate's own version ($NewVersion)" } else { Say "FAIL the offer does not name the candidate version $NewVersion: [$offerText]"; $fails++ }
 
 # 4. press it, and let the download, the signature check and the staging happen
 Say "STAGE press the offer"

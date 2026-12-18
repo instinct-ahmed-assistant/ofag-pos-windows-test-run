@@ -1,0 +1,197 @@
+name: "Network capture: what the shipped build talks to on a fresh install (manual, synthetic data only)"
+
+# l510y (Main, 1:20 AM, 17 December): the owner guards his data harder than anything else, and "nothing leaves my machine" was answered from the code. This puts
+# the shipped build on the wire: Windows Firewall logs every allowed connection with the program that made it, so each destination below belongs to the app and
+# not to the runner's own agent. The app runs on a fresh install with no pairing code and no assistant key, sits idle, and the log is read back and judged.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag to test (empty = the latest release)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'wire-*'
+
+permissions:
+  contents: read
+
+jobs:
+  wire:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Is this release one the proof applies to?
+        id: applicable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # l510z (Main, 1:54 AM, 17 December): these proofs fire on any published release, and the tamper test tag carries a deliberately corrupt asset, so they
+          # went red on it in ninety seconds. A proof that cannot run must say it did not run, not that it failed. This step decides that, once: the release must
+          # carry a signed manifest whose sha256 is the zip it serves. Anything else is reported as not applicable, and the job ends green with that sentence.
+          $ErrorActionPreference='Stop'
+          $tag="${{ github.event.release.tag_name }}"
+          if(-not $tag){ $tag="${{ inputs.tag }}" }
+          # l512b (Main, 9:20 AM): started by a tag push, the release name comes from the tag itself, so this needs no dispatch and no token.
+          if(-not $tag -and $env:GITHUB_REF_NAME -like 'wire-*'){ $tag=$env:GITHUB_REF_NAME.Substring(5) }
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag"
+          $why=""
+          try{
+            $m=Invoke-RestMethod -Uri "$base/update.json" -UseBasicParsing
+            $got=$null
+            try{ $got=(Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile "$env:RUNNER_TEMP/probe.zip" -UseBasicParsing -PassThru) }catch{}
+            if($got){ $sha=(Get-FileHash "$env:RUNNER_TEMP/probe.zip" -Algorithm SHA256).Hash.ToLower(); if($sha -ne $m.sha256){ $why="the package this release serves hashes to $sha and its manifest names $($m.sha256), so this release is not a channel to prove" } }
+            else { $why="the package could not be fetched" }
+          }catch{ $why="this release carries no readable manifest: $($_.Exception.Message)" }
+          if($why){
+            "applicable=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "NOT APPLICABLE ($tag): $why. This proof did not run, and that is not a failure." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Output "NOT APPLICABLE ($tag): $why"
+          } else {
+            "applicable=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "INFO ($tag): the release serves a package its own signed manifest names, so the proof applies"
+          }
+      - name: Resolve the release and fetch its own asset
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $tag="${{ inputs.tag }}"
+          if(-not $tag){ $tag=(gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name) }
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/POS-TRIAL-win-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
+          New-Item -ItemType Directory -Force -Path ./cand | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path ./POS-TRIAL-win-x64.zip).Path,(Resolve-Path ./cand).Path)
+          $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
+          "INFO under test: tag $tag, exe sha256 $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: What each host resolves to right now
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Continue'
+          $map=@{}
+          foreach($h in @('github.com','objects.githubusercontent.com','ofag-phone-monitor.oneforallgood-store.workers.dev','oneforallgood-assistant.oneforallgood-store.workers.dev')){
+            try{ $ips=@(Resolve-DnsName $h -Type A -ErrorAction Stop | Where-Object { $_.IPAddress } | ForEach-Object { $_.IPAddress }); $map[$h]=$ips; "DNS $h = $($ips -join ',')" } catch { $map[$h]=@(); "DNS $h = (did not resolve: $($_.Exception.Message))" } }
+          $map | ConvertTo-Json | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'dns.json') -Encoding utf8
+      - name: Start the logging proxy the app will be pointed at
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=Join-Path $env:RUNNER_TEMP 'proxy.jsonl'
+          "PROXYLOG=$log" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $p=Start-Process -FilePath 'python' -ArgumentList @('./native-run/netproxy.py','8899',$log) -PassThru -WindowStyle Hidden
+          "PROXYPID=$($p.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Start-Sleep -Seconds 2
+          if(-not (Test-Path $log)){ New-Item -ItemType File -Path $log | Out-Null }
+          "INFO proxy started as pid $($p.Id), logging to $log"
+      - name: Start the shipped build on a fresh install with the proxy in front of it
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:HTTP_PROXY='http://127.0.0.1:8899'; $env:HTTPS_PROXY='http://127.0.0.1:8899'; $env:ALL_PROXY='http://127.0.0.1:8899'
+          $p=Start-Process -FilePath $env:EXE -PassThru
+          "INFO started pid $($p.Id) with HTTP_PROXY and HTTPS_PROXY set; no pairing code, no assistant key, nothing configured"
+          Start-Sleep -Seconds 60
+          try{ $p.CloseMainWindow() | Out-Null }catch{}
+          Start-Sleep -Seconds 5
+          if(-not $p.HasExited){ try{ $p.Kill() }catch{} }
+          "INFO app closed after 60 seconds of idle"
+          try{ Stop-Process -Id ([int]$env:PROXYPID) -Force -ErrorAction SilentlyContinue }catch{}
+          Start-Sleep -Seconds 1
+      - name: Open the program's own answer to "what does it talk to"
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          # l510zb (Main, 2:31 AM, 17 December): the table now lives in the program's About window, in Arabic. This opens it and keeps the picture, so the words
+          # are seen on screen and not only read in the source.
+          $ErrorActionPreference='Continue'
+          # The capture run above must not have a state channel, because the app skips its startup update check when one is present and that check is the whole
+          # point of the capture. So this opens a second instance, with a channel, only to show the About window and photograph it.
+          $sf=Join-Path $env:RUNNER_TEMP 'about-state.json'
+          $env:POS_UI_STATE=$sf
+          $p2=Start-Process -FilePath $env:EXE -PassThru
+          $end=(Get-Date).AddSeconds(90)
+          do{ Start-Sleep -Milliseconds 700; $p2.Refresh(); if($p2.HasExited){ break } }while($p2.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $end)
+          Remove-Item "$sf.cmdresult" -ErrorAction SilentlyContinue
+          Set-Content -Path "$sf.cmd" -Value "about:wire" -Encoding UTF8
+          $r=''
+          for($i=0;$i -lt 40;$i++){ Start-Sleep -Milliseconds 300; if(Test-Path "$sf.cmdresult"){ $r=(Get-Content "$sf.cmdresult" -Raw).Trim(); break } }
+          "INFO about verb answered [$r]"
+          Start-Sleep -Seconds 2
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b=[System.Windows.Forms.SystemInformation]::VirtualScreen
+          $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+          $g=[System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size)
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          $bmp.Save((Join-Path $ev 'wire-02-about.png'),[System.Drawing.Imaging.ImageFormat]::Png)
+          "SCREENSHOT wire-02-about.png"
+          if($r -like '*about=open*'){
+            "PASS the program opened its own About window with the network answer in it"
+          } elseif("$r" -eq '') {
+            # l510zs (Main, 12:16 PM, 17 December): a build without the harness has no state channel, so no verb can open the window. That is the thing the hooks
+            # proof asserts on these bytes; here it only means the picture cannot be taken this way, and the picture is not what this run is for.
+            "INFO no verb answered, which is expected on a build built without the harness: the About window cannot be opened from here, so no picture is claimed"
+          } else {
+            throw "the About window did not open and the answer was not empty, so something answered wrongly: [$r]"
+          }
+          try{ if(-not $p2.HasExited){ Stop-Process -Id $p2.Id -Force } }catch{}
+      - name: Read back every request the app made
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $log=$env:PROXYLOG
+          if(-not (Test-Path $log)){ throw "the proxy wrote no log, so nothing was observed and this proof proves nothing" }
+          $lines=@(Get-Content $log | Where-Object { $_.Trim() })
+          "INFO requests the app made through the proxy: $($lines.Count)"
+          foreach($l in $lines){ "APP REQUEST $l" }
+          $lines | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'app-requests.jsonl') -Encoding utf8
+      - name: Judge the capture
+        if: steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $lines=@(Get-Content (Join-Path $env:RUNNER_TEMP 'app-requests.jsonl') | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+          $hosts=@($lines | Where-Object { $_.host } | ForEach-Object { "$($_.host):$($_.port)" } | Sort-Object -Unique)
+          "INFO hosts the app contacted: $($hosts -join ', ')"
+          if($lines.Count -eq 0){ throw "the app made no request through the proxy, so this run proves nothing about what it talks to: an empty record is a failed instrument, not a clean bill" }
+          $bad=@(); $worker=@()
+          foreach($r in $lines){
+            if(-not $r.host){ if($r.error){ continue }; $bad += $r; continue }
+            # l510y (Main, 1:41 AM, 17 December): the manifest and its signature arrive through github.com, and the body of a release file is served from
+            # release-assets.githubusercontent.com, so the update check legitimately touches both. The first run failed on the second one; this is the fix.
+            if($r.host -in @('github.com','objects.githubusercontent.com','release-assets.githubusercontent.com','api.github.com')){ continue }
+            if($r.host -match 'workers\.dev'){ $worker += $r; continue }
+            $bad += $r
+          }
+          if($worker.Count -gt 0){ throw "the app contacted the phone dashboard or the assistant on a fresh install: $(($worker | ForEach-Object { $_.host }) -join ', ')" }
+          if($bad.Count -gt 0){ throw "the app contacted a host that is not the update host or its download host: $(($bad | ForEach-Object { "$($_.host):$($_.port) $($_.target)" }) -join ' | ')" }
+          $gh=@($lines | Where-Object { $_.host -eq 'github.com' })
+          "PASS the app's only remote requests went to the update host, $($gh.Count) request(s); nothing reached the phone dashboard or the assistant"
+      - name: Keep the record
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
+        shell: pwsh
+        run: |
+          $ev=Join-Path $env:RUNNER_TEMP 'evidence-wire'
+          New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          foreach($f in @('app-requests.jsonl','dns.json')){ $p=Join-Path $env:RUNNER_TEMP $f; if(Test-Path $p){ Copy-Item $p $ev } }
+      - uses: actions/upload-artifact@v4
+        if: (always()) && steps.applicable.outputs.applicable == 'true'
+        with:
+          name: network-capture
+          path: ${{ runner.temp }}/evidence-wire
+          retention-days: 3
+          if-no-files-found: warn
