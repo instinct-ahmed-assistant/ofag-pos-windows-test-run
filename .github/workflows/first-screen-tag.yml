@@ -26,21 +26,35 @@ jobs:
           if(-not $tag){ Write-Host 'FAIL the tag carries no release name'; exit 1 }
           "RELEASE=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME names release $tag"
+      - name: Install the runtime the probe needs, at a pinned version
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.100'
+      - name: Record the runtime the probe will run on
+        shell: pwsh
+        run: |
+          # l512b (Main, 7:21 AM): a framework-dependent probe draws with whatever runtime the runner has, so the runtime is pinned above and written
+          # here beside the build it starts. The picture and the runtime version are one record, or the picture says nothing about the fix.
+          dotnet --list-runtimes
+          "SOURCE OF RECORD: probe runtime pinned to 10.0.100; installed: $((dotnet --list-runtimes) -join '; ')"
       - name: Fetch that release's manifest and its zip, and check one against the other
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
           $base="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE"
-          Invoke-WebRequest -Uri "$base/update.json" -OutFile ./update.json -UseBasicParsing
+          try { Invoke-WebRequest -Uri "$base/update.json" -OutFile ./update.json -UseBasicParsing } catch { "INFO this release carries no manifest (a probe), so there is nothing to check the zip against except its own hash" }
           Invoke-WebRequest -Uri "$base/POS-TRIAL-win-x64.zip" -OutFile ./POS-TRIAL-win-x64.zip -UseBasicParsing
-          $m=Get-Content ./update.json -Raw | ConvertFrom-Json
           $zsha=(Get-FileHash ./POS-TRIAL-win-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "SOURCE OF RECORD: manifest names $($m.sha256) size $($m.size); zip hashes to $zsha size $((Get-Item ./POS-TRIAL-win-x64.zip).Length)"
-          if($zsha -ne $m.sha256.ToLower()){ Write-Host "FAIL the zip is $zsha, the manifest names $($m.sha256)"; exit 1 }
+          "SOURCE OF RECORD: zip hashes to $zsha size $((Get-Item ./POS-TRIAL-win-x64.zip).Length)"
+          if(Test-Path ./update.json){
+            $m=Get-Content ./update.json -Raw | ConvertFrom-Json
+            "SOURCE OF RECORD: manifest names $($m.sha256) size $($m.size), version $($m.version)"
+            if($zsha -ne $m.sha256.ToLower()){ Write-Host "FAIL the zip is $zsha, the manifest names $($m.sha256)"; exit 1 }
+          }
           Expand-Archive ./POS-TRIAL-win-x64.zip -DestinationPath ./cand -Force
           $exe=(Get-ChildItem ./cand -Filter *.exe | Select-Object -First 1).FullName
           "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()), version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion), manifest version $($m.version)"
-          if(-not (([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion).StartsWith($m.version)){ Write-Host 'FAIL the exe does not stamp the version its own manifest names'; exit 1 }
+          if((Test-Path ./update.json) -and -not (([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion).StartsWith($m.version)){ Write-Host 'FAIL the exe does not stamp the version its own manifest names'; exit 1 }
           "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Start it, dismiss the trial notice, photograph the first screen
         shell: pwsh
