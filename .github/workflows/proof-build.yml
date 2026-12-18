@@ -1,0 +1,117 @@
+name: "Proof build: a real Windows build and the drivers, on a public repository's free minutes"
+
+# l512c (Main, 18:20): the private repository's jobs are refused by a spending limit, and the public one has never been able to build because it had no source.
+# This carries a scrubbed copy of the source in the repository itself, so the workflow needs no credential across a boundary and no clone: it unpacks, builds
+# a real win-x64 binary, and runs the drivers against that binary on a real Windows runner. It publishes nothing and touches no download link.
+#
+# What is deliberately not in the source copy: tools/identity-guard, which contains the owner's own personal tokens as a blocklist. Publishing a blocklist
+# publishes the thing it protects.
+on:
+  push:
+    tags:
+      - 'proof-*'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prove:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Record what this ran on
+        shell: pwsh
+        run: |
+          dotnet --list-sdks
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME, source.zip $((Get-FileHash proof/source.zip -Algorithm SHA256).Hash.ToLower())"
+      - name: Unpack the source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Expand-Archive -Path proof/source.zip -DestinationPath src -Force
+          Get-ChildItem src | Select-Object -First 12 | ForEach-Object { $_.Name }
+      - name: Build the native package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path src\localfeed | Out-Null
+          dotnet pack src\nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o src\localfeed
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
+      - name: Publish win-x64, self-contained, TRIAL only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet publish src\src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -o pub
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the publish failed'; exit 1 }
+          $exe=(Get-ChildItem pub -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) size $((Get-Item $exe).Length) version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Fetch the catalogue seed beside the exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='https://raw.githubusercontent.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/c24626b4a30e011dd85760bd5070ed8976a9e7bc/artifacts'
+          $meta=Invoke-RestMethod -Uri "$base/catalog-seed-900.json" -UseBasicParsing
+          $out=Join-Path $env:GITHUB_WORKSPACE 'catalog-seed.db'
+          if(Test-Path $out){ Remove-Item $out -Force }
+          foreach($part in $meta.parts){
+            $f=Join-Path $env:RUNNER_TEMP $part.name
+            Invoke-WebRequest -Uri "$base/$($part.name)" -OutFile $f -UseBasicParsing
+            if((Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $part.sha256){ Write-Host "FAIL part $($part.name) arrived wrong"; exit 1 }
+            $bytes=[System.IO.File]::ReadAllBytes($f); $fs=[System.IO.File]::Open($out,[System.IO.FileMode]::Append); $fs.Write($bytes,0,$bytes.Length); $fs.Close()
+          }
+          if((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $meta.sha256){ Write-Host 'FAIL the seed did not join correctly'; exit 1 }
+          Copy-Item $out (Join-Path (Split-Path $env:EXE) 'catalog-seed.db') -Force
+          "SOURCE OF RECORD: catalogue seed $($meta.sha256) $($meta.bytes) bytes placed beside the exe"
+      - name: Prove the navigation at both widths
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-nav"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          try { & ./proof/nav-menus.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - name: Prove the pack picker
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-picker"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          try { & ./proof/pack-picker.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - name: Prove the purchase scan box
+        shell: pwsh
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-scan"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          try { & ./proof/purchase-scan.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-windows
+          path: |
+            ${{ runner.temp }}/evidence-nav
+            ${{ runner.temp }}/evidence-picker
+            ${{ runner.temp }}/evidence-scan
+          retention-days: 7
+      - name: Put the record where it can be read without a token
+        if: always()
+        shell: pwsh
+        run: |
+          $out="evidence/last-proof"
+          if(Test-Path $out){ Remove-Item $out -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          foreach($d in @('evidence-nav','evidence-picker','evidence-scan')){
+            $src=Join-Path $env:RUNNER_TEMP $d
+            if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out ($d + '-' + $_.Name)) -Force } }
+          }
+          "tag=$env:GITHUB_REF_NAME" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out
+          git commit -m "proof: the record from run $env:GITHUB_RUN_ID" | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing to commit'; exit 1 }
+          git pull --rebase origin main | Out-Host
+          git push origin HEAD:refs/heads/main | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the record did not reach main'; exit 1 }

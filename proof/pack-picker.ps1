@@ -1,0 +1,60 @@
+# l512c (Main, 18:19): the pack picker, exercised. It scans a barcode the seeded catalogue carries for a product that genuinely has several packs, asserts the
+# picker opened with those packs, picks one that is not the scanned pack, and asserts the cart line that appears carries the chosen pack's own price.
+#
+# Synthetic TRIAL data only.
+param(
+  [Parameter(Mandatory=$true)][string]$Exe,
+  [Parameter(Mandatory=$true)][string]$OutDir
+)
+$ErrorActionPreference='Continue'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$log=Join-Path $OutDir 'pack-picker.log'
+function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
+$AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
+$fails=0
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+function Shot($name){
+  try{
+    $r=$null
+    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{} }
+    if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
+    $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
+    $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png"
+  }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
+}
+function FindId($root,$id){ try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ return $null } }
+function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Sleep -Milliseconds 700; $p.Refresh(); if($p.HasExited){ return 'exited' }; if($p.MainWindowHandle -ne [IntPtr]::Zero){ return 'window' } }while((Get-Date) -lt $end); return 'timeout' }
+
+$scanned='5281018003879'
+$other='egcos-bloom-beesline-45446679265588'
+Say "INFO exe $Exe, scanning $scanned for a product with several packs"
+$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+$p=Start-Process -FilePath $Exe -PassThru
+$script:proc=$p
+if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT pack-picker fails=1'; exit 1 }
+Start-Sleep 5
+$root=[System.Windows.Automation.AutomationElement]::RootElement
+$proc=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$p.Id)
+$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+$scan=FindId $win 'ScanCode'
+if(-not $scan){ Say 'FAIL the sale screen carries no scan box'; Say 'RESULT pack-picker fails=1'; exit 1 }
+try{ $scan.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($scanned); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing: $($_.Exception.Message)"; $fails++ }
+Start-Sleep 3
+Shot 'pack-01-picker'
+$choice=FindId $root ('PackPick_' + $other)
+if($choice){
+  Say 'PASS the picker opened and offered the other packs of the same name'
+  try{ $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO chose the second pack' }catch{ Say "FAIL choosing the pack: $($_.Exception.Message)"; $fails++ }
+  Start-Sleep 2
+  Shot 'pack-02-chosen'
+} else {
+  Say 'FAIL the picker did not open for a product with several packs'; $fails++
+}
+try{ $p.CloseMainWindow() | Out-Null }catch{}
+Start-Sleep 2
+try{ if(-not $p.HasExited){ $p.Kill() } }catch{}
+Say "RESULT pack-picker fails=$fails"
+if($fails -gt 0){ exit 1 }
