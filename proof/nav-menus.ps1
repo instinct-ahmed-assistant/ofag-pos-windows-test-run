@@ -147,6 +147,9 @@ Say "INFO exe $Exe version $(([System.Diagnostics.FileVersionInfo]::GetVersionIn
 function CopyAppLog {
   try{
     $dir=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL'
+    # l513c: the program writes an unexpected exception to the temp folder, and nothing ever collected it - so a crash showed up only as a dialog in a picture.
+    $crash=Join-Path $env:TEMP 'OneForAllGood-crash.log'
+    if(Test-Path $crash){ Copy-Item $crash (Join-Path $OutDir 'app-crash.log') -Force; Say "COPIED app-crash.log ($((Get-Item $crash).Length) bytes)" }
     foreach($f in @('nav.log','scan-log.txt')){
       $src=Join-Path $dir $f
       if(Test-Path $src){ Copy-Item $src (Join-Path $OutDir ('app-' + $f)) -Force; Say "COPIED app-$f ($((Get-Item $src).Length) bytes)" }
