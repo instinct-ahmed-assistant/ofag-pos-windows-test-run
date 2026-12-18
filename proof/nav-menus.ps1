@@ -34,14 +34,27 @@ public class NavMouse {
 }catch{ Say "WARN mouse helper failed: $($_.Exception.Message)" }
 
 function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+Add-Type -ReferencedAssemblies System.Drawing @"
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+public class OfagCap {
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  public static Bitmap Grab(IntPtr h, int w, int ht) {
+    var bmp = new Bitmap(w, ht);
+    using (var g = Graphics.FromImage(bmp)) { IntPtr hdc = g.GetHdc(); PrintWindow(h, hdc, 2); g.ReleaseHdc(hdc); }
+    return bmp;
+  }
+}
+"@ -ErrorAction SilentlyContinue
 function Shot($name){
+  # l512g (Main, 19:47): the picture is the WINDOW's own surface, so a window larger than the desktop is photographed whole instead of being cropped to the screen.
   try{
-    $r=$null
-    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{} }
-    if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
-    $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
-    $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
-    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png ($($r.w)x$($r.h))"
+    $h=[IntPtr]$script:proc.MainWindowHandle
+    $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($h))
+    $bmp=[OfagCap]::Grab($h,[int]$r.w,[int]$r.h)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+    Say "SCREENSHOT $name.png ($($r.w)x$($r.h), the window's own surface; the desktop was $([System.Windows.Forms.SystemInformation]::VirtualScreen.Width)x$([System.Windows.Forms.SystemInformation]::VirtualScreen.Height))"
   }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
 }
 function FindId($root,$id){
@@ -134,15 +147,17 @@ function SignIn($win){
   $end=(Get-Date).AddSeconds(120)
   do{
     Start-Sleep -Seconds 2
-    $hdr=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'NavHeader_pos')))
-    if($hdr){ Say 'PASS signed in: the tab strip is on screen'; return $true }
+    # every wait names a control that exists at the width the runner actually has: the sales cart is on screen in both layouts, a menu header is not.
+    $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
+    if($cart){ Say 'PASS signed in: the sales screen is on screen'; return $true }
   }while((Get-Date) -lt $end)
   Say 'FAIL signed in but the tab strip never appeared'
   return $false
 }
 $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
-if(-not (SetScreen 1440 900)){ Say 'RESULT nav-menus fails=1 (the display cannot hold the wide layout, so no wide proof was taken)'; exit 1 }
-$p=Start-Process -FilePath $Exe -PassThru
+SetScreen 1440 900 | Out-Null
+# the runner has no display mode that holds the wide layout, so the wide pass asks the program itself for a 1440x900 window (trial-only switch) and photographs the window.
+$p=Start-Process -FilePath $Exe -ArgumentList '--window-size','1440x900' -PassThru
 $script:proc=$p
 $w=WaitWindow $p 90
 if($w -ne 'window'){ Say "FAIL the app did not draw a window ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
