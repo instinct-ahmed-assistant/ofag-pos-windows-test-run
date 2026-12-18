@@ -1,14 +1,14 @@
-06:16:03 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (239616 bytes), version 1.0.234.12853+9d80ee0f3dc3cb92c584acecee3cdfa67515696f
-06:16:03 INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it
-06:16:11 CHECK the app drew a window: window
-06:16:15 SCREENSHOT fs-01-first-window.png (1024x768 at 0,0)
-06:16:15 DIAG window [[TRIAL DATA] One For All Good | Pharmacy Pilot] handle=196776 rect=1024x728
-06:16:15 SCREENSHOT fs-02-trial-notice.png (1024x728 at 0,0)
-06:16:17 INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [[TRIAL DATA] One For All Good | Pharmacy Pilot]
-06:16:21 PASS photographing [[TRIAL DATA] One For All Good | Pharmacy Pilot] at 1024x728
-06:16:21 SCREENSHOT fs-03-first-screen.png (1024x728 at 0,0)
-06:16:21 DIAG the build wrote header-diag.txt; copied into the evidence
-06:16:21 HEADERDIAG 06:16:11 header-diag handler-enter
-06:16:21 HEADERDIAG 06:16:11 header-diag handler-exit check_buttons=2 about_buttons=2 version_lines=2 header_children=7 shell_built=True
-06:16:21 HEADERDIAG 06:16:11 header-diag login_added=4 removed=4 header_right_after=3 shell_built=True
-06:16:21 RESULT first-screen fails=0
+06:22:17 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\cand\OneForAllGood.Pharmacy.TRIAL.exe (239616 bytes), version 1.0.235.12859+c765948738ab7cb964eceed24477d6d7376c62e0
+06:22:17 INFO POS_UI_STATE is set, so the app shows the first screen without the trial notice in front of it
+06:22:24 CHECK the app drew a window: window
+06:22:29 SCREENSHOT fs-01-first-window.png (1024x768 at 0,0)
+06:22:29 DIAG window [[TRIAL DATA] One For All Good | Pharmacy Pilot] handle=327894 rect=1024x728
+06:22:29 SCREENSHOT fs-02-trial-notice.png (1024x728 at 0,0)
+06:22:30 INFO the notice carries no Button to automation, so it was given the focus and Enter was sent to [[TRIAL DATA] One For All Good | Pharmacy Pilot]
+06:22:34 PASS photographing [[TRIAL DATA] One For All Good | Pharmacy Pilot] at 1024x728
+06:22:34 SCREENSHOT fs-03-first-screen.png (1024x728 at 0,0)
+06:22:34 DIAG the build wrote header-diag.txt; copied into the evidence
+06:22:34 HEADERDIAG 06:22:25 header-diag handler-enter
+06:22:34 HEADERDIAG 06:22:25 header-diag handler-exit check_buttons=1 about_buttons=1 version_lines=2 header_children=6 shell_built=True
+06:22:34 HEADERDIAG 06:22:25 header-diag login_added=3 removed=3 header_right_after=3 shell_built=True
+06:22:34 RESULT first-screen fails=0
