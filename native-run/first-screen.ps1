@@ -12,7 +12,6 @@ param(
 $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing,System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-Add-Type -Namespace FS -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); public struct RECT { public int Left, Top, Right, Bottom; }' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $log=Join-Path $OutDir 'first-screen.log'
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
@@ -30,10 +29,7 @@ function Shot($name){
     # of that console with the app behind it.
     $r=$null
     if($script:proc -and -not $script:proc.HasExited){
-      try{
-        $rc=New-Object FS.W+RECT
-        if([FS.W]::GetWindowRect($script:proc.MainWindowHandle,[ref]$rc)){ $r=@{x=$rc.Left; y=$rc.Top; w=($rc.Right-$rc.Left); h=($rc.Bottom-$rc.Top)} }
-      }catch{ }
+      try{ $r=WinRect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{ }
     }
     if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left; y=$b.Top; w=$b.Width; h=$b.Height} }
     $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
@@ -59,10 +55,13 @@ $cond=New-Object System.Windows.Automation.AndCondition(
   (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Window)))
 function ProcWindows(){ return @($AE::RootElement.FindAll($TS::Children,$cond)) }
 function WinName($w){ try{ return [string]$w.Current.Name }catch{ return '' } }
+# l512a (Main, 6:31 AM): the rectangle comes from the automation element itself, which is where it was all along. The first version declared a
+# user32 signature with Add-Type at script scope, and that call threw before the run wrote a single line, so the run died with no evidence folder
+# and nothing to read. Nothing here needs a P/Invoke.
 function WinRect($w){
   try{
-    $rc=New-Object FS.W+RECT
-    if([FS.W]::GetWindowRect([IntPtr]$w.Current.NativeWindowHandle,[ref]$rc)){ return @{x=$rc.Left; y=$rc.Top; w=($rc.Right-$rc.Left); h=($rc.Bottom-$rc.Top)} }
+    $b=$w.Current.BoundingRectangle
+    if($b.Width -gt 0 -and $b.Height -gt 0){ return @{x=[int]$b.X; y=[int]$b.Y; w=[int]$b.Width; h=[int]$b.Height} }
   }catch{ }
   return $null
 }
