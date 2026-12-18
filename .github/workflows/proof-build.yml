@@ -78,7 +78,7 @@ jobs:
           if((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $meta.sha256){ Write-Host 'FAIL the seed did not join correctly'; exit 1 }
           Copy-Item $out (Join-Path (Split-Path $env:EXE) 'catalog-seed.db') -Force
           "SOURCE OF RECORD: catalogue seed $($meta.sha256) $($meta.bytes) bytes placed beside the exe"
-      - name: Prove the navigation at both widths
+      - name: Prove the navigation at the width the runner has (1024x728)
         shell: pwsh
         timeout-minutes: 12
         run: |

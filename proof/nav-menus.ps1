@@ -220,9 +220,22 @@ if($box){
 # 3. one press opens a sub-screen: the first rail action button that answers
 $pressed=$false
 # the rail's action buttons carry their own Arabic labels; if none of the expected names answers, the driver asks the rail what it actually has and presses that.
-# only the rail's own action entries are pressed. The previous attempt pressed "the first button on screen", which happened to be قفل الحساب - a driver must
-# never press a control it did not ask for by name.
-foreach($nm in @('أدوات البيع والمرتجعات','جرد المخزون','طلبات الشراء','الفاتورة الإلكترونية','تقارير','المرتجعات')){
+# l512x (Main, 23:48): the rail's action entries now carry ids (NavAction_<key>), so the driver presses the one it means by id and proves the press landed on it,
+# instead of guessing at Arabic labels that change with wording.
+function FindId($root,$id){
+  for($i=0;$i -lt 10;$i++){
+    try{ $e=$root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))); if($e){ return $e } }catch{ Start-Sleep -Milliseconds 800; continue }
+    Start-Sleep -Milliseconds 500
+  }
+  return $null
+}
+$railActions=@('NavAction_nav.salestools','NavAction_nav.stocktake','NavAction_nav.procurement','NavAction_nav.insurance','NavAction_nav.ops')
+foreach($nm in $railActions){
+  $el=FindId $win $nm
+  if(-not $el){ continue }
+  if(Press $el $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "PASS one press opened: $nm"; $pressed=$true; break }
+}
+if($pressed){ } else { foreach($nm in @('__none__')){
   $b=FindName $win $nm
   if($b){ if(Press $b $nm){ Start-Sleep 3; Shot 'nav-02-one-click-action'; Say "INFO one press opened: $nm"; $pressed=$true; break } }
 }
