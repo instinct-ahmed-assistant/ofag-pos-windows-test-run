@@ -80,7 +80,11 @@ function SignIn($win){
   Say "INFO sign-in: $($edits.Count) text field(s) on the first screen"
   if($edits.Count -lt 2){ Say 'FAIL the first screen has no user and password fields'; return $false }
   try{ $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ Say "WARN could not fill the user: $($_.Exception.Message)" }
-  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL could not fill the password: $($_.Exception.Message)"; return $false }
+  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300 }catch{ Say "FAIL could not fill the password: $($_.Exception.Message)"; return $false }
+  # l512e (Main, 19:20): press the button a person presses, by its own handle. A keystroke into a field can be swallowed; an invoked button cannot.
+  $btn=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'LoginButton')))
+  if(-not $btn){ Say 'FAIL no login button with automation id LoginButton'; return $false }
+  try{ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO pressed the login button' }catch{ Say "FAIL could not press the login button: $($_.Exception.Message)"; return $false }
   # the catalogue import runs after sign-in and takes a while on 6,119 products, so the wait is generous and it says what it is waiting for
   $end=(Get-Date).AddSeconds(120)
   do{
@@ -106,7 +110,11 @@ $widths=@(@{w=1440;h=900;tag='wide'},@{w=1024;h=700;tag='narrow'})
 # l512d (Main, 19:09): the automation resize pattern is unsupported on this window, and a proof that quietly ran at the width it could reach proved nothing about
 # the wide layout he will use on a till. This asks Windows itself for the size and then FAILS if the window is not that size, so a width is either proved or named as not proved.
 Add-Type -Namespace OfagW -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int ht,bool repaint);' -ErrorAction SilentlyContinue
+Add-Type -Namespace OfagW -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int cmd);' -ErrorAction SilentlyContinue
 function SetSize($w,$h){
+  # a maximised window refuses to change size, and this runner's screen is 1024x768, so the app starts maximised; restore it first, then ask for the size.
+  [OfagW.S]::ShowWindow([IntPtr]$p.MainWindowHandle,9) | Out-Null
+  Start-Sleep -Milliseconds 800
   [OfagW.U]::MoveWindow([IntPtr]$p.MainWindowHandle,0,0,$w,$h,$true) | Out-Null
   Start-Sleep 2
   $r=Rect $win
