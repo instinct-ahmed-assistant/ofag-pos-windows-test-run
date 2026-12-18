@@ -68,11 +68,11 @@ function WinRect($w){
 $btnCond=New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
 
 # 1. every top-level window of this process, named and measured, so the record says what was on screen
-foreach($w in ProcWindows()){ $r=WinRect $w; Say "DIAG window [$((WinName $w))] handle=$($w.Current.NativeWindowHandle) rect=$($r.w)x$($r.h)" }
+foreach($w in (ProcWindows)){ $r=WinRect $w; Say "DIAG window [$((WinName $w))] handle=$($w.Current.NativeWindowHandle) rect=$($r.w)x$($r.h)" }
 
 # 2. the trial notice carries an OK. Whatever window carries it is photographed first, then that button is pressed - inside the window it lives in.
 $notice=$null
-foreach($w in ProcWindows()){
+foreach($w in (ProcWindows)){
   foreach($b in $w.FindAll($TS::Descendants,$btnCond)){
     $bn=''; try{ $bn=[string]$b.Current.Name }catch{}
     if($bn -eq 'OK' -or $bn -eq 'موافق'){ $notice=$w; $okBtn=$b; break }
@@ -89,7 +89,7 @@ if($notice){
 
 # 3. the window behind it: the largest one this process still has, photographed on its own rectangle
 $best=$null; $bestArea=0
-foreach($w in ProcWindows()){
+foreach($w in (ProcWindows)){
   $r=WinRect $w
   if(-not $r){ continue }
   $area=[int]$r.w*[int]$r.h
