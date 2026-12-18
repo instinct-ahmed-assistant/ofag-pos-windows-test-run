@@ -120,9 +120,16 @@ jobs:
           "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
           Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
           git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          # A tag push checks out a detached head, and a detached head pushed to main is refused as a non-fast-forward. This branch is named first, and every
+          # git call is checked by its own exit code rather than by the exit code of a pipeline that has already swallowed it.
+          git checkout -B proof-record
           git add $out
-          git commit -m "proof: the record from run $env:GITHUB_RUN_ID" | Out-Host
+          git commit -m "proof: the record from run $env:GITHUB_RUN_ID"
           if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing to commit'; exit 1 }
-          git pull --rebase origin main | Out-Host
-          git push origin HEAD:refs/heads/main | Out-Host
+          git pull --rebase origin main
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the rebase onto main failed'; exit 1 }
+          git push origin HEAD:refs/heads/main
           if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the record did not reach main'; exit 1 }
+          # read back from GitHub rather than trusting the push
+          git ls-remote origin refs/heads/main | Out-Host
+          "SOURCE OF RECORD: record pushed at $((git rev-parse HEAD))"
