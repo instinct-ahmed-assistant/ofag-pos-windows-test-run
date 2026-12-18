@@ -1,0 +1,19 @@
+{
+  "file": "catalog-seed.db",
+  "bytes": 107769856,
+  "sha256": "51750bd2b08f4ae95b8e8a40d305968c2101013a72955ae9c26adafce53e0b31",
+  "parts": [
+    {
+      "name": "catalog-seed-900.part1",
+      "bytes": 58720256,
+      "sha256": "b22eb0f64cd7bd1eb5860f8f981c340c8d33a4df0f8ffe4422a340226ef0dfd8"
+    },
+    {
+      "name": "catalog-seed-900.part2",
+      "bytes": 49049600,
+      "sha256": "413e51a604ee99e96130b2a40df4e36286fe1e99f42f956016f75a083963f125"
+    }
+  ],
+  "source": "one-for-all-good.web.app/catalogue.json",
+  "built_at": "2026-12-18"
+}
