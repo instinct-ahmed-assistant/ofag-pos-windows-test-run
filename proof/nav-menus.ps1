@@ -204,7 +204,18 @@ Shot 'nav-00-sales-rail'
 $fails=0
 
 # 2. a group's screen reached from the rail, with that group's own entries beside it
-if(Press (FindName $win 'الأصناف والمشتريات') 'الأصناف والمشتريات'){ Start-Sleep 3; Shot 'nav-01-inventory-group' } else { $fails++ }
+if(Press (FindName $win 'الأصناف والمشتريات') 'الأصناف والمشتريات'){ Start-Sleep 5; Shot 'nav-01-inventory-group' } else { $fails++ }
+
+# a search that returns a handful, timed by the program itself: if narrowing the list is not clearly faster, something is still doing work it should not
+$box=$null
+try{ $box=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvSearchBox'))) }catch{ }
+if($box){
+  try{
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('باراسيتامول')
+    Start-Sleep 4
+    Shot 'nav-04-search-narrowed'
+  }catch{ Say "FAIL could not type in the search box: $($_.Exception.Message)"; $fails++ }
+} else { Say 'FAIL no search box with automation id InvSearchBox on the items screen'; $fails++ }
 
 # 3. one press opens a sub-screen: the first rail action button that answers
 $pressed=$false
