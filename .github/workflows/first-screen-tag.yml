@@ -66,6 +66,7 @@ jobs:
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
       - name: Commit the numbers where anyone can read them without a token
         if: always()
+        continue-on-error: true
         shell: pwsh
         run: |
           # l512b (Main, 7:33 AM): neither the artifact nor the run's summary can be read from this sandbox without a token, so the numbers are
@@ -84,7 +85,8 @@ jobs:
           git config user.email 'ofag-pos@users.noreply.github.com'
           git add $out
           git commit -m "shot: the numbers from run $env:GITHUB_RUN_ID on release $env:RELEASE" | Out-Host
-          git push | Out-Host
+          # a tag checkout is a detached HEAD, so the push names the branch explicitly
+          git push origin HEAD:refs/heads/main | Out-Host
       - name: Put the numbers where anyone can read them
         if: always()
         shell: pwsh
