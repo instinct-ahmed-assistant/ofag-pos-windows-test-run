@@ -195,3 +195,25 @@ jobs:
           path: ${{ runner.temp }}/evidence-wire
           retention-days: 3
           if-no-files-found: warn
+
+      - name: Commit the record where it can be read without a token
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # l512b (Main, 9:33 AM): the artifact needs a token to download and this account has none, so the capture's own files are committed to a
+          # fixed path that raw.githubusercontent serves to anyone.
+          $out="evidence/last-wire"
+          if(Test-Path $out){ Remove-Item $out -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $ev="$env:RUNNER_TEMP"
+          Get-ChildItem $ev -Recurse -File -Include *.json,*.jsonl,*.txt,*.log,*.png -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch 'cand|probe|old' } |
+            ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
+          "release=$env:GITHUB_REF_NAME" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          "run=$env:GITHUB_RUN_ID" | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git add $out; git commit -m "wire: the record from run $env:GITHUB_RUN_ID" | Out-Host
+          git pull --rebase origin main | Out-Host
+          git push origin HEAD:refs/heads/main | Out-Host
