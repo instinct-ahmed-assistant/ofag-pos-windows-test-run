@@ -121,6 +121,14 @@ jobs:
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
           # a driver that dies half way used to leave this step green, and a green step with no answer is the worst kind of report.
           if (-not (Test-Path "$ev/purchase-scan.log") -or -not (Select-String -Path "$ev/purchase-scan.log" -Pattern 'RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
+      - name: Prove the expiry screen
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-expiry"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          try { & ./proof/expiry.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
+          "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
+          if (-not (Test-Path "$ev/expiry.log") -or -not (Select-String -Path "$ev/expiry.log" -Pattern 'RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -129,6 +137,7 @@ jobs:
             ${{ runner.temp }}/evidence-nav
             ${{ runner.temp }}/evidence-picker
             ${{ runner.temp }}/evidence-scan
+            ${{ runner.temp }}/evidence-expiry
           retention-days: 7
       - name: Put the record where it can be read without a token
         if: always()
@@ -137,7 +146,7 @@ jobs:
           $out="evidence/last-proof"
           if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          foreach($d in @('evidence-nav','evidence-picker','evidence-scan')){
+          foreach($d in @('evidence-nav','evidence-picker','evidence-scan','evidence-expiry')){
             $src=Join-Path $env:RUNNER_TEMP $d
             if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out ($d + '-' + $_.Name)) -Force } }
           }
