@@ -1,0 +1,112 @@
+# l513as (Main, 14:17): the number that says the bundled catalogue landed. On a fresh install - the trial database deleted, nothing imported by the driver - the
+# program should come up onto a full catalogue rather than an empty one. This deletes the database, launches, waits for the program's own import line, and then
+# reads the count the stock search box returns with an empty query, which is what a person sees when the program opens.
+#
+# Synthetic TRIAL data only. The catalogue seed is the store's own data, shipped beside the exe.
+param(
+  [Parameter(Mandatory=$true)][string]$Exe,
+  [Parameter(Mandatory=$true)][string]$OutDir
+)
+$ErrorActionPreference='Continue'
+. "$PSScriptRoot/lib.ps1"
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'catalog-first-run.log' }
+function Say($m){
+  $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l
+  Write-Host $m
+}
+$AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
+$fails=0
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
+function Shot($name){
+  try{
+    $r=$null
+    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
+    if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
+    $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
+    $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
+    $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png"
+  }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
+}
+
+# ---- the install is fresh: no trial database at all, so nothing can have imported anything before this run
+$db = Lib-TrialDbPath
+foreach($f in @($db, ($db + '-wal'), ($db + '-shm'), ($db + '-journal'))){
+  if(Test-Path $f){ Remove-Item $f -Force -ErrorAction SilentlyContinue }
+}
+if(Test-Path $db){ Say "FAIL the trial database could not be removed, so this is not a fresh install: $db"; $fails++ }
+else{ Say "PASS the trial database is gone, so the program starts on nothing: $db" }
+
+# ---- what the seed is, as it sits beside this exe
+$seed = Join-Path (Split-Path $Exe) 'catalog-seed.db'
+if(Test-Path $seed){
+  $h=(Get-FileHash $seed -Algorithm SHA256).Hash.ToLower()
+  $size=(Get-Item $seed).Length
+  $built=(Get-Item $seed).LastWriteTimeUtc.ToString('o')
+  Say ("INFO catalogue seed beside the exe: catalog-seed.db, $size bytes, sha256 $h, written $built")
+}else{
+  Say "FAIL there is no catalog-seed.db beside the exe, so nothing could have been seeded: $seed"
+  $fails++
+}
+
+# ---- launch and sign in. The catalogue question only appears when the database already holds rows, so on a fresh install it must NOT appear.
+$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+Lib-KillLeftovers $Exe $OutDir | Out-Null
+$p=Start-Process -FilePath $Exe -PassThru
+$script:proc=$p
+if((Lib-WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; exit 1 }
+Start-Sleep 3
+Lib-DismissTrialNotice $p $OutDir | Out-Null
+$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+if(Lib-SignedIn $win){ Say 'PASS the app came up already signed in' }
+elseif(Lib-SignIn $win $OutDir){ Say 'PASS signed in: the sales screen is ready' }
+else{ Say 'FAIL could not reach the sales screen'; Lib-DumpUi $win $OutDir 'the first screen is neither sign-in nor the sales screen'; exit 1 }
+$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+
+$dlg=$null
+try{ $dlg=[System.Windows.Automation.AutomationElement]::RootElement.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CatalogKeepMine'))) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+if($dlg){
+  Say 'FAIL the catalogue question appeared on a fresh install, which means the database was not empty and the seed was not the thing that filled it'
+  $fails++
+  try{ $dlg.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  Start-Sleep 2
+}else{
+  Say 'PASS no catalogue question appeared: the database was empty, so anything in it came from the seed'
+}
+
+# ---- the program's own record of the import
+$navLog = Join-Path (Split-Path $db) 'nav.log'
+$line = $null
+$end=(Get-Date).AddSeconds(240)
+do{
+  if(Test-Path $navLog){
+    $line = (Get-Content $navLog -Tail 400 | Where-Object { $_ -match 'catalog: ran=' } | Select-Object -Last 1)
+  }
+  if($line){ break }
+  Start-Sleep -Seconds 2
+}while((Get-Date) -lt $end)
+if($line){ Say ("INFO the program's own import line: " + $line.Trim()) }
+else{ Say ("FAIL the program never wrote an import line to " + $navLog + " within 240 seconds"); $fails++ }
+
+# ---- what the search box returns with nothing typed in it: the grid's own row count, not the rows that happen to be drawn
+$search = Lib-FindId $win 'StockSearch'
+$grid = Lib-FindId $win 'StockGrid'
+if(-not $grid){ Lib-DumpUi $win $OutDir 'the stock grid is not on the sales screen (StockGrid)'; Say 'FAIL no stock grid on screen'; $fails++ }
+else{
+  if($search){ try{ $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('') }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; Start-Sleep 2 }
+  $rows = -1
+  try{ $rows = $grid.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  if($rows -ge 0){
+    Say ("INFO the stock search box with nothing typed in it lists $rows row(s), read from the grid's own row count")
+    if($rows -le 0){ Say 'FAIL the search box finds nothing on a fresh install, so the catalogue did not land'; $fails++ }
+  }else{
+    $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
+    Say ("WARN the grid did not report a row count; the rows drawn on screen are " + $items.Count + ", which is what is visible and not the total")
+  }
+}
+Shot 'catalog-first-run'
+Lib-StopTill $p $OutDir | Out-Null
+Say "RESULT catalog-first-run fails=$fails"
+exit $fails

@@ -245,12 +245,25 @@ jobs:
             throw "the driver wrote no RESULT line where the step looks ($want), so this proof did not run to an answer (the folder holds: $held)"
           }
           if ($code -ne 0) { throw "the driver answered but exited $code, so this proof is not green" }
+      - name: Prove the bundled catalogue is in the program on a fresh install
+        shell: pwsh
+        run: |
+          # l513as (Main, 14:17): the owner asked for the store's own catalogue to ship inside the program, imported on first run. This is the number that says
+          # it landed: the trial database deleted, nothing imported by the driver, and then the count the stock search box returns. It runs last, because it
+          # deletes the database the other proofs use.
+          $ev="$env:RUNNER_TEMP/evidence-catalog"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          $env:POS_DRIVER_LOG = Join-Path $ev 'catalog-first-run.log'
+          ./proof/catalog-first-run.ps1 -Exe $env:EXE -OutDir $ev
+          $code=$LASTEXITCODE
+          if(Test-Path "$env:POS_DRIVER_LOG"){ Get-Content "$env:POS_DRIVER_LOG" | ForEach-Object { Write-Host $_ } }
+          if($code -ne 0){ Write-Host "FAIL the bundled catalogue did not land on a fresh install (exit $code)"; exit $code }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: proof-windows
           path: |
             ${{ runner.temp }}/evidence-numeric
+            ${{ runner.temp }}/evidence-catalog
             ${{ runner.temp }}/evidence-nav
             ${{ runner.temp }}/evidence-picker
             ${{ runner.temp }}/evidence-scan
@@ -265,7 +278,7 @@ jobs:
           $out="evidence/last-proof"
           if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          foreach($d in @('evidence-numeric','evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-expiry-return','evidence-second')){
+          foreach($d in @('evidence-numeric','evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-expiry-return','evidence-second','evidence-catalog')){
             $src=Join-Path $env:RUNNER_TEMP $d
             if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out ($d + '-' + $_.Name)) -Force } }
           }
