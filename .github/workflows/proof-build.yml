@@ -195,6 +195,23 @@ jobs:
             throw "the driver wrote no RESULT line where the step looks ($want), so this proof did not run to an answer (the folder holds: $held)"
           }
           if ($code -ne 0) { throw "the driver answered but exited $code, so this proof is not green" }
+      - name: Prove a supplier return from an expiry row moves the stock and shows the credit
+        shell: pwsh
+        timeout-minutes: 12
+        run: |
+          $ev="$env:RUNNER_TEMP/evidence-expiry-return"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          # l513w (Main, 11:30): the return is driven from the row on the expiry screen, and both cases are asserted - a partial return that leaves
+          # the row with two fewer units, and a full return that takes the row off the list with the rest of the list untouched.
+          $env:POS_DRIVER_LOG = Join-Path $ev 'expiry-return.log'
+          try { & ./proof/expiry-return.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
+          $code=$LASTEXITCODE
+          "exit=$code" | Out-File "$ev/console.txt" -Append -Encoding utf8
+          $want = $env:POS_DRIVER_LOG
+          if (-not (Test-Path $want) -or -not (Select-String -Path $want -Pattern 'RESULT ' -Quiet)) {
+            $held = @(Get-ChildItem $ev -File | ForEach-Object { $_.Name }) -join ', '
+            throw "the driver wrote no RESULT line where the step looks ($want), so this proof did not run to an answer (the folder holds: $held)"
+          }
+          if ($code -ne 0) { throw "the driver answered but exited $code, so this proof is not green" }
       - name: Prove a second launch does not crash the till
         shell: pwsh
         timeout-minutes: 10
@@ -219,6 +236,7 @@ jobs:
             ${{ runner.temp }}/evidence-picker
             ${{ runner.temp }}/evidence-scan
             ${{ runner.temp }}/evidence-expiry
+            ${{ runner.temp }}/evidence-expiry-return
             ${{ runner.temp }}/evidence-second
           retention-days: 7
       - name: Put the record where it can be read without a token
@@ -228,7 +246,7 @@ jobs:
           $out="evidence/last-proof"
           if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          foreach($d in @('evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-second')){
+          foreach($d in @('evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-expiry-return','evidence-second')){
             $src=Join-Path $env:RUNNER_TEMP $d
             if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out ($d + '-' + $_.Name)) -Force } }
           }
