@@ -43,7 +43,7 @@ jobs:
           ZSHA=$(sha256sum "$Z" | cut -d' ' -f1)
           MSHA=$(python3 -c "import json,sys;print(json.load(open('$M'))['sha256'])")
           MVER=$(python3 -c "import json,sys;print(json.load(open('$M'))['version'])")
-          echo "SOURCE OF RECORD: zip $ZSHA, manifest names $MSHA version $MVER, signature $((stat -c%s "$S")) bytes"
+          echo "SOURCE OF RECORD: zip $ZSHA, manifest names $MSHA version $MVER, signature $(stat -c%s "$S") bytes"
           if [ "$ZSHA" != "$MSHA" ]; then echo "FAIL the zip is $ZSHA and the manifest names $MSHA"; exit 1; fi
           echo "VER=$MVER" >> "$GITHUB_ENV"
       - name: Verify the signature against the pinned public key
