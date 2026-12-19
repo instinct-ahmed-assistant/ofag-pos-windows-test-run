@@ -113,6 +113,19 @@ jobs:
           # release red. The same construct had been copied into a second workflow, and a read of releases/latest that runs once straight after the release
           # is created fails on GitHub's lag rather than on the release. Both are refused here, before a publish, rather than after one.
           ./proof/workflow-gate.ps1 -Root .
+      - name: Refuse a numeric box that reads its own way
+        shell: pwsh
+        run: |
+          # l513ao (Main, 13:43): the survey found five normalisers for the numbers a person types and two boxes that read an unreadable value as zero.
+          # This refuses any numeric parse of a text box that does not go through Pharmacy.Core.NumText, and refuses a legacy count that does not match the code.
+          ./proof/numeric-gate.ps1 -Root .
+      - name: Read the numbers a pharmacist types, on Windows
+        shell: pwsh
+        run: |
+          # The reader itself, on the same source the app is built from: Arabic-Indic digits, the Arabic decimal separator, a comma, a full stop, a currency
+          # beside the figure, and the empty box. A value that means nothing must be refused, never read as zero.
+          dotnet run --project src/regression/NumericTextTests/NumericTextTests.csproj -c Release
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the numeric reader does not read what a pharmacist types'; exit 1 }
       - name: Prove the navigation at the width the runner has (1024x728)
         shell: pwsh
         timeout-minutes: 12
