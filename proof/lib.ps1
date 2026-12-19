@@ -36,10 +36,17 @@ function Lib-DumpUi($win,$OutDir,$why,$file='ui-dump.txt'){
   try{
     $lines=@("why: $why")
     try{ $lines += "window title: " + $win.Current.Name }catch{ }
+    try{ $lines += "signed in already: " + (Lib-SignedIn $win) }catch{ }
+    try{ $lines += "window class: " + $win.Current.ClassName }catch{ }
     $all=@($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     $lines += "controls: $($all.Count)"
     foreach($e in $all){ try{ $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName; if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) } }catch{ } }
     try{ foreach($t in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "'" }catch{ } } }catch{ }
+    # every visible label, in one line, because the answer to "which screen am I on" is usually a sentence on the screen rather than a control id
+    try{
+      $labels=@($all | ForEach-Object { try{ if($_.Current.Name){ $_.Current.Name } }catch{ } } | Where-Object { $_ } | Select-Object -First 60)
+      $lines += ("labels: " + ($labels -join ' / '))
+    }catch{ }
     $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
     Lib-Say $OutDir "COPIED $file ($($lines.Count) lines)"
   }catch{ Lib-Say $OutDir "WARN could not dump the screen: $($_.Exception.Message)" }
@@ -63,6 +70,16 @@ function Lib-DismissTrialNotice($p,$OutDir){
 }
 
 function Lib-SignedIn($win){ return ($null -ne (Lib-FindId $win 'CartGrid')) }
+
+# Ask for a control by id. If it is not there, the tree, the labels and the signed-in state land in the evidence folder before the driver fails, so no run
+# ends without a picture of what was actually on screen.
+function Lib-Require($win,$OutDir,$id,$what){
+  $found = Lib-FindId $win $id
+  if($found){ return $found }
+  Lib-DumpUi $win $OutDir ("the driver needed " + $what + " (id " + $id + ") and it is not on this screen")
+  Lib-Say $OutDir ("FAIL no " + $what + " on screen (id " + $id + ")")
+  return $null
+}
 
 function Lib-SignIn($win,$OutDir){
   $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))

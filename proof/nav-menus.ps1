@@ -8,6 +8,7 @@ param(
   [Parameter(Mandatory=$true)][string]$OutDir
 )
 $ErrorActionPreference='Continue'
+. "$PSScriptRoot/lib.ps1"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -209,18 +210,15 @@ function SignIn($win){
   DumpUi $win 'the sales screen never became ready after pressing the login button'
   return $false
 }
-$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
 # l512i (Main, 20:18): the wide picture is off the list for tonight. The runner is 1024x768 and the rail is the layout it really has, so this proves the
 # navigation at that width, names each picture for what it shows, and leaves the wide layout on the unproved list where it belongs.
 $script:deadline=(Get-Date).AddMinutes(10)
-$p=Start-Process -FilePath $Exe -PassThru
-$script:proc=$p
-$w=WaitWindow $p 90
-if($w -ne 'window'){ Say "FAIL the app did not open ($w)"; Say 'RESULT nav-menus fails=1'; exit 1 }
-Start-Sleep 2
-$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
-AnswerCatalogDialog 25 | Out-Null
+# l513s (Main, 10:13): launched through the shared helper like every other driver.
+$till = Lib-StartTill $Exe $OutDir
+if(-not $till){ Say 'RESULT nav-menus fails=1'; exit 1 }
+$p = $till.Proc
+$script:proc = $p
+$win = $till.Win
 CopyAppLog
 # the catalogue import runs right after sign-in; the screen is only worth pressing when it has stopped working
 Start-Sleep 20

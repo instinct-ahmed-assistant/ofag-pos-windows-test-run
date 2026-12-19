@@ -7,6 +7,7 @@ param(
   [Parameter(Mandatory=$true)][string]$OutDir
 )
 $ErrorActionPreference='Continue'
+. "$PSScriptRoot/lib.ps1"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -102,18 +103,15 @@ function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Slee
 $scanned='5281018003879'
 $other='egcos-bloom-beesline-45446679265588'
 Say "INFO exe $Exe, scanning $scanned for a product with several packs"
-$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
-$p=Start-Process -FilePath $Exe -PassThru
-$script:proc=$p
-if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT pack-picker fails=1'; exit 1 }
-Start-Sleep 5
-$root=[System.Windows.Automation.AutomationElement]::RootElement
-$proc=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$p.Id)
-$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
-AnswerCatalogDialog 25 | Out-Null
-$scan=FindId $win 'ScanCode'
-if(-not $scan){ Say 'FAIL the sale screen carries no scan box'; Say 'RESULT pack-picker fails=1'; exit 1 }
+# l513s (Main, 10:13): every driver launches through the shared helper, so the state hook, the trial notice, the sign-in decision and the
+# dump when something is missing are one piece of code rather than four copies that drift.
+$till = Lib-StartTill $Exe $OutDir
+if(-not $till){ Say 'RESULT pack-picker fails=1'; exit 1 }
+$p = $till.Proc
+$script:proc = $p
+$win = $till.Win
+$scan = Lib-Require $win $OutDir 'ScanCode' 'the sale screen's scan box'
+if(-not $scan){ Say 'RESULT pack-picker fails=1'; exit 1 }
 try{ $scan.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($scanned); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing: $($_.Exception.Message)"; $fails++ }
 Start-Sleep 3
 Shot 'pack-01-picker'

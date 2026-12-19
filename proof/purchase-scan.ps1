@@ -8,6 +8,7 @@ param(
   [Parameter(Mandatory=$true)][string]$OutDir
 )
 $ErrorActionPreference='Continue'
+. "$PSScriptRoot/lib.ps1"
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -105,14 +106,13 @@ function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Slee
 $barcode='6221113514800'
 $unknown='9999999999999'
 Say "INFO exe $Exe"
-$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
-$p=Start-Process -FilePath $Exe -PassThru
-$script:proc=$p
-if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT purchase-scan fails=1'; exit 1 }
-Start-Sleep 4
-$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
-AnswerCatalogDialog 25 | Out-Null
+# l513s (Main, 10:13): every driver launches through the shared helper, so the state hook, the trial notice, the sign-in decision and the
+# dump when something is missing are one piece of code rather than four copies that drift.
+$till = Lib-StartTill $Exe $OutDir
+if(-not $till){ Say 'RESULT purchase-scan fails=1'; exit 1 }
+$p = $till.Proc
+$script:proc = $p
+$win = $till.Win
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button
@@ -120,8 +120,8 @@ $proc=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,
 # l513k (the picture at proof-0db224c): pressing the rail's procurement entry opened the purchases list, which is a different screen and has no scan
 # box at all - the driver had been looking for the right control on the wrong screen. The screen that carries the scan box is the supplier-invoice
 # draft, opened from the inventory page's own button, and that button now carries an id of its own. Both are found by id, and a miss dumps the screen.
-$page=FindId $win 'NavPage_InventoryTab'
-if(-not $page){ DumpUi $win 'the inventory page is not on the rail (NavPage_InventoryTab)'; Say 'FAIL no inventory page on the rail'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+$page = Lib-Require $win $OutDir 'NavPage_InventoryTab' 'the inventory page on the rail'
+if(-not $page){ Say 'RESULT purchase-scan fails=1'; exit 1 }
 try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not open the inventory page: $($_.Exception.Message)" } }
 Start-Sleep 3
