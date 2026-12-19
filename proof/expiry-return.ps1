@@ -32,6 +32,22 @@ $script:testUnits    = 10
 $script:testNet      = '50.00'
 $script:costPerUnit  = 5.00
 
+function DumpControls($window,$file){
+  # l513ad (Main, 12:22): two failures in a row were "the driver looked for a name that was not there". One dump at the start answers that class in seconds.
+  try{
+    $lines = @("window: " + $window.Current.Name)
+    $all = @($window.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+    foreach($e in $all){
+      try{
+        $id = $e.Current.AutomationId; $nm = $e.Current.Name
+        if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $e.Current.ControlType.ProgrammaticName,$id,$nm) }
+      }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }
+    $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
+    Say ("COPIED " + $file + " (" + $lines.Count + " lines)")
+  }catch{ Say ("WARN could not write " + $file + ": " + $_.Exception.Message) }
+}
+
 function Headers($window){
   $grid = Lib-FindId $window 'ExpiryGrid'
   if(-not $grid){ return @() }
@@ -64,16 +80,34 @@ function Credit($txt){
 }
 
 function WaitWindow($titleLike,$seconds){
+  # l513ad (Main, 12:22): the refusal dialog was on screen and the driver said it never appeared, so this polls to the deadline and looks for the window
+  # by class as well as by a normalised title, on the desktop and under the main window - a dialog can be parented to either.
+  $want = Lib-NormHeader ($titleLike -replace '\*','')
   $end=(Get-Date).AddSeconds($seconds)
   do{
+    $cond=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$script:procId)
+    $found = $null
     try{
       $root=[System.Windows.Automation.AutomationElement]::RootElement
-      $cond=New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$script:procId)
       foreach($w in @($root.FindAll($TS::Children,$cond))){
-        try{ if($w.Current.Name -like $titleLike){ return $w } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+        try{
+          $cls=$w.Current.ClassName; $nm=Lib-NormHeader $w.Current.Name
+          if($cls -eq '#32770' -or ($want.Length -gt 0 -and $nm.Contains($want))){ $found = $w; break }
+        }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
       }
     }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
-    Start-Sleep -Milliseconds 400
+    if(-not $found -and $script:win){
+      try{
+        foreach($w in @($script:win.FindAll($TS::Children,$cond))){
+          try{
+            $cls=$w.Current.ClassName; $nm=Lib-NormHeader $w.Current.Name
+            if($cls -eq '#32770' -or ($want.Length -gt 0 -and $nm.Contains($want))){ $found = $w; break }
+          }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+        }
+      }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }
+    if($found){ return $found }
+    Start-Sleep -Milliseconds 300
   }while((Get-Date) -lt $end)
   return $null
 }
@@ -115,8 +149,25 @@ function SetCell($label,$window,$id,$value){
 }
 
 function PurchaseBatch($label){
-  $open = Lib-FindId $script:win 'DraftReceiveOpenButton'
-  if(-not $open){ Lib-DumpUi $script:win $OutDir "[$label] no receive button (DraftReceiveOpenButton)"; Say "[$label] FAIL the receive window cannot be opened: no DraftReceiveOpenButton"; return $false }
+  # l513ad (Main, 12:22): the button lives on the inventory page inside its side panel, which is collapsed until its own toggle is pressed. The proven
+  # purchase-scan driver already walks that path; this walks the same one rather than guessing at the button's name.
+  $invPage = Lib-FindId $script:win 'NavPage_InventoryTab'
+  if(-not $invPage){ Lib-DumpUi $script:win $OutDir "[$label] no inventory page on the rail (NavPage_InventoryTab)"; Say "[$label] FAIL there is no inventory page to open"; return $false }
+  try{ $invPage.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+  catch{ try{ $invPage.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not open the inventory page: $($_.Exception.Message)" } }
+  Start-Sleep 3
+  $panelBtn = Lib-FindId $script:win 'InvPanelToggleButton'
+  if(-not $panelBtn){ Lib-DumpUi $script:win $OutDir "[$label] the inventory page carries no side-panel toggle (InvPanelToggleButton)"; Say "[$label] FAIL no side-panel toggle on the inventory page"; return $false }
+  try{
+    $pats=@($panelBtn.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName })
+    if($pats -contains 'TogglePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+    elseif($pats -contains 'InvokePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    else{ Say "[$label] FAIL the side-panel toggle supports neither Toggle nor Invoke"; return $false }
+  }catch{ Say "[$label] FAIL could not open the side panel: $($_.Exception.Message)"; return $false }
+  Start-Sleep 1
+  $open=$null; $deadline=(Get-Date).AddSeconds(10)
+  do{ $open = Lib-FindId $script:win 'DraftReceiveOpenButton'; if(-not $open){ Start-Sleep -Milliseconds 400 } }while(-not $open -and (Get-Date) -lt $deadline)
+  if(-not $open){ Lib-DumpUi $script:win $OutDir "[$label] the side panel carries no receive button (DraftReceiveOpenButton)"; Say "[$label] FAIL no draft-receive button on the inventory page"; return $false }
   try{ $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL could not press the receive button: $($_.Exception.Message)"; return $false }
   $rw = WaitWindow '*مسودة استلام*' 20
   if(-not $rw){ Lib-DumpUi $script:win $OutDir "[$label] the receive window did not appear"; Say "[$label] FAIL the receive window did not appear"; return $false }
@@ -156,6 +207,7 @@ function PurchaseBatch($label){
 
   try{ $rw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "[$label] WARN the receive window would not close: $($_.Exception.Message)" }
   Start-Sleep 2
+  if(-not (OpenExpiry $label)){ Say "[$label] FAIL could not return to the expiry page after the purchase"; return $false }
   return $true
 }
 
@@ -226,6 +278,7 @@ function FullPass($label){
   $script:win = $till.Win
   $script:procId = $till.Proc.Id
   $p = $till.Proc
+  DumpControls $script:win 'main-window-controls.txt'
   # l513ac (Main, 12:15): the session will not report the display, so the label carries the app's own measured size instead. The window's size is a fact;
   # the desktop's is not available here.
   $m = Lib-CurrentMode
