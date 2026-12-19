@@ -75,6 +75,49 @@ if ($badString.Count -gt 0) {
   throw ("a proof script has a quoted string that spans lines (" + $badString.Count + " place(s)): a missing closing quote turns the code after it into text")
 }
 
+# l513am (Main, 13:31): a logging helper that writes into the pipeline is the same class as the rest - it looks like it works and quietly hands back the
+# wrong thing. In this driver every value-returning function logged, and so returned its log lines as well; a subtraction then met an object array.
+# The gate refuses a returning logger called inside a function that returns a value unless the call is captured, and refuses a Say helper that feeds the pipeline.
+$badLog = @()
+$returningLoggers = @('Lib-Say', 'Lib-Note')
+Get-ChildItem (Join-Path $Root 'proof/*.ps1') | ForEach-Object {
+  $tokens = $null
+  $errors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+  if (-not $ast) { return }
+  $fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+  foreach ($fn in $fns) {
+    if ($fn.Name -eq 'Say') {
+      # the driver's own helper must not put anything on the pipeline: its body has to pipe to Out-Null
+      $sayText = $fn.Extent.Text
+      if ($sayText -match 'Write-Output|Write-Object') {
+        $badLog += ("{0}:{1}: the Say helper writes into the pipeline, so every function that logs and returns a value returns its log lines too" -f $_.Name, $fn.Extent.StartLineNumber)
+      }
+      continue
+    }
+    $returns = $fn.FindAll({ param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] }, $true)
+    if ($returns.Count -eq 0) { continue }
+    $calls = $fn.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)
+    foreach ($c in $calls) {
+      if ($returningLoggers -notcontains $c.GetCommandName()) { continue }
+      $ok = $false
+      $par = $c.Parent
+      if ($par -is [System.Management.Automation.Language.AssignmentStatementAst]) { $ok = $true }
+      elseif ($par -is [System.Management.Automation.Language.PipelineAst]) {
+        if ($par.Parent -is [System.Management.Automation.Language.AssignmentStatementAst]) { $ok = $true }
+        elseif ($par.CommandElements.Count -gt 1 -and $par.CommandElements[-1].GetCommandName() -eq 'Out-Null') { $ok = $true }
+      }
+      if (-not $ok) {
+        $badLog += ("{0}:{1}: {2} is called inside {3}, which returns a value, and its output is not captured" -f $_.Name, $c.Extent.StartLineNumber, $c.GetCommandName(), $fn.Name)
+      }
+    }
+  }
+}
+if ($badLog.Count -gt 0) {
+  $badLog | ForEach-Object { Write-Host $_ }
+  throw ("a logging helper feeds the pipeline (" + $badLog.Count + " place(s)): a function that logs and returns a value then returns its log lines as well")
+}
+
 if ($bad.Count -gt 0) {
   $bad | ForEach-Object { Write-Host $_ }
   throw ("a bash step writes `$(( where it meant `$( (" + $bad.Count + " line(s)): bash dies on arithmetic, and the step then fails on itself")
@@ -83,4 +126,4 @@ if ($badWait.Count -gt 0) {
   $badWait | ForEach-Object { Write-Host $_ }
   throw ("a workflow reads releases/latest once, immediately after creating the release (" + $badWait.Count + " place(s))")
 }
-"WORKFLOW GATE PASSED: no bash step writes `$(( where it meant `$(, and every read of releases/latest after a release is created waits for the name"
+"WORKFLOW GATE PASSED: no bash step writes `$(( where it meant `$(, every read of releases/latest after a release is created waits for the name, and no logging helper feeds the pipeline"

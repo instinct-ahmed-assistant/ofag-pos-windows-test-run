@@ -13,7 +13,11 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'nav.log' }
-function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
+function Say($m){
+  # l513am (Main, 13:31): a logging helper that writes into the pipeline makes every function that logs and returns a value return its log lines as well.
+  $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l
+  Write-Host $m
+}
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
 
@@ -34,7 +38,7 @@ public class NavMouse {
   $mouse=$true; Say 'INFO mouse helper compiled'
 }catch{ Say "WARN mouse helper failed: $($_.Exception.Message)" }
 
-function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
 Add-Type -AssemblyName System.Drawing
 # The helper only declares the Win32 call; the bitmap is made in PowerShell, so this needs no extra assembly references and cannot fail to compile on a runner.
 Add-Type @"
@@ -64,7 +68,7 @@ function FindId($root,$id){
   try{
     $c=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id)
     return $root.FindFirst($TS::Descendants,$c)
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
 }
 function ClickEl($e,$what){
   $r=Rect $e
@@ -90,7 +94,7 @@ function AnswerCatalogDialog($seconds){
         try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
         catch{ Say "FAIL could not press the catalogue dialog's keep button: $($_.Exception.Message)"; return $false }
       }
-    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 800
   }while((Get-Date) -lt $end)
   Say 'INFO no catalogue dialog appeared'
@@ -160,7 +164,7 @@ function SignIn($win){
     try{
       $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
       if($cart){ Say 'PASS signed in: the sales screen is ready'; return $true }
-    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 500
   }while((Get-Date) -lt $end)
   Say 'FAIL expected the sales screen (CartGrid) within 45 seconds and it is not there'
@@ -199,13 +203,13 @@ function Press($el,$what){
   if(-not $el){ Say "FAIL nothing named $what on screen"; return $false }
   try{
     $ip=$el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern); $ip.Select(); return $true
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   try{
     $ip=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $ip.Invoke(); return $true
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   try{
     $tp=$el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $tp.Toggle(); return $true
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   Say "FAIL $what has no way to be pressed"; return $false
 }
 

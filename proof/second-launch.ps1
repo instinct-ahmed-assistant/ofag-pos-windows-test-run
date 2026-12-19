@@ -10,7 +10,11 @@ param(
 $ErrorActionPreference='Continue'
 . "$PSScriptRoot/lib.ps1"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-function Say($m){ Lib-Say $OutDir $m }
+function Say($m){
+  # l513am (Main, 13:31): a logging helper that writes into the pipeline makes every function that logs and returns a value return its log lines as well.
+  Lib-Say $OutDir $m | Out-Null
+  Write-Host $m
+}
 $fails=0
 $deadlineSeconds = 5
 

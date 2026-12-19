@@ -75,7 +75,7 @@ function CellRows($window){
 function ReadText($window,$id){
   $e = Lib-FindId $window $id
   if(-not $e){ return '' }
-  try{ return $e.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
+  try{ return $e.Current.Name }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
 }
 
 function Credit($txt){
@@ -98,18 +98,18 @@ function WaitWindow($titleLike,$seconds){
         try{
           $cls=$w.Current.ClassName; $nm=Lib-NormHeader $w.Current.Name
           if($cls -eq '#32770' -or ($want.Length -gt 0 -and $nm.Contains($want))){ $found = $w; break }
-        }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+        }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
       }
-    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if(-not $found -and $script:win){
       try{
         foreach($w in @($script:win.FindAll($TS::Children,$cond))){
           try{
             $cls=$w.Current.ClassName; $nm=Lib-NormHeader $w.Current.Name
             if($cls -eq '#32770' -or ($want.Length -gt 0 -and $nm.Contains($want))){ $found = $w; break }
-          }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+          }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
         }
-      }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+      }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     }
     if($found){ return $found }
     Start-Sleep -Milliseconds 300
@@ -121,7 +121,7 @@ function DialogText($dialog){
   try{
     $all=@($dialog.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     return (($all | ForEach-Object { try{ $_.Current.Name }catch{ '' } } | Where-Object { $_ }) -join ' | ')
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
 }
 
 function PressDialogButton($dialog){
@@ -129,7 +129,7 @@ function PressDialogButton($dialog){
   try{
     $btn = $dialog.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))
     if($btn){ $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true }
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   return $false
 }
 
@@ -160,7 +160,7 @@ function SetCell($label,$window,$id,$value){
   for($attempt=0; $attempt -lt 3; $attempt++){
     try{ $cell.SetFocus() }catch{ Say "[$label] WARN could not focus the cell '$id': $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 200
-    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
     # l513ah (Main, 12:49): before clicking, ask the desktop what is under that point, and after clicking ask what has keyboard focus. Those two lines say
     # whether the coordinates are in the wrong space and whether the grid ever got focus, which is the difference between a click that misses and a click
@@ -179,11 +179,11 @@ function SetCell($label,$window,$id,$value){
       $gridFocus = if($gridEl){ $gridEl.Current.HasKeyboardFocus } else { 'no grid' }
       Say ("[$label] INFO after the click: grid focus=" + $gridFocus + " cell focus=" + $cell.Current.HasKeyboardFocus + " cell focused=" + $cell.Current.IsKeyboardFocusable)
     }catch{ Say ("[$label] WARN could not read the focus state: " + $_.Exception.Message) }
-    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
     try{ [System.Windows.Forms.SendKeys]::SendWait('{F2}') }catch{ Say "[$label] WARN could not press F2 on '$id': $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 400
-    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
   }
   if(-not $editor){
@@ -196,7 +196,7 @@ function SetCell($label,$window,$id,$value){
   try{ $editor.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "[$label] WARN could not commit '$id' with Enter: $($_.Exception.Message)" }
   Start-Sleep -Milliseconds 600
   $got = ''
-  try{ $got = $cell.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  try{ $got = $cell.Current.Name }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   if($got -eq $value){ Say "[$label] PASS the committed cell '$id' holds what was typed: '$got'"; return $true }
   CellSubtree $label $cell $id
   Say "[$label] FAIL the committed cell '$id' reads back '$got' after typing '$value'"
@@ -224,7 +224,7 @@ function CorePurchase($label){
   $leaks = @()
   foreach($f in @($env:POS_DRIVER_LOG, $out, (Join-Path $env:TEMP 'OneForAllGood-crash.log'))){
     if($f -and (Test-Path $f)){
-      try{ if((Get-Content $f -Raw) -match 'Trial-123456'){ $leaks += $f } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+      try{ if((Get-Content $f -Raw) -match 'Trial-123456'){ $leaks += $f } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     }
   }
   if($leaks.Count -gt 0){ Say ("[$label] FAIL the password is readable in: " + ($leaks -join ', ')); $script:fails++ }
@@ -320,7 +320,7 @@ function SuppliersReturned($label){
     try{
       $grids = @($script:win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataGrid))))
       if($grids.Count -gt 0){ $grid = $grids[0]; Say ("[$label] INFO the suppliers page carries no SuppliersGrid id; using the first of " + $grids.Count + " DataGrid(s) on the page") }
-    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   }
   if(-not $grid){ Lib-DumpUi $script:win $OutDir "[$label] the suppliers page carries no grid"; Say "[$label] FAIL the suppliers page carries no grid"; return $null }
   $headers = @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })

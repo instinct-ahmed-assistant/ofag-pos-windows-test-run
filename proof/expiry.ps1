@@ -10,7 +10,11 @@ param(
 $ErrorActionPreference='Continue'
 . "$PSScriptRoot/lib.ps1"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-function Say($m){ Lib-Say $OutDir $m }
+function Say($m){
+  # l513am (Main, 13:31): a logging helper that writes into the pipeline makes every function that logs and returns a value return its log lines as well.
+  Lib-Say $OutDir $m | Out-Null
+  Write-Host $m
+}
 
 $fails=0
 $till = Lib-StartTill $Exe $OutDir
@@ -38,7 +42,7 @@ function SetDays($days){
 function RowCount(){
   $grid = Lib-FindId $win 'ExpiryGrid'
   if(-not $grid){ return -1 }
-  try{ return @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return -1 }
+  try{ return @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return -1 }
 }
 function GridText(){
   $grid = Lib-FindId $win 'ExpiryGrid'

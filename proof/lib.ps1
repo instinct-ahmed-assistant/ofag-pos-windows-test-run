@@ -21,10 +21,10 @@ function Lib-Say($OutDir,$m){
 }
 
 function Lib-FindId($root,$id){
-  try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
+  try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
 }
 
-function Lib-Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
+function Lib-Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
 
 function Lib-Shot($proc,$OutDir,$name){
   try{
@@ -68,10 +68,10 @@ function Lib-DismissTrialNotice($p,$OutDir){
     foreach($w in @($rootEl.FindAll($TS::Children,$cond))){
       if($w.Current.Name -eq 'TRIAL'){
         $ok=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))
-        if($ok){ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Lib-Say $OutDir 'INFO dismissed the trial notice by its own button'; Start-Sleep 2; return $true }
+        if($ok){ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $null = Lib-Say $OutDir 'INFO dismissed the trial notice by its own button'; Start-Sleep 2; return $true }
       }
     }
-  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   return $false
 }
 
@@ -79,18 +79,18 @@ function Lib-DismissTrialNotice($p,$OutDir){
 # l513v (Main, 10:34): a field that was never filled looks exactly like a feature that does not work. Every value a driver types is now set through the
 # control's own value pattern where it has one, read straight back, and the read-back is the assertion - so an empty box can never reach the next step.
 function Lib-SetField($OutDir,$control,$what,$value){
-  if(-not $control){ Lib-Say $OutDir ("FAIL there is no " + $what + " to type into"); return $false }
+  if(-not $control){ $null = Lib-Say $OutDir ("FAIL there is no " + $what + " to type into"); return $false }
   $set = $false
   try{ $control.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value); $set = $true }
-  catch{ Lib-Say $OutDir ("WARN the value pattern refused " + $what + ": " + $_.Exception.Message) }
+  catch{ $null = Lib-Say $OutDir ("WARN the value pattern refused " + $what + ": " + $_.Exception.Message) }
   if(-not $set){
     try{ $control.SetFocus(); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait($value); Start-Sleep -Milliseconds 250; $set = $true }
-    catch{ Lib-Say $OutDir ("FAIL could not type into " + $what + ": " + $_.Exception.Message); return $false }
+    catch{ $null = Lib-Say $OutDir ("FAIL could not type into " + $what + ": " + $_.Exception.Message); return $false }
   }
   $got = $null
-  try{ $got = $control.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ Lib-Say $OutDir ("WARN could not read " + $what + " back: " + $_.Exception.Message) }
-  if($got -eq $value){ Lib-Say $OutDir ("PASS " + $what + " holds what was typed: '" + $got + "'"); return $true }
-  Lib-Say $OutDir ("FAIL " + $what + " does not hold what was typed: wanted '" + $value + "', read back '" + $got + "'")
+  try{ $got = $control.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ $null = Lib-Say $OutDir ("WARN could not read " + $what + " back: " + $_.Exception.Message) }
+  if($got -eq $value){ $null = Lib-Say $OutDir ("PASS " + $what + " holds what was typed: '" + $got + "'"); return $true }
+  $null = Lib-Say $OutDir ("FAIL " + $what + " does not hold what was typed: wanted '" + $value + "', read back '" + $got + "'")
   return $false
 }
 
@@ -102,16 +102,16 @@ function Lib-Require($win,$OutDir,$id,$what){
   $found = Lib-FindId $win $id
   if($found){ return $found }
   Lib-DumpUi $win $OutDir ("the driver needed " + $what + " (id " + $id + ") and it is not on this screen")
-  Lib-Say $OutDir ("FAIL no " + $what + " on screen (id " + $id + ")")
+  $null = Lib-Say $OutDir ("FAIL no " + $what + " on screen (id " + $id + ")")
   return $null
 }
 
 function Lib-SignIn($win,$OutDir){
   $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))
-  Lib-Say $OutDir "INFO sign-in: $($edits.Count) text field(s) on the first screen"
+  $null = Lib-Say $OutDir "INFO sign-in: $($edits.Count) text field(s) on the first screen"
   if($edits.Count -lt 2){ return $false }
   if(-not (Lib-SetField $OutDir $edits[0] 'the username field' 'owner')){ return $false }
-  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $false }
+  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $false }
   $end=(Get-Date).AddSeconds(45)
   do{ if(Lib-SignedIn $win){ return $true }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
   return $false
@@ -122,11 +122,11 @@ function Lib-AnswerCatalogDialog($OutDir,$seconds){
   do{
     try{
       $b=[System.Windows.Automation.AutomationElement]::RootElement.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CatalogKeepMine')))
-      if($b){ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Lib-Say $OutDir 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
-    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+      if($b){ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $null = Lib-Say $OutDir 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
+    }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 800
   }while((Get-Date) -lt $end)
-  Lib-Say $OutDir 'INFO no catalogue dialog appeared'
+  $null = Lib-Say $OutDir 'INFO no catalogue dialog appeared'
   return $true
 }
 
@@ -141,7 +141,7 @@ function Lib-KillLeftovers($Exe,$OutDir){
   $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
   $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
   foreach($proc in $left){
-    try{ Lib-Say $OutDir ("INFO killing a leftover copy of the app: pid " + $proc.Id); Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $null = Lib-Say $OutDir ("INFO killing a leftover copy of the app: pid " + $proc.Id); Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   }
   if($left.Count -gt 0){ Start-Sleep 2 }
   return $left.Count
@@ -149,20 +149,20 @@ function Lib-KillLeftovers($Exe,$OutDir){
 
 function Lib-AssertDbFree($OutDir,$when){
   $db = Lib-TrialDbPath
-  if(-not (Test-Path $db)){ Lib-Say $OutDir "INFO no trial database yet at $db ($when)"; return $true }
+  if(-not (Test-Path $db)){ $null = Lib-Say $OutDir "INFO no trial database yet at $db ($when)"; return $true }
   try{
     $fs = [System.IO.File]::Open($db,'Open','ReadWrite','None')
     $fs.Close()
-    Lib-Say $OutDir "PASS the trial database is free ($when): $db"
+    $null = Lib-Say $OutDir "PASS the trial database is free ($when): $db"
     return $true
   }catch{
-    Lib-Say $OutDir "FAIL the trial database is still held ($when): $db - $($_.Exception.Message)"
+    $null = Lib-Say $OutDir "FAIL the trial database is still held ($when): $db - $($_.Exception.Message)"
     return $false
   }
 }
 
 function Lib-StopTill($proc,$OutDir){
-  try{ if($proc -and -not $proc.HasExited){ $proc.Kill($true); $proc.WaitForExit(15000) | Out-Null } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  try{ if($proc -and -not $proc.HasExited){ $proc.Kill($true); $proc.WaitForExit(15000) | Out-Null } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   Start-Sleep 2
   return (Lib-AssertDbFree $OutDir 'after the driver finished')
 }
@@ -171,16 +171,16 @@ function Lib-StopTill($proc,$OutDir){
 function Lib-StartTill($Exe,$OutDir){
   $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
   Lib-KillLeftovers $Exe $OutDir | Out-Null
-  if(-not (Lib-AssertDbFree $OutDir 'before the app starts')){ Lib-Say $OutDir 'FAIL the trial database was held before this run started, so this proof would be poisoned'; return $null }
-  Lib-Say $OutDir "INFO exe $Exe"
+  if(-not (Lib-AssertDbFree $OutDir 'before the app starts')){ $null = Lib-Say $OutDir 'FAIL the trial database was held before this run started, so this proof would be poisoned'; return $null }
+  $null = Lib-Say $OutDir "INFO exe $Exe"
   $p=Start-Process -FilePath $Exe -PassThru
-  if((Lib-WaitWindow $p 90) -ne 'window'){ Lib-Say $OutDir 'FAIL the app did not draw a window'; return $null }
+  if((Lib-WaitWindow $p 90) -ne 'window'){ $null = Lib-Say $OutDir 'FAIL the app did not draw a window'; return $null }
   Start-Sleep 3
   Lib-DismissTrialNotice $p $OutDir | Out-Null
   $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-  if(Lib-SignedIn $win){ Lib-Say $OutDir 'PASS the app came up already signed in' }
-  elseif(Lib-SignIn $win $OutDir){ Lib-Say $OutDir 'PASS signed in: the sales screen is ready' }
-  else{ Lib-DumpUi $win $OutDir 'the first screen is neither a sign-in form nor the sales screen'; Lib-Say $OutDir 'FAIL could not reach the sales screen'; return $null }
+  if(Lib-SignedIn $win){ $null = Lib-Say $OutDir 'PASS the app came up already signed in' }
+  elseif(Lib-SignIn $win $OutDir){ $null = Lib-Say $OutDir 'PASS signed in: the sales screen is ready' }
+  else{ Lib-DumpUi $win $OutDir 'the first screen is neither a sign-in form nor the sales screen'; $null = Lib-Say $OutDir 'FAIL could not reach the sales screen'; return $null }
   Lib-AnswerCatalogDialog $OutDir 30 | Out-Null
   Start-Sleep 2
   return @{ Proc=$p; Win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle); Root=[System.Windows.Automation.AutomationElement]::RootElement }
@@ -234,7 +234,7 @@ function Lib-SetScreen($OutDir,$minW,$minH){
   $modes = @(Lib-DisplayModes)
   $cand = @($modes | Where-Object { $_.W -ge $minW -and $_.H -ge $minH } | Sort-Object { $_.W + $_.H }, @{Expression={$_.Bpp};Descending=$true})
   if ($cand.Count -eq 0) {
-    Lib-Say $OutDir ("FAIL the display offers no mode at or above " + $minW + "x" + $minH + "; the modes it offers are " + (($modes | ForEach-Object { "" + $_.W + "x" + $_.H }) -join ', '))
+    $null = Lib-Say $OutDir ("FAIL the display offers no mode at or above " + $minW + "x" + $minH + "; the modes it offers are " + (($modes | ForEach-Object { "" + $_.W + "x" + $_.H }) -join ', '))
     return $false
   }
   $pick = $cand[0]
@@ -245,12 +245,12 @@ function Lib-SetScreen($OutDir,$minW,$minH){
   $rc = [OfagDisplay]::ChangeDisplaySettings([ref]$mode, 0)
   Start-Sleep 2
   $now = Lib-CurrentMode
-  if ($rc -ne 0) { Lib-Say $OutDir ("FAIL changing the display to " + $pick.W + "x" + $pick.H + " returned " + $rc + "; the display is still " + $now.W + "x" + $now.H); return $false }
+  if ($rc -ne 0) { $null = Lib-Say $OutDir ("FAIL changing the display to " + $pick.W + "x" + $pick.H + " returned " + $rc + "; the display is still " + $now.W + "x" + $now.H); return $false }
   if ($now.W -ne $pick.W -or $now.H -ne $pick.H) {
-    Lib-Say $OutDir ("FAIL the display was asked for " + $pick.W + "x" + $pick.H + " and reads back " + $now.W + "x" + $now.H)
+    $null = Lib-Say $OutDir ("FAIL the display was asked for " + $pick.W + "x" + $pick.H + " and reads back " + $now.W + "x" + $now.H)
     return $false
   }
-  Lib-Say $OutDir ("PASS display is " + $now.W + "x" + $now.H + " at " + $now.Bpp + " bpp, read back from the display")
+  $null = Lib-Say $OutDir ("PASS display is " + $now.W + "x" + $now.H + " at " + $now.Bpp + " bpp, read back from the display")
   return $true
 }
 
@@ -295,10 +295,10 @@ function Lib-Click($OutDir,$element,$what,$double){
   # and a window opened modeless is not; a real click on the cell is what a person does and what the program listens for.
   try{
     $r = $element.Current.BoundingRectangle
-    if($r.Width -le 0){ Lib-Say $OutDir ("FAIL " + $what + " has no rectangle to click"); return $false }
+    if($r.Width -le 0){ $null = Lib-Say $OutDir ("FAIL " + $what + " has no rectangle to click"); return $false }
     $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     if($double){ [OfagMouse]::DoubleClick($x,$y) } else { [OfagMouse]::Click($x,$y) }
-    Lib-Say $OutDir ("INFO clicked " + $what + " at " + $x + "," + $y + $(if($double){ " (double)" } else { "" }))
+    $null = Lib-Say $OutDir ("INFO clicked " + $what + " at " + $x + "," + $y + $(if($double){ " (double)" } else { "" }))
     return $true
-  }catch{ Lib-Say $OutDir ("FAIL could not click " + $what + ": " + $_.Exception.Message); return $false }
+  }catch{ $null = Lib-Say $OutDir ("FAIL could not click " + $what + ": " + $_.Exception.Message); return $false }
 }
