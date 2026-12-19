@@ -278,3 +278,27 @@ function Lib-HeaderIndex($headers,$patterns){
   }
   return -1
 }
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class OfagMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+  public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(0x02, 0, 0, 0, UIntPtr.Zero); mouse_event(0x04, 0, 0, 0, UIntPtr.Zero); }
+  public static void DoubleClick(int x, int y) { SetCursorPos(x, y); for (int i = 0; i < 2; i++) { mouse_event(0x02, 0, 0, 0, UIntPtr.Zero); mouse_event(0x04, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); } }
+}
+"@
+
+function Lib-Click($OutDir,$element,$what,$double){
+  # l513ag (Main, 12:40): a cell only becomes an editor when the program is actually clicked in it. Focus plus F2 depends on the window being foreground,
+  # and a window opened modeless is not; a real click on the cell is what a person does and what the program listens for.
+  try{
+    $r = $element.Current.BoundingRectangle
+    if($r.Width -le 0){ Lib-Say $OutDir ("FAIL " + $what + " has no rectangle to click"); return $false }
+    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+    if($double){ [OfagMouse]::DoubleClick($x,$y) } else { [OfagMouse]::Click($x,$y) }
+    Lib-Say $OutDir ("INFO clicked " + $what + " at " + $x + "," + $y + $(if($double){ " (double)" } else { "" }))
+    return $true
+  }catch{ Lib-Say $OutDir ("FAIL could not click " + $what + ": " + $_.Exception.Message); return $false }
+}

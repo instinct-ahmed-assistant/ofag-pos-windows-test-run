@@ -148,10 +148,17 @@ function SetCell($label,$window,$id,$value){
   # an editor is reported with its subtree written down, not typed into.
   $cell = Lib-FindId $window $id
   if(-not $cell){ Say "[$label] FAIL the line grid carries no cell '$id'"; return $false }
+  # l513ag (Main, 12:40): the receive window opens modeless, so unless it is brought forward the keystrokes go to whatever had focus before it. The window
+  # is activated first, and the cell is entered the way a person enters it - by clicking into it - with F2 as the second attempt.
+  try{ $window.SetFocus(); Start-Sleep -Milliseconds 300 }catch{ Say "[$label] WARN could not bring the window forward: $($_.Exception.Message)" }
   $editor = $null
   for($attempt=0; $attempt -lt 3; $attempt++){
     try{ $cell.SetFocus() }catch{ Say "[$label] WARN could not focus the cell '$id': $($_.Exception.Message)" }
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 200
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    if($editor){ break }
+    $null = Lib-Click $OutDir $cell ("the cell '$id'") $true
+    Start-Sleep -Milliseconds 500
     try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
     try{ [System.Windows.Forms.SendKeys]::SendWait('{F2}') }catch{ Say "[$label] WARN could not press F2 on '$id': $($_.Exception.Message)" }
@@ -307,6 +314,41 @@ function SetDays($label,$days){
   return $true
 }
 
+function SuppliersReturned($label){
+  # l513af (Main, 11:36): the credit has to be seen to move on the suppliers page itself, not only on the return's own result line. This reads the page:
+  # the Returned column, by its header, summed across the rows the page shows.
+  $page = Lib-FindId $script:win 'NavPage_SuppliersTab'
+  if(-not $page){ Lib-DumpUi $script:win $OutDir "[$label] the suppliers page is not on the rail (NavPage_SuppliersTab)"; Say "[$label] FAIL there is no suppliers page on the rail"; return $null }
+  try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+  catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not open the suppliers page: $($_.Exception.Message)" } }
+  Start-Sleep 4
+  $grid = Lib-FindId $script:win 'SuppliersGrid'
+  if(-not $grid){
+    # the page builds its list in code, so if the id is not there the first DataGrid on the page is used and said so
+    try{
+      $grids = @($script:win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataGrid))))
+      if($grids.Count -gt 0){ $grid = $grids[0]; Say ("[$label] INFO the suppliers page carries no SuppliersGrid id; using the first of " + $grids.Count + " DataGrid(s) on the page") }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  }
+  if(-not $grid){ Lib-DumpUi $script:win $OutDir "[$label] the suppliers page carries no grid"; Say "[$label] FAIL the suppliers page carries no grid"; return $null }
+  $headers = @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
+  Say ("[$label] INFO the suppliers grid headers: " + ($headers -join ' | '))
+  $iRet = Lib-HeaderIndex $headers @('مرتجع','returned')
+  if($iRet -lt 0){ Say ("[$label] FAIL the suppliers grid does not name a Returned column: " + ($headers -join ' | ')); return $null }
+  $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
+  $sum = 0.0
+  $n = 0
+  foreach($it in $items){
+    $cells = @($it.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
+    if($cells.Count -le $iRet){ continue }
+    $txt = ($cells[$iRet] -replace '[^0-9\.-]','')
+    $v = 0.0
+    if([double]::TryParse($txt, [ref]$v)){ $sum += $v; $n++ }
+  }
+  Say ("[$label] INFO the suppliers page shows " + $items.Count + " supplier(s); " + $n + " Returned figures summing to " + $sum.ToString('0.00'))
+  return $sum
+}
+
 function FullPass($label){
   $till = Lib-StartTill $Exe $OutDir
   if(-not $till){ Say "[$label] FAIL the till did not start"; $script:fails++; return }
@@ -392,6 +434,10 @@ function FullPass($label){
     Say ("[$label] PASS the purchased batch is on the expiry list with " + $bought.Units + " units")
     if($bought.Units -ne $script:testUnits){ Say ("[$label] FAIL the purchased batch shows " + $bought.Units + " units, not " + $script:testUnits); $script:fails++ }
 
+    $returnedBefore = SuppliersReturned $label
+    if($null -eq $returnedBefore){ Say "[$label] FAIL the suppliers page could not be read before the returns"; $script:fails++ }
+    if(-not (OpenExpiry $label)){ Say "[$label] FAIL could not return to the expiry page"; $script:fails++ }
+
     # --- the partial return, with the credit asserted as cost x units
     $partUnits = 3
     $txt = ReturnUnits $label $bought $partUnits 'three units of the purchased batch'
@@ -426,6 +472,23 @@ function FullPass($label){
         else{ Say "[$label] PASS the row left the list when its whole quantity went back to the supplier" }
       }else{ $script:fails++ }
     }
+  }
+
+  # --- the credit has to be visible where he would look for it
+  if($null -ne $returnedBefore){
+    $returnedAfter = SuppliersReturned $label
+    if($null -eq $returnedAfter){ Say "[$label] FAIL the suppliers page could not be read after the returns"; $script:fails++ }
+    else{
+      $wantMove = $script:costPerUnit * $script:testUnits
+      $moved = $returnedAfter - $returnedBefore
+      if([Math]::Abs($moved - $wantMove) -gt 0.001){
+        Say ("[$label] FAIL the suppliers page Returned total moved by " + $moved.ToString('0.00') + " and should have moved by " + $wantMove.ToString('0.00'))
+        $script:fails++
+      }else{
+        Say ("[$label] PASS the suppliers page Returned total moved by " + $moved.ToString('0.00') + ", which is every unit that went back at " + $script:costPerUnit + " a unit")
+      }
+    }
+    if(-not (OpenExpiry $label)){ Say "[$label] WARN could not return to the expiry page" }
   }
 
   Lib-Shot $p $OutDir "expiry-return-$label"
