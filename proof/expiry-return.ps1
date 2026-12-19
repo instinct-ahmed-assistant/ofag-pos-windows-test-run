@@ -2,8 +2,10 @@
 # both cases Main named: a partial return, where the row must stay and its quantity must drop by exactly what was returned, and a full return, where the
 # row must leave the list and the batch must be at zero rather than negative. The credit the core computes is read off the screen's own result line.
 #
-# The cells are read by position, so the driver first proves the positions are the ones it thinks they are: the expiry cell must look like a date and the
-# days cell must be a whole number before any row is used. If the grid's shape changes, this says so instead of returning against the wrong number.
+# l513x (Main, 11:42): the first version counted the cells in a row and required eight. The grid gave six, because the layout collapses columns at this
+# width and a collapsed column is not a cell, so the driver refused to post anything. A count is the fragile part: the day a column is added it shifts
+# silently and the driver returns against the wrong number while still passing its own shape check. The columns are found by their headers now, each one
+# is asserted to have been found, and the failure dump carries the headers and every row's cells so the next failure says what it saw.
 #
 # Synthetic TRIAL data only.
 param(
@@ -38,18 +40,99 @@ function SetDays($days){
   return $true
 }
 
-function Rows(){
+function Headers(){
+  $grid = Lib-FindId $win 'ExpiryGrid'
+  if(-not $grid){ return @() }
+  $h = @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))
+  return @($h | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
+}
+
+function IndexOfHeader($headers,$patterns){
+  for($i=0; $i -lt $headers.Count; $i++){
+    foreach($pat in $patterns){ if($headers[$i] -match $pat){ return $i } }
+  }
+  return -1
+}
+
+function CellRows(){
   $grid = Lib-FindId $win 'ExpiryGrid'
   if(-not $grid){ return @() }
   $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
   $out = @()
   foreach($it in $items){
     $cells = @($it.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
-    $units = -1
-    if($cells.Count -gt 5){ [void][int]::TryParse(($cells[5] -replace '[^0-9-]',''), [ref]$units) }
-    $out += [pscustomobject]@{ Item=$it; Cells=$cells; Key=($cells[0] + '|' + $cells[3] + '|' + $cells[4]); Units=$units }
+    $out += [pscustomobject]@{ Item=$it; Cells=$cells }
   }
   return $out
+}
+
+function WriteGridFile($why){
+  # the difference between six cells and eight is information, so it is written down rather than guessed at
+  $lines = @("why: $why", "headers: " + ($script:headers -join ' | '))
+  $n = 0
+  foreach($r in @(CellRows)){
+    $n++
+    $lines += ("row $n cells (" + $r.Cells.Count + "): " + ($r.Cells -join ' | '))
+  }
+  $lines | Out-File -FilePath (Join-Path $OutDir 'expiry-return-grid.txt') -Encoding utf8
+  Say ("COPIED expiry-return-grid.txt (" + $lines.Count + " lines)")
+}
+
+if(-not (SetDays '500')){ Say 'RESULT expiry-return fails=1'; exit 1 }
+
+# the columns are found by their headers, and each one this driver needs must be found, or it stops before it touches a row
+$script:headers = Headers
+Say ("INFO the expiry grid headers: " + ($script:headers -join ' | '))
+$iName = IndexOfHeader $script:headers @('الدواء','الصنف','^Name$')
+$iExp = IndexOfHeader $script:headers @('الصلاحية','^Expiry$')
+$iUnits = IndexOfHeader $script:headers @('الكمية','^Units$')
+$iDays = IndexOfHeader $script:headers @('الأيام','Days')
+$iLot = IndexOfHeader $script:headers @('التشغيلة','^Lot$')
+$iStatus = IndexOfHeader $script:headers @('الحالة','Status')
+Say ("INFO column positions: name=$iName expiry=$iExp units=$iUnits days=$iDays lot=$iLot status=$iStatus")
+if($iName -lt 0 -or $iExp -lt 0 -or $iUnits -lt 0 -or $iDays -lt 0){
+  Lib-DumpUi $win $OutDir 'the expiry grid headers do not name the columns this driver reads'
+  WriteGridFile 'the headers did not name the name, expiry, units and days columns'
+  Say ("FAIL the expiry grid headers do not name the columns this driver reads: " + ($script:headers -join ' | '))
+  Say 'RESULT expiry-return fails=1'
+  exit 1
+}
+Say 'PASS the expiry grid headers name the columns this driver reads'
+
+function Rows(){
+  $out = @()
+  foreach($r in @(CellRows)){
+    $cells = $r.Cells
+    $lot = ''
+    if($iLot -ge 0 -and $cells.Count -gt $iLot){ $lot = $cells[$iLot] }
+    $units = -1
+    if($cells.Count -gt $iUnits){ [void][int]::TryParse(($cells[$iUnits] -replace '[^0-9-]',''), [ref]$units) }
+    $name = ''
+    if($cells.Count -gt $iName){ $name = $cells[$iName] }
+    $expiry = ''
+    if($cells.Count -gt $iExp){ $expiry = $cells[$iExp] }
+    $out += [pscustomobject]@{ Item=$r.Item; Cells=$cells; Name=$name; Expiry=$expiry; Lot=$lot; Key=($name + '|' + $expiry + '|' + $lot); Units=$units }
+  }
+  return $out
+}
+
+$before = Rows
+Say ("INFO rows before any return: " + $before.Count)
+if($before.Count -gt 0){ Say ("INFO the first row's cells: " + (($before[0].Cells) -join ' | ')) }
+if($before.Count -gt 0 -and $before[0].Cells.Count -gt $iDays){
+  if($before[0].Cells[$iDays] -notmatch '^-?[0-9]+$'){
+    Lib-DumpUi $win $OutDir ('the days cell holds "' + $before[0].Cells[$iDays] + '", which is not a number')
+    WriteGridFile 'the days cell is not a number, so the headers do not line up with the cells'
+    Say ("FAIL the days column holds something that is not a number: " + $before[0].Cells[$iDays])
+    $fails++
+  }else{ Say 'PASS the days column holds a number, so the headers line up with the cells' }
+}
+if($before.Count -lt 2){
+  Lib-DumpUi $win $OutDir ('the expiry list holds ' + $before.Count + ' row(s) at a 500-day horizon')
+  WriteGridFile 'not enough rows to show both cases'
+  Say 'FAIL the expiry list holds fewer than two rows, so neither the partial case nor the emptying case can be shown'
+  Say 'RESULT expiry-return fails=1'
+  exit 1
 }
 
 function ReadText($id){
@@ -76,7 +159,11 @@ function Return-Units($row,$units,$what){
   catch{ Say ("FAIL could not press the return button: " + $_.Exception.Message); return $null }
   Start-Sleep 4
   $txt = ReadText 'ExpiryReturnResult'
-  if(-not $txt){ Lib-DumpUi $win $OutDir ('the return of ' + $what + ' produced no result line'); Say ("FAIL the return of $what said nothing on screen"); return $null }
+  if(-not $txt){
+    Lib-DumpUi $win $OutDir ('the return of ' + $what + ' produced no result line')
+    Say ("FAIL the return of $what said nothing on screen")
+    return $null
+  }
   Say ("INFO the return of $what said: " + $txt)
   return $txt
 }
@@ -85,31 +172,6 @@ function Credit($txt){
   $m = [regex]::Match($txt, '([0-9]+\.[0-9]{2})')
   if(-not $m.Success){ return $null }
   return [double]$m.Groups[1].Value
-}
-
-if(-not (SetDays '500')){ Say 'RESULT expiry-return fails=1'; exit 1 }
-$before = Rows
-Say ("INFO rows before any return: " + $before.Count)
-if($before.Count -gt 0){
-  Say ("INFO the first row's cells: " + (($before[0].Cells) -join ' | '))
-  # the positions this driver relies on, proved before it relies on them
-  if($before[0].Cells.Count -ne 8){
-    Lib-DumpUi $win $OutDir ('the expiry grid gives ' + $before[0].Cells.Count + ' cells per row, not the 8 this driver reads')
-    Say ("FAIL the expiry grid has " + $before[0].Cells.Count + " cells per row, so the driver cannot trust its positions")
-    $fails++
-  }
-  elseif($before[0].Cells[4] -notmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'){
-    Say ("FAIL the fifth cell is not an expiry date, so the columns are not where this driver reads them: " + $before[0].Cells[4]); $fails++
-  }
-  elseif($before[0].Cells[6] -notmatch '^-?[0-9]+$'){
-    Say ("FAIL the seventh cell is not a whole number of days, so the columns are not where this driver reads them: " + $before[0].Cells[6]); $fails++
-  }
-  else{ Say 'PASS the expiry grid columns are where this driver reads them (expiry in the fifth cell, days in the seventh)' }
-}
-if($before.Count -lt 2){
-  Say 'FAIL the expiry list holds fewer than two rows, so neither the partial case nor the emptying case can be shown'
-  Say 'RESULT expiry-return fails=1'
-  exit 1
 }
 
 # --- the partial case: the row stays and its quantity drops by exactly what was returned
