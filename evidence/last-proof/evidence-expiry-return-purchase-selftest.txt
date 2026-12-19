@@ -1,0 +1,1 @@
+ok product=fcd47ffce38c4065bde94851bb488385 lot=PROOF-L513AB expiry=2027-06-30 units=10 costMinor=500 supplier=شركة اختبار الموردين (the password is not part of this answer)

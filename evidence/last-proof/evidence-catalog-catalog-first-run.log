@@ -1,0 +1,20 @@
+13:49:55 PASS the trial database is gone, so the program starts on nothing: C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db (deleted at 2026-12-19T13:49:55.4946253Z)
+13:49:55 INFO catalogue seed beside the exe: catalog-seed.db, 107769856 bytes, sha256 51750bd2b08f4ae95b8e8a40d305968c2101013a72955ae9c26adafce53e0b31, written 2026-12-19T13:45:07.7611151Z
+13:50:00 INFO sign-in: 2 text field(s) on the first screen
+13:50:00 PASS the username field holds what was typed: 'owner'
+13:50:01 PASS signed in: the sales screen is ready
+13:50:01 PASS no catalogue question appeared: the database was empty, so anything in it came from the seed
+13:50:01 INFO the header line right after sign-in reads: جاري تحميل كتالوج الأدوية…
+13:50:03 INFO the program entered the import after this fresh start: 2026-12-19T13:50:01.295 catalog: entered #1 as=owner
+13:50:03 INFO the program's own import line, written after this run deleted the database: 2026-12-19T13:50:03.459+00:00 catalog: ran=True rows=6119 items=4616 packs=1503 images=2920 kept=0 skipped=0 version=2026-12-18T08:05:46.958Z in 2132ms
+13:50:03 INFO the import line says rows=6119 items=4616 packs=1503
+13:50:03 PASS the import line adds up: rows in equals products out plus the extra packs
+13:50:11 INFO the stock search box with nothing typed in it lists 6119 row(s), read from the grid's own row count
+13:50:11 PASS the sales grid lists 6119 row(s), the same number the import reported from the seed
+13:50:11 SCREENSHOT catalog-sales-grid.png
+13:50:12 INFO reaching the items page by the page tab
+13:50:15 INFO the products list on the items page lists 4616 row(s) on a fresh install
+13:50:15 SCREENSHOT catalog-items-page.png
+13:50:15 SCREENSHOT catalog-items-page-confirmed.png
+13:50:17 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:50:17 RESULT catalog-first-run fails=0

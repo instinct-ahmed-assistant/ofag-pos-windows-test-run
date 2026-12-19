@@ -1,0 +1,18 @@
+13:46:41 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe, scanning 5281018003879 for a product with several packs
+13:46:41 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:46:41 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:46:46 INFO sign-in: 2 text field(s) on the first screen
+13:46:46 PASS the username field holds what was typed: 'owner'
+13:46:52 PASS signed in: the sales screen is ready
+13:46:52 PASS answered the catalogue dialog: keep my data
+13:46:56 PASS the scan box holds what was typed: '5281018003879'
+13:46:59 SCREENSHOT pack-01-picker.png
+13:46:59 INFO scan box after typing: value='5281018003879' enabled=True
+13:47:00 INFO pack controls on screen: 6
+13:47:00 INFO the picker offered: قطعة — 3.50 ج.م — رصيد 20 — باركود …3879
+13:47:00 PASS the picker opened and offered the other packs of the same name
+13:47:00 INFO chose the second pack
+13:47:02 SCREENSHOT pack-02-chosen.png
+13:47:04 COPIED app-nav.log (4310 bytes)
+13:47:06 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:47:06 RESULT pack-picker fails=0

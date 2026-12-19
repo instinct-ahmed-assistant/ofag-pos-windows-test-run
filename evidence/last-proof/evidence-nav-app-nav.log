@@ -1,0 +1,46 @@
+2026-12-19T13:45:28.144 items screen: start #1
+2026-12-19T13:45:28.147 items screen: products read in 0ms rows=0
+2026-12-19T13:45:28.148 items screen: stock read in 1ms rows=0
+2026-12-19T13:45:28.149 items screen: table built in 5ms rows=0
+2026-12-19T13:45:28.151 items screen: virtualisation on=True whenGrouping=True rows=0
+2026-12-19T13:45:28.155 items screen: list built in 2ms rows=0
+2026-12-19T13:45:28.156 items screen: filter=All search='' shown=0 of 0
+2026-12-19T13:45:28.156 items screen: grid filled in 0ms
+2026-12-19T13:45:28.156 items screen: rows realised=0 of 0 canContentScroll=True gridHeight=0 panel=ItemsPanelTemplate
+2026-12-19T13:45:28.158 items screen: filter applied in 13ms shown=0
+2026-12-19T13:45:28.250 catalog: entered #1 as=owner
+2026-12-19T13:45:28.560+00:00 catalog items 1000/4616
+2026-12-19T13:45:28.835+00:00 catalog items 2000/4616
+2026-12-19T13:45:29.134+00:00 catalog items 3000/4616
+2026-12-19T13:45:29.707+00:00 catalog items 4000/4616
+2026-12-19T13:45:30.015+00:00 catalog items 4616/4616
+2026-12-19T13:45:30.535+00:00 catalog images 1000/2920
+2026-12-19T13:45:31.387+00:00 catalog images 2000/2920
+2026-12-19T13:45:32.126+00:00 catalog images 2920/2920
+2026-12-19T13:45:32.326+00:00 catalog: items=4616 kept=0 skipped=0 of 4616
+2026-12-19T13:45:32.327+00:00 catalog: ran=True rows=6119 items=4616 packs=1503 images=2920 kept=0 skipped=0 version=2026-12-18T08:05:46.958Z in 4037ms
+2026-12-19T13:45:32.328 items screen: start #2
+2026-12-19T13:45:33.635 items screen: products read in 1307ms rows=4616
+2026-12-19T13:45:33.683 items screen: stock read in 1355ms rows=6119
+2026-12-19T13:45:33.703 items screen: table built in 1375ms rows=4616
+2026-12-19T13:45:33.721 items screen: virtualisation on=True whenGrouping=True rows=4616
+2026-12-19T13:45:33.757 items screen: list built in 36ms rows=4616
+2026-12-19T13:45:33.761 items screen: filter=All search='' shown=4616 of 4616
+2026-12-19T13:45:33.761 items screen: grid filled in 3ms
+2026-12-19T13:45:33.762 items screen: rows realised=0 of 4616 canContentScroll=True gridHeight=0 panel=ItemsPanelTemplate
+2026-12-19T13:45:33.764 items screen: filter applied in 1436ms shown=4616
+2026-12-19T13:45:36.414 items screen: start #3
+2026-12-19T13:45:37.704 items screen: products read in 1289ms rows=4616
+2026-12-19T13:45:37.734 items screen: stock read in 1320ms rows=6119
+2026-12-19T13:45:37.765 items screen: table built in 1350ms rows=4616
+2026-12-19T13:45:37.791 items screen: virtualisation on=True whenGrouping=True rows=4616
+2026-12-19T13:45:37.810 items screen: list built in 18ms rows=4616
+2026-12-19T13:45:37.813 items screen: filter=All search='' shown=4616 of 4616
+2026-12-19T13:45:37.814 items screen: grid filled in 3ms
+2026-12-19T13:45:37.814 items screen: rows realised=0 of 4616 canContentScroll=True gridHeight=0 panel=ItemsPanelTemplate
+2026-12-19T13:45:37.816 items screen: filter applied in 1402ms shown=4616
+2026-12-19T13:46:27.332 items screen: virtualisation on=True whenGrouping=True rows=5
+2026-12-19T13:46:27.332 items screen: list built in 0ms rows=4616
+2026-12-19T13:46:27.370 items screen: filter=All search='باراسيتامول' shown=5 of 4616
+2026-12-19T13:46:27.371 items screen: grid filled in 37ms
+2026-12-19T13:46:27.371 items screen: rows realised=0 of 5 canContentScroll=True gridHeight=668 panel=ItemsPanelTemplate

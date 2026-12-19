@@ -1,0 +1,3 @@
+13:48:01 SCREENSHOT expiry-01-near-expiry.png
+13:48:05 SCREENSHOT expiry-02-one-day.png
+exit=0

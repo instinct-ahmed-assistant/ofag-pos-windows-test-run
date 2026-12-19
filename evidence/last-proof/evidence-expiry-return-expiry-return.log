@@ -1,0 +1,68 @@
+13:48:08 INFO the display reports 0x0 and lists 0 mode(s), so no mode can be set or read back from this session
+13:48:08 INFO the wide layout is not proved by this run. Nothing in it is labelled wide, and this line is why.
+13:48:08 GAP the receive window line grid was not driven: four cells, three double-clicks each, none entered edit mode, so the purchase for this proof is created through the program core call instead
+13:48:08 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:48:08 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:48:13 INFO sign-in: 2 text field(s) on the first screen
+13:48:13 PASS the username field holds what was typed: 'owner'
+13:48:18 PASS signed in: the sales screen is ready
+13:48:18 PASS answered the catalogue dialog: keep my data
+13:48:23 COPIED main-window-controls-narrow.txt (250 lines)
+13:48:23 [narrow 1024x728 window] INFO ---- narrow 1024x728 window, first launch: the refusal ----
+13:48:26 PASS [narrow 1024x728 window] the days box holds what was typed: '500'
+13:48:31 [narrow 1024x728 window] INFO the expiry grid headers: الاسم | الصلاحية | الكمية | أيام حتى الانتهاء | الحالة
+13:48:31 [narrow 1024x728 window] INFO column positions: name=0 expiry=1 units=2 days=3 lot=-1
+13:48:31 [narrow 1024x728 window] PASS the headers name the columns this driver reads
+13:48:31 [narrow 1024x728 window] INFO this layout collapses the lot column
+13:48:31 [narrow 1024x728 window] INFO rows before anything is bought: 14
+13:48:31 [narrow 1024x728 window] PASS the baseline is written: D:\a\_temp\evidence-expiry-return\expiry-baseline.txt with 14 row(s)
+13:48:31 [narrow 1024x728 window] INFO the row the refusal is tried on: 3 فلي|2027-12-31| with 20 units
+13:48:33 PASS [narrow 1024x728 window] the units box holds what was typed: '1'
+13:48:33 PASS [narrow 1024x728 window] the reason box holds what was typed: 'قرب انتهاء الصلاحية'
+13:48:37 [narrow 1024x728 window] INFO the return of one unit of an unpurchased batch was refused: موافق | هذه الدفعة ليس لها سجل شراء، فلا يمكن إرجاعها إلى المورد. | لم يتم الإجراء | System Menu Bar | System | Close
+13:48:37 [narrow 1024x728 window] INFO the refusal said: موافق | هذه الدفعة ليس لها سجل شراء، فلا يمكن إرجاعها إلى المورد. | لم يتم الإجراء | System Menu Bar | System | Close
+13:48:37 [narrow 1024x728 window] PASS the product refused the return and said the batch has no purchase record
+13:48:39 [narrow 1024x728 window] PASS the refusal moved nothing: the row still shows 20 units
+13:48:43 [narrow 1024x728 window] INFO the suppliers grid headers: المورد | الهاتف | المشتريات بالتكلفة | المرتجعات | المدفوع | المستحق للمورد | آخر شراء
+13:48:43 [narrow 1024x728 window] INFO the suppliers page shows 0 supplier(s); the Returned cell text is 
+13:48:43 [narrow 1024x728 window] INFO 0 Returned figure(s) parsed, summing to 0.00
+13:48:49 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:48:49 [narrow 1024x728 window] PASS the first launch is gone and the trial database is free before the purchase
+13:48:49 [narrow 1024x728 window] INFO the purchase hook is run with --purchase-selftest "5281018003879" "PROOF-L513AB" "2027-06-30" "10" "500" "شركة اختبار الموردين" "owner" "D:\a\_temp\evidence-expiry-return\purchase-selftest.txt"
+13:48:52 [narrow 1024x728 window] PASS the password appears in no log, no answer file and no crash log
+13:48:52 [narrow 1024x728 window] INFO the purchase hook said: ok product=fcd47ffce38c4065bde94851bb488385 lot=PROOF-L513AB expiry=2027-06-30 units=10 costMinor=500 supplier=شركة اختبار الموردين (the password is not part of this answer)
+13:48:52 [narrow 1024x728 window] PASS the purchase was recorded through the program's own core call
+13:48:52 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:48:52 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:48:57 INFO sign-in: 2 text field(s) on the first screen
+13:48:57 PASS the username field holds what was typed: 'owner'
+13:49:02 PASS signed in: the sales screen is ready
+13:49:02 PASS answered the catalogue dialog: keep my data
+13:49:07 COPIED main-window-controls-narrow.txt (243 lines)
+13:49:07 [narrow 1024x728 window] INFO ---- narrow 1024x728 window, second launch: the returns ----
+13:49:10 PASS [narrow 1024x728 window] the days box holds what was typed: '500'
+13:49:15 [narrow 1024x728 window] INFO the expiry grid headers: الاسم | الصلاحية | الكمية | أيام حتى الانتهاء | الحالة
+13:49:15 [narrow 1024x728 window] INFO column positions: name=0 expiry=1 units=2 days=3 lot=-1
+13:49:15 [narrow 1024x728 window] PASS the headers name the columns this driver reads
+13:49:15 [narrow 1024x728 window] INFO this layout collapses the lot column
+13:49:15 [narrow 1024x728 window] INFO rows after the purchase: 8
+13:49:15 [narrow 1024x728 window] INFO the baseline holds 14 row(s)
+13:49:15 [narrow 1024x728 window] INFO the row that was not there before the purchase: بيزلين مزيل عرق تبييض بالرول - 50 مل|2027-06-30| with 10 units
+13:49:15 [narrow 1024x728 window] PASS the purchased batch is on the list and it is the row that was not there before: 10 units
+13:49:17 PASS [narrow 1024x728 window] the units box holds what was typed: '3'
+13:49:17 PASS [narrow 1024x728 window] the reason box holds what was typed: 'قرب انتهاء الصلاحية'
+13:49:21 [narrow 1024x728 window] INFO the return of three units of the purchased batch said: تم الإرجاع للمورد: 15.00 ج.م رصيد لصالح الصيدلية، ورصيد التشغيلة نقص 3. المبلغ مسجّل على حساب المورد، ويظهر في شاشة الموردين.
+13:49:21 [narrow 1024x728 window] PASS the credit for 3 units is 15, which is 5 x 3
+13:49:21 [narrow 1024x728 window] PASS the row shows 7 units after the partial return
+13:49:23 PASS [narrow 1024x728 window] the units box holds what was typed: '7'
+13:49:23 PASS [narrow 1024x728 window] the reason box holds what was typed: 'قرب انتهاء الصلاحية'
+13:49:27 [narrow 1024x728 window] INFO the return of the rest of the purchased batch said: تم الإرجاع للمورد: 35.00 ج.م رصيد لصالح الصيدلية، ورصيد التشغيلة نقص 7. المبلغ مسجّل على حساب المورد، ويظهر في شاشة الموردين.
+13:49:27 [narrow 1024x728 window] PASS the credit for the remaining 7 units is 35
+13:49:27 [narrow 1024x728 window] PASS the row left the list when its whole quantity went back to the supplier
+13:49:32 [narrow 1024x728 window] INFO the suppliers grid headers: المورد | الهاتف | المشتريات بالتكلفة | المرتجعات | المدفوع | المستحق للمورد | آخر شراء
+13:49:32 [narrow 1024x728 window] INFO the suppliers page shows 1 supplier(s); the Returned cell text is '50٫00'
+13:49:32 [narrow 1024x728 window] INFO 1 Returned figure(s) parsed, summing to 50.00
+13:49:32 [narrow 1024x728 window] PASS the suppliers page Returned total moved by 50.00, which is exactly the two credits
+13:49:35 SCREENSHOT expiry-return-narrow.png
+13:49:37 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:49:37 RESULT expiry-return fails=0

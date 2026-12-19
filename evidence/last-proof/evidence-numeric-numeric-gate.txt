@@ -1,0 +1,3 @@
+NUMERIC GATE: baseline 0 site(s) in 0 file(s); the code holds 0 site(s) in 0 file(s); 0 site(s) migrated so far
+NUMERIC GATE: desktop source .\src\src\Pharmacy.Desktop
+NUMERIC GATE PASSED: no numeric box reads its own way beyond the baseline, and the baseline cannot grow

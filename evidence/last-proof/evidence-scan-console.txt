@@ -1,0 +1,4 @@
+13:47:28 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+13:47:31 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+13:47:33 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+exit=0

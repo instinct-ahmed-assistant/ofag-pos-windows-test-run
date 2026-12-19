@@ -1,0 +1,22 @@
+13:45:20 INFO mouse helper compiled
+13:45:20 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe version 1.0.1.14744+633eb2b0401eff6e15576b2d9c49fc475fb0cd1f
+13:45:20 INFO no trial database yet at C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db (before the app starts)
+13:45:20 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:45:26 INFO sign-in: 2 text field(s) on the first screen
+13:45:26 PASS the username field holds what was typed: 'owner'
+13:45:28 PASS signed in: the sales screen is ready
+13:45:59 INFO no catalogue dialog appeared
+13:46:01 COPIED app-nav.log (2952 bytes)
+13:46:01 INFO the app wrote no scan-log.txt at C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\scan-log.txt
+13:46:21 INFO window is 1024x728 on a 1024x768 desktop
+13:46:22 SCREENSHOT nav-00-sales-rail.png (1024x728, the window's own surface; the desktop was 1024x768)
+13:46:27 SCREENSHOT nav-01-inventory-group.png (1024x728, the window's own surface; the desktop was 1024x768)
+13:46:31 SCREENSHOT nav-04-search-narrowed.png (1024x728, the window's own surface; the desktop was 1024x768)
+13:46:31 WARN swallowed: Exception calling "GetCurrentPattern" with "1" argument(s): "Unsupported Pattern."
+13:46:34 SCREENSHOT nav-02-one-click-action.png (1024x728, the window's own surface; the desktop was 1024x768)
+13:46:34 PASS one press opened: NavAction_nav.salestools
+13:46:38 SCREENSHOT nav-03-stock-grid.png (1024x728, the window's own surface; the desktop was 1024x768)
+13:46:38 COPIED app-nav.log (3385 bytes)
+13:46:38 INFO the app wrote no scan-log.txt at C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\scan-log.txt
+13:46:41 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:46:41 RESULT nav-menus fails=0

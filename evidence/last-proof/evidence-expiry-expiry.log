@@ -1,0 +1,16 @@
+13:47:38 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:47:38 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:47:42 INFO sign-in: 2 text field(s) on the first screen
+13:47:42 PASS the username field holds what was typed: 'owner'
+13:47:48 PASS signed in: the sales screen is ready
+13:47:48 PASS answered the catalogue dialog: keep my data
+13:47:55 PASS the days box holds what was typed: '500'
+13:48:01 SCREENSHOT expiry-01-near-expiry.png
+13:48:01 INFO rows at 500 days: 14
+13:48:01 PASS the near-expiry list carries the seeded expiry date
+13:48:01 PASS the days box holds what was typed: '1'
+13:48:05 SCREENSHOT expiry-02-one-day.png
+13:48:05 INFO rows at 1 day: 0
+13:48:05 PASS the list is empty at a one-day horizon
+13:48:07 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:48:07 RESULT expiry fails=0

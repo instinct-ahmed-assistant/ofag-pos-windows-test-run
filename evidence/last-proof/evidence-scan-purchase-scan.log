@@ -1,0 +1,25 @@
+13:47:06 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:47:06 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:47:06 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:47:11 INFO sign-in: 2 text field(s) on the first screen
+13:47:11 PASS the username field holds what was typed: 'owner'
+13:47:17 PASS signed in: the sales screen is ready
+13:47:17 PASS answered the catalogue dialog: keep my data
+13:47:24 INFO side-panel toggle supports: InvokePatternIdentifiers.Pattern, SynchronizedInputPatternIdentifiers.Pattern
+13:47:24 INFO side-panel toggle used: invoke
+13:47:26 COPIED ui-dump-after-toggle.txt (355 lines)
+13:47:28 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+13:47:28 SCREENSHOT scan-01-draft-receive.png
+13:47:28 PASS the purchase window carries a scan box
+13:47:28 PASS the draft scan box holds what was typed: '6221113514800'
+13:47:31 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+13:47:31 SCREENSHOT scan-02-after-known-barcode.png
+13:47:31 INFO rows in the draft grid after the known barcode: 1
+13:47:31 PASS the draft scan box holds what was typed: '9999999999999'
+13:47:33 WARN swallowed: Cannot convert argument "hwnd", with value: "", for "FromHandle" to type "System.IntPtr": "Cannot convert null to type "System.IntPtr"."
+13:47:33 SCREENSHOT scan-03-after-unknown-barcode.png
+13:47:33 INFO rows after the unknown barcode: 1
+13:47:33 PASS the unknown barcode added nothing
+13:47:35 COPIED app-nav.log (5235 bytes)
+13:47:37 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:47:37 RESULT purchase-scan fails=0

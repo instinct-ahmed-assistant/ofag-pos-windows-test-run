@@ -1,0 +1,27 @@
+13:49:38 PASS the trial database is free (before the app starts): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:49:38 INFO exe D:\a\ofag-pos-windows-test-run\ofag-pos-windows-test-run\pub\OneForAllGood.Pharmacy.TRIAL.exe
+13:49:42 INFO sign-in: 2 text field(s) on the first screen
+13:49:42 PASS the username field holds what was typed: 'owner'
+13:49:48 PASS signed in: the sales screen is ready
+13:49:48 PASS answered the catalogue dialog: keep my data
+13:49:52 PASS the first copy is running
+13:49:52 INFO the second copy is pid 5836
+13:49:52 PASS the second copy left within 5 seconds
+13:49:52 INFO the second copy left with exit code 0
+13:49:52 PASS the second copy left with exit code 0
+13:49:52 COPIED second-launch-single-instance.log (556 bytes)
+13:49:52 TRACE 2026-12-19T13:49:52.5867672Z pid=5836 second: the lock 'OneForAllGood.runneradmin.OneForAllGood.Pharmacy.TRIAL.exe' is taken, so another copy is already running
+13:49:52 TRACE 2026-12-19T13:49:52.5950401Z pid=5836 second: found a window of pid 4680, ShowWindow=True SetForegroundWindow=True
+13:49:52 TRACE 2026-12-19T13:49:52.5957871Z pid=5836 second: brought the running window forward
+13:49:52 TRACE 2026-12-19T13:49:52.5961585Z pid=5836 second: leaving with exit code 0
+13:49:52 PASS the second copy said the lock was taken, so it took the second-launch branch and not the first-copy path
+13:49:52 PASS the second copy said what the forward request did
+13:49:52 PASS the second copy said how it left
+13:49:52 PASS the second copy wrote no crash (there is no crash log)
+13:49:52 INFO windows belonging to the app: [TRIAL DATA] One For All Good | Pharmacy Pilot|Window
+13:49:52 PASS no unexpected-error window appeared
+13:49:52 PASS the first copy is still running
+13:49:52 SCREENSHOT second-launch-01-first-still-up.png
+13:49:52 PASS the trial database can still be read while the first copy runs
+13:49:54 PASS the trial database is free (after the driver finished): C:\Users\runneradmin\AppData\Local\OneForAllGood-TRIAL\pharmacy.db
+13:49:54 RESULT second-launch fails=0

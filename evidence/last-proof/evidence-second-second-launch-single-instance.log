@@ -1,0 +1,5 @@
+2026-12-19T13:49:38.3823821Z pid=4680 first: holding the lock 'OneForAllGood.runneradmin.OneForAllGood.Pharmacy.TRIAL.exe'
+2026-12-19T13:49:52.5867672Z pid=5836 second: the lock 'OneForAllGood.runneradmin.OneForAllGood.Pharmacy.TRIAL.exe' is taken, so another copy is already running
+2026-12-19T13:49:52.5950401Z pid=5836 second: found a window of pid 4680, ShowWindow=True SetForegroundWindow=True
+2026-12-19T13:49:52.5957871Z pid=5836 second: brought the running window forward
+2026-12-19T13:49:52.5961585Z pid=5836 second: leaving with exit code 0
