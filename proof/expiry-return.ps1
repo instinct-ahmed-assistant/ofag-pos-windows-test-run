@@ -306,6 +306,35 @@ function SetDays($label,$days){
   return $true
 }
 
+function ParseMoney($raw){
+  # l513an (Main, 13:36): the page writes its figure with the culture the till runs in. Stripping everything but digits and full stops glued an Arabic decimal
+  # separator into the number and read 50 as 5000. Digits are normalised, a decimal separator is honoured in either script, group separators are dropped, and the
+  # value is checked against a sane range before anyone compares it.
+  if($null -eq $raw){ return $null }
+  $t = ([string]$raw).Trim()
+  if($t.Length -eq 0){ return $null }
+  $hasDot = $t.Contains('.') -or $t.Contains([string][char]0x066B)
+  $commas = ($t.ToCharArray() | Where-Object { $_ -eq ',' -or $_ -eq [char]0x066C }).Count
+  $commaIsDecimal = (-not $hasDot) -and ($commas -eq 1) -and ($t -match '[,\u066C][0-9]{1,2}$')
+  $sb = New-Object System.Text.StringBuilder
+  foreach($ch in $t.ToCharArray()){
+    $c = [int]$ch
+    if($c -ge 0x0660 -and $c -le 0x0669){ [void]$sb.Append([char]($c - 0x0660 + 48)) }
+    elseif($c -ge 0x06F0 -and $c -le 0x06F9){ [void]$sb.Append([char]($c - 0x06F0 + 48)) }
+    elseif($ch -eq [char]0x066B -or $ch -eq '.'){ [void]$sb.Append('.') }
+    elseif($ch -eq ',' -or $ch -eq [char]0x066C){ if($commaIsDecimal){ [void]$sb.Append('.') } }
+    elseif($ch -ge '0' -and $ch -le '9'){ [void]$sb.Append($ch) }
+    elseif($ch -eq '-'){ [void]$sb.Append('-') }
+  }
+  # a currency written with a full stop in it (ج.م) leaves a dot behind the number, so stray and repeated dots are cleaned before the parse
+  $clean = $sb.ToString().Trim('.')
+  while($clean.Contains('..')){ $clean = $clean.Replace('..', '.') }
+  if($clean -eq '' -or $clean -eq '-'){ return $null }
+  $v = 0.0
+  if(-not [double]::TryParse($clean, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$v)){ return $null }
+  return [double]$v
+}
+
 function SuppliersReturned($label){
   # l513af (Main, 11:36): the credit has to be seen to move on the suppliers page itself, not only on the return's own result line. This reads the page:
   # the Returned column, by its header, summed across the rows the page shows.
@@ -331,15 +360,21 @@ function SuppliersReturned($label){
   $sum = 0.0
   $n = 0
   $unparsed = @()
+  $rawSeen = @()
   foreach($it in $items){
     $cells = @($it.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
     if($cells.Count -le $iRet){ continue }
-    $txt = ($cells[$iRet] -replace '[^0-9\.-]','')
-    $v = 0.0
-    if([double]::TryParse($txt, [ref]$v)){ $sum += $v; $n++ }
-    elseif($cells[$iRet].Trim().Length -gt 0){ $unparsed += $cells[$iRet] }
+    $raw = $cells[$iRet]
+    $rawSeen += ("'" + $raw + "'")
+    $v = ParseMoney $raw
+    if($null -ne $v){
+      if($v -lt 0 -or $v -gt 100000000){ Say ("[$label] FAIL the Returned figure read as " + $v + " from the cell text '" + $raw + "', which is not a sane amount"); return $null }
+      $sum += $v; $n++
+    }
+    elseif(([string]$raw).Trim().Length -gt 0){ $unparsed += $raw }
   }
-  Say ("[$label] INFO the suppliers page shows " + $items.Count + " supplier(s); " + $n + " Returned figure(s) parsed, summing to " + $sum.ToString('0.00'))
+  Say ("[$label] INFO the suppliers page shows " + $items.Count + " supplier(s); the Returned cell text is " + ($rawSeen -join ', '))
+  Say ("[$label] INFO " + $n + " Returned figure(s) parsed, summing to " + $sum.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture))
   if($unparsed.Count -gt 0){ Say ("[$label] WARN the Returned column holds values that are not numbers: " + ($unparsed -join ' | ')) }
   if($items.Count -gt 0 -and $n -eq 0){ Say ("[$label] FAIL the suppliers page lists " + $items.Count + " supplier(s) and not one Returned figure could be read as a number"); return $null }
   return [double]$sum
