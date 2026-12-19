@@ -116,9 +116,14 @@ jobs:
       - name: Refuse a numeric box that reads its own way
         shell: pwsh
         run: |
-          # l513ao (Main, 13:43): the survey found five normalisers for the numbers a person types and two boxes that read an unreadable value as zero.
-          # This refuses any numeric parse of a text box that does not go through Pharmacy.Core.NumText, and refuses a legacy count that does not match the code.
-          ./proof/numeric-gate.ps1 -Root .
+          # l513ao (Main, 13:43, revised 14:08): a ratchet, not a wall. It fails only when a file holds more legacy numeric parses than the baseline allows,
+          # or when a file the baseline does not name holds any at all; fewer is progress and is reported as information. Whatever it finds is written to
+          # $ev/numeric-gate.txt and uploaded with the rest of the evidence, so a red step is never a step with nothing to read.
+          $ev="$env:RUNNER_TEMP/evidence-numeric"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
+          ./proof/numeric-gate.ps1 -Root . -Report "$ev/numeric-gate.txt"
+          $code=$LASTEXITCODE
+          if(Test-Path "$ev/numeric-gate.txt"){ Get-Content "$ev/numeric-gate.txt" | ForEach-Object { Write-Host $_ } }
+          if($code -ne 0){ Write-Host "NUMERIC GATE: the step exits $code, and the reason is in $ev/numeric-gate.txt"; exit $code }
       - name: Read the numbers a pharmacist types, on Windows
         shell: pwsh
         run: |
@@ -245,6 +250,7 @@ jobs:
         with:
           name: proof-windows
           path: |
+            ${{ runner.temp }}/evidence-numeric
             ${{ runner.temp }}/evidence-nav
             ${{ runner.temp }}/evidence-picker
             ${{ runner.temp }}/evidence-scan
@@ -259,7 +265,7 @@ jobs:
           $out="evidence/last-proof"
           if(Test-Path $out){ Remove-Item $out -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          foreach($d in @('evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-expiry-return','evidence-second')){
+          foreach($d in @('evidence-numeric','evidence-nav','evidence-picker','evidence-scan','evidence-expiry','evidence-expiry-return','evidence-second')){
             $src=Join-Path $env:RUNNER_TEMP $d
             if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out ($d + '-' + $_.Name)) -Force } }
           }
