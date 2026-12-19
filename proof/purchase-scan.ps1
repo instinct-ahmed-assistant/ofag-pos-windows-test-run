@@ -117,8 +117,9 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button
 $proc=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$p.Id)
-$openBtn=FindId $win 'ProcurementOpenButton'
-if(-not $openBtn){ Say 'FAIL no procurement button on the inventory tab'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+# l513j: the procurement screen opens from the rail's own action entry, which now carries an id; the old name was a control that never existed.
+$openBtn=FindId $win 'NavAction_nav.procurement'
+if(-not $openBtn){ Say 'FAIL no procurement entry on the rail (NavAction_nav.procurement)'; DumpUi $win 'the procurement entry is not on the rail'; Say 'RESULT purchase-scan fails=1'; exit 1 }
 try{ $openBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN invoke failed: $($_.Exception.Message)" }
 Start-Sleep 3
 Shot 'scan-01-procurement'
