@@ -157,7 +157,8 @@ function GridText(){
 
 # 1. a horizon that reaches the seeded batches: the list must appear, and carry the seeded expiry
 if(-not (SetDays '500')){ Say 'RESULT expiry fails=1'; exit 1 }
-$n=Rows(); $t=GridText()
+$n = Rows
+$t = GridText
 Shot 'expiry-01-near-expiry'
 Say "INFO rows at 500 days: $n"
 if($n -le 0){ Say 'FAIL the near-expiry list is empty at 500 days, when the seeded batches expire inside it'; $fails++ }
@@ -167,7 +168,7 @@ else{
 
 # 2. a horizon of one day: nothing expires that soon, so the list must be empty and the screen must say so
 if(-not (SetDays '1')){ Say 'RESULT expiry fails=1'; exit 1 }
-$n2=Rows()
+$n2 = Rows
 Shot 'expiry-02-one-day'
 $empty=FindId $win 'ExpiryEmptyLabel'
 $emptySaid=$false
