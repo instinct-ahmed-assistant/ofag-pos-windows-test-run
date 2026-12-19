@@ -162,6 +162,9 @@ else{
     Say ("WARN the grid did not report a row count; the rows drawn on screen are " + $items.Count + ", which is what is visible and not the total")
   }
 }
+# the sales screen is photographed before the driver leaves it, so each state has its own picture rather than two of the same one
+Shot 'catalog-sales-grid'
+
 # ---- the screen his request is about: the products list, which lists the catalogue whether or not anything is stocked
 # l513ax (Main, 15:18): the rail's own buttons are drawn on screen but are not in the accessibility tree at all - the dump of a signed-in window lists 225
 # controls and not one NavPage_ id - so this reaches the page by its TabItem, which is a real control with a real id. The rail gap is recorded separately.
@@ -205,7 +208,7 @@ if($page){
   $fails++
 }
 
-Shot 'catalog-first-run'
+Shot 'catalog-items-page-confirmed'
 Lib-StopTill $p $OutDir | Out-Null
 Say "RESULT catalog-first-run fails=$fails"
 exit $fails
