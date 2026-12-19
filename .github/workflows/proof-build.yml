@@ -87,7 +87,7 @@ jobs:
           # nobody could read. The message that reaches the annotation now carries every error with its script name and line, so the next failure is
           # answered by the annotation instead of costing a run.
           $bad = @()
-          Get-ChildItem ./proof/*.ps1 | ForEach-Object {
+          Get-ChildItem ./proof/*.ps1 | ForEach-Object {   # includes lib.ps1, the shared launch helper every driver dot-sources
             $name = $_.Name
             $tokens = $null; $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
