@@ -205,26 +205,76 @@ public class OfagDisplay {
   [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
 }
 "@
-function Lib-SetScreen($OutDir,$minW,$minH){
-  # l513y (Main, 11:46): the app clamps its window into the screen's work area, so a driver that wants to prove a wide layout has to give the desktop a
-  # size that holds it, before the app starts. This picks the smallest mode at or above the size asked for and says which one it got.
+function Lib-DisplayModes(){
+  # l513z (Main, 11:56): ask what the display offers instead of asking for a mode and hoping. The runner answered two requests by refusing them and the
+  # driver went on to run both passes at whatever the desktop already was, which is a label over a layout it did not produce.
+  $out = @()
+  $i = 0
   $dm = New-Object OfagDisplay+DEVMODE
   $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
-  $bestW = 0; $bestH = 0; $bestBpp = 0; $bestHz = 0; $i = 0
   while ([OfagDisplay]::EnumDisplaySettings($null, $i, [ref]$dm)) {
-    if ($dm.dmPelsWidth -ge $minW -and $dm.dmPelsHeight -ge $minH -and $dm.dmBitsPerPel -ge 32) {
-      if ($bestW -eq 0 -or ($dm.dmPelsWidth + $dm.dmPelsHeight) -lt ($bestW + $bestH)) { $bestW = $dm.dmPelsWidth; $bestH = $dm.dmPelsHeight; $bestBpp = $dm.dmBitsPerPel; $bestHz = $dm.dmDisplayFrequency }
-    }
+    $out += [pscustomobject]@{ W=$dm.dmPelsWidth; H=$dm.dmPelsHeight; Bpp=$dm.dmBitsPerPel; Hz=$dm.dmDisplayFrequency }
     $i++
   }
-  if ($bestW -eq 0) { Lib-Say $OutDir "FAIL the display offers no mode at or above ${minW}x${minH}"; return $false }
+  return $out
+}
+
+function Lib-CurrentMode(){
+  $dm = New-Object OfagDisplay+DEVMODE
+  $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+  if ([OfagDisplay]::EnumDisplaySettings($null, -1, [ref]$dm)) {
+    return [pscustomobject]@{ W=$dm.dmPelsWidth; H=$dm.dmPelsHeight; Bpp=$dm.dmBitsPerPel; Hz=$dm.dmDisplayFrequency }
+  }
+  return [pscustomobject]@{ W=0; H=0; Bpp=0; Hz=0 }
+}
+
+function Lib-SetScreen($OutDir,$minW,$minH){
+  # picks the smallest mode at or above the size asked for, applies it, and then reads the mode back: a resolution change that silently does nothing is
+  # the same lie as a label, so the read-back is the assertion and the caller gets false when it does not match.
+  $modes = @(Lib-DisplayModes)
+  $cand = @($modes | Where-Object { $_.W -ge $minW -and $_.H -ge $minH } | Sort-Object { $_.W + $_.H }, @{Expression={$_.Bpp};Descending=$true})
+  if ($cand.Count -eq 0) {
+    Lib-Say $OutDir ("FAIL the display offers no mode at or above " + $minW + "x" + $minH + "; the modes it offers are " + (($modes | ForEach-Object { "" + $_.W + "x" + $_.H }) -join ', '))
+    return $false
+  }
+  $pick = $cand[0]
   $mode = New-Object OfagDisplay+DEVMODE
   $mode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
-  $mode.dmPelsWidth = $bestW; $mode.dmPelsHeight = $bestH; $mode.dmBitsPerPel = $bestBpp; $mode.dmDisplayFrequency = $bestHz
-  $mode.dmFields = 0x80000 -bor 0x100000 -bor 0x400000 -bor 0x400000
+  $mode.dmPelsWidth = $pick.W; $mode.dmPelsHeight = $pick.H; $mode.dmBitsPerPel = $pick.Bpp; $mode.dmDisplayFrequency = $pick.Hz
+  $mode.dmFields = 0x80000 -bor 0x100000 -bor 0x400000
   $rc = [OfagDisplay]::ChangeDisplaySettings([ref]$mode, 0)
   Start-Sleep 2
-  if ($rc -ne 0) { Lib-Say $OutDir "FAIL changing the display to ${bestW}x${bestH} returned $rc"; return $false }
-  Lib-Say $OutDir "PASS display is ${bestW}x${bestH}"
+  $now = Lib-CurrentMode
+  if ($rc -ne 0) { Lib-Say $OutDir ("FAIL changing the display to " + $pick.W + "x" + $pick.H + " returned " + $rc + "; the display is still " + $now.W + "x" + $now.H); return $false }
+  if ($now.W -ne $pick.W -or $now.H -ne $pick.H) {
+    Lib-Say $OutDir ("FAIL the display was asked for " + $pick.W + "x" + $pick.H + " and reads back " + $now.W + "x" + $now.H)
+    return $false
+  }
+  Lib-Say $OutDir ("PASS display is " + $now.W + "x" + $now.H + " at " + $now.Bpp + " bpp, read back from the display")
   return $true
+}
+
+function Lib-NormHeader($t){
+  # l513z (Main, 11:51): UI Automation interleaves bidi marks in an RTL grid and Arabic headers differ in their alef, yeh and teh-marbuta forms, so a
+  # header is matched on a normalised form of both sides rather than on the exact text.
+  if ($null -eq $t) { return '' }
+  $s = [string]$t
+  $s = $s -replace "[\u200E\u200F\u061C\u0640]", ''
+  $s = $s -replace '[\u0623\u0625\u0622]', 'ا'
+  $s = $s -replace '\u0649', 'ي'
+  $s = $s -replace '\u0629', 'ه'
+  $s = $s -replace '\s+', ' '
+  return $s.Trim()
+}
+
+function Lib-HeaderIndex($headers,$patterns){
+  # the patterns are normalised too, and matched as substrings, so «أيام حتى الانتهاء» answers to «ايام» and «الاسم» answers to «اسم»
+  $norm = @($headers | ForEach-Object { Lib-NormHeader $_ })
+  for ($i = 0; $i -lt $norm.Count; $i++) {
+    foreach ($pat in $patterns) {
+      $np = Lib-NormHeader $pat
+      if ($np.Length -gt 0 -and $norm[$i].Contains($np)) { return $i }
+    }
+  }
+  return -1
 }

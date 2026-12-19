@@ -31,12 +31,7 @@ function Headers(){
   return @($h | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
 }
 
-function IndexOfHeader($headers,$patterns){
-  for($i=0; $i -lt $headers.Count; $i++){
-    foreach($pat in $patterns){ if($headers[$i] -match $pat){ return $i } }
-  }
-  return -1
-}
+
 
 function CellRows(){
   $grid = Lib-FindId $script:win 'ExpiryGrid'
@@ -114,6 +109,9 @@ function Credit($txt){
 }
 
 function ReturnPass($label,$expectLot){
+  # the label carries the mode the display actually reports, so it is evidence rather than a claim
+  $m = Lib-CurrentMode
+  $label = "$label $($m.W)x$($m.H)"
   Say "[$label] INFO ---- the $label layout ----"
   $till = Lib-StartTill $Exe $OutDir
   if(-not $till){ Say "[$label] FAIL the till did not start in the $label layout"; $script:fails++; return }
@@ -129,24 +127,26 @@ function ReturnPass($label,$expectLot){
   if(-not (SetDays $label '500')){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
 
   $script:headers = Headers
-  Say "[$label] INFO the expiry grid headers: " + ($script:headers -join ' | ')
-  $iName = IndexOfHeader $script:headers @('الدواء','الصنف','^Name$')
-  $iExp = IndexOfHeader $script:headers @('الصلاحية','^Expiry$')
-  $iUnits = IndexOfHeader $script:headers @('الكمية','^Units$')
-  $iDays = IndexOfHeader $script:headers @('الأيام','Days')
-  $iLot = IndexOfHeader $script:headers @('التشغيلة','^Lot$')
+  Say ("[$label] INFO the expiry grid headers: " + ($script:headers -join ' | '))
+  # l513z (Main, 11:51): matched on a normalised form of both sides, as a distinctive substring, so «الاسم» answers to «اسم» and a bidi mark or a
+  # different alef form does not decide whether the driver can read the screen.
+  $iName = Lib-HeaderIndex $script:headers @('اسم','دواء','صنف','name')
+  $iExp = Lib-HeaderIndex $script:headers @('صلاحي','expiry')
+  $iUnits = Lib-HeaderIndex $script:headers @('كمي','units')
+  $iDays = Lib-HeaderIndex $script:headers @('ايام','يوم','days')
+  $iLot = Lib-HeaderIndex $script:headers @('تشغيل','lot')
   Say "[$label] INFO column positions: name=$iName expiry=$iExp units=$iUnits days=$iDays lot=$iLot"
   if($iName -lt 0 -or $iExp -lt 0 -or $iUnits -lt 0 -or $iDays -lt 0){
     Lib-DumpUi $script:win $OutDir "[$label] the expiry grid headers do not name the columns this driver reads"
     WriteGridFile $label 'the headers did not name the name, expiry, units and days columns'
-    Say "[$label] FAIL the headers do not name the columns this driver reads: " + ($script:headers -join ' | ')
+    Say ("[$label] FAIL the headers do not name the columns this driver reads: " + ($script:headers -join ' | '))
     $script:fails++
     Lib-StopTill $p $OutDir | Out-Null
     return
   }
   Say "[$label] PASS the headers name the columns this driver reads"
   if($expectLot){
-    if($iLot -lt 0){ Say "[$label] FAIL this layout should show the lot column and does not: " + ($script:headers -join ' | '); $script:fails++ }
+    if($iLot -lt 0){ Say ("[$label] FAIL this layout should show the lot column and does not: " + ($script:headers -join ' | ')); $script:fails++ }
     else{ Say "[$label] PASS this layout shows the lot column" }
   }else{
     Say ("[$label] INFO this layout " + $(if($iLot -ge 0){ 'shows' } else { 'collapses' }) + " the lot column")
@@ -165,8 +165,8 @@ function ReturnPass($label,$expectLot){
     if($cells.Count -gt $iExp){ $expiry = $cells[$iExp] }
     $rows += [pscustomobject]@{ Item=$r.Item; Cells=$cells; Name=$name; Expiry=$expiry; Lot=$lot; Key=($name + '|' + $expiry + '|' + $lot); Units=$units }
   }
-  Say "[$label] INFO rows before any return: " + $rows.Count
-  if($rows.Count -gt 0){ Say "[$label] INFO the first row's cells: " + (($rows[0].Cells) -join ' | ') }
+  Say ("[$label] INFO rows before any return: " + $rows.Count)
+  if($rows.Count -gt 0){ Say ("[$label] INFO the first row's cells: " + (($rows[0].Cells) -join ' | ')) }
   if($rows.Count -gt 0 -and $rows[0].Cells.Count -gt $iDays -and $rows[0].Cells[$iDays] -notmatch '^-?[0-9]+$'){
     WriteGridFile $label 'the days cell is not a number, so the headers do not line up with the cells'
     Say ("[$label] FAIL the days column holds something that is not a number: " + $rows[0].Cells[$iDays])
@@ -260,15 +260,29 @@ function ReturnPass($label,$expectLot){
   if(-not (Lib-StopTill $p $OutDir)){ Say "[$label] FAIL the trial database was still held after the $label pass"; $script:fails++ }
 }
 
-# the narrow pass is the runner's own desktop, where the layout collapses the barcode, unit and lot columns
-if(-not (Lib-SetScreen $OutDir 1024 768)){ Say 'FAIL the display could not be set for the narrow pass'; $script:fails++ }
+# l513z (Main, 11:56): what the display offers, listed, before anything is asked for. A mode that was refused used to leave both passes running at the same
+# size with two different labels on them, which is the worst of the two failures.
+$modes = @(Lib-DisplayModes)
+$distinct = @($modes | ForEach-Object { "" + $_.W + "x" + $_.H } | Sort-Object -Unique)
+Say ("INFO the display offers " + $distinct.Count + " mode(s): " + ($distinct -join ', '))
+$maxW = ($modes | Measure-Object -Property W -Maximum).Maximum
+$maxH = ($modes | Measure-Object -Property H -Maximum).Maximum
+Say ("INFO the largest mode the display offers is " + $maxW + "x" + $maxH)
+$now = Lib-CurrentMode
+Say ("INFO the desktop is at " + $now.W + "x" + $now.H + " before the first pass")
+
+# the narrow pass runs at whatever the desktop is now: it is the layout the runner really has
 ReturnPass 'narrow' $false
 
-# the wide pass is a desktop that holds the full grid, so the lot column the return is written against is on screen
-if(-not (Lib-SetScreen $OutDir 1440 900)){ Say 'FAIL the display offers no wide mode, so the wide layout cannot be proved'; $script:fails++ }
-else{ ReturnPass 'wide' $true }
-
-# leave the desktop the way the next step expects to find it
-Lib-SetScreen $OutDir 1024 768 | Out-Null
+# the wide pass runs only if the display offers a mode that holds the full grid. If it does not, nothing here is labelled wide.
+$wideMode = @($modes | Where-Object { $_.W -ge 1440 -and $_.H -ge 900 } | Sort-Object { $_.W + $_.H })[0]
+if(-not $wideMode){
+  Say ("INFO the wide layout cannot be proved on this runner: the largest mode is " + $maxW + "x" + $maxH + ", and the grid needs 1440x900 for the lot column to be on screen. Nothing in this run is labelled wide.")
+}
+else{
+  if(-not (Lib-SetScreen $OutDir 1440 900)){ Say 'FAIL the display refused the wide mode it listed, so the wide layout is not proved'; $script:fails++ }
+  else{ ReturnPass 'wide' $true }
+  Lib-SetScreen $OutDir 1024 768 | Out-Null
+}
 Say "RESULT expiry-return fails=$($script:fails)"
 exit $script:fails
