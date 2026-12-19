@@ -270,7 +270,15 @@ function ReturnUnits($label,$row,$units,$what){
   Start-Sleep 4
   $txt = ReadText $script:win 'ExpiryReturnResult'
   if(-not $txt){
-    Lib-DumpUi $script:win $OutDir "[$label] the return of $what produced no result line"
+    # l513al (Main, 13:25): a refusal is a dialog, not a result line. Waiting for the dialog here is the same read the caller does, done once, so a
+    # refused return is no longer reported as a screen that said nothing.
+    $dlg = WaitWindow 'لم يتم الإجراء' 10
+    if($dlg){
+      $dt = DialogText $dlg
+      Say "[$label] INFO the return of $what was refused: $dt"
+      return $dt
+    }
+    Lib-DumpUi $script:win $OutDir "[$label] the return of $what produced neither a result line nor a refusal dialog"
     Say "[$label] FAIL the return of $what said nothing on screen"
     return $null
   }
