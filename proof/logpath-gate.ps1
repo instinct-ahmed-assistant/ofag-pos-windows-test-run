@@ -1,0 +1,22 @@
+# l513r (Main, 10:05): a literal file name repeated in a driver and in a guard failed three times in one hour, each time turning a passed proof into a red
+# step. This gate reads the workflows and refuses any line that names a .log file except the one place the path is decided, so the next disagreement fails
+# here, before a dispatch, instead of after a run.
+param([string]$Root = '.')
+$bad = @()
+# Only the workflows that actually run these drivers are in scope: another pipeline that names its own log once, in its own single step, is not this fault.
+Get-ChildItem (Join-Path $Root '.github/workflows/*.yml') | Where-Object { (Get-Content $_.FullName -Raw) -match './proof/' } | ForEach-Object {
+  $file = $_.Name
+  $n = 0
+  foreach ($line in Get-Content $_.FullName) {
+    $n++
+    if ($line -notmatch '\.log') { continue }
+    if ($line.TrimStart().StartsWith('#')) { continue }
+    if ($line -match 'POS_DRIVER_LOG\s*=\s*Join-Path') { continue }
+    $bad += ("{0}:{1}: {2}" -f $file, $n, $line.Trim())
+  }
+}
+if ($bad.Count -gt 0) {
+  $bad | ForEach-Object { Write-Host $_ }
+  throw ("a workflow names a log file outside the one place that decides it (" + $bad.Count + " line(s))")
+}
+"LOGPATH GATE PASSED: the log path is decided in one place per step"

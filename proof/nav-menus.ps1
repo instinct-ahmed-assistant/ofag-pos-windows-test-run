@@ -11,7 +11,7 @@ $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$log=Join-Path $OutDir 'nav.log'
+$log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'nav.log' }
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
@@ -306,5 +306,7 @@ Shot 'nav-03-stock-grid'
 # the log that matters is the one written AFTER the screen was pressed, so it is copied again here and again on the way out
 CopyAppLog
 Say "RESULT nav-menus fails=$fails"
+# l513r (Main, 10:05): the step's colour is this exit code and nothing else, so the driver states it.
+exit $fails
 try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if(-not $p.HasExited){ $p.Kill() } }catch{}
 exit $(if($fails -gt 0){1}else{0})

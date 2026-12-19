@@ -11,7 +11,7 @@ $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$log=Join-Path $OutDir 'purchase-scan.log'
+$log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'purchase-scan.log' }
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
@@ -192,4 +192,6 @@ try{
   if(Test-Path $applog){ Copy-Item $applog (Join-Path $OutDir 'app-nav.log') -Force; Say "COPIED app-nav.log ($((Get-Item $applog).Length) bytes)" }
 }catch{ Say "WARN could not copy the program logs: $($_.Exception.Message)" }
 Say "RESULT purchase-scan fails=$fails"
+# l513r (Main, 10:05): the step's colour is this exit code and nothing else, so the driver states it.
+exit $fails
 if($fails -gt 0){ exit 1 }

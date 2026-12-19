@@ -8,7 +8,7 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 
 function Lib-Say($OutDir,$m){
-  $log=Join-Path $OutDir 'driver.log'
+  $log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'driver.log' }
   $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m)
   Add-Content -Path $log -Value $l
   Write-Output $l
