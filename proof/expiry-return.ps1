@@ -17,7 +17,12 @@ param(
 $ErrorActionPreference='Continue'
 . "$PSScriptRoot/lib.ps1"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-function Say($m){ Lib-Say $OutDir $m }
+function Say($m){
+  # l513al (Main, 13:25): Say used to write into the pipeline, so every function that logged and then returned a value returned its log lines as well -
+  # which is how a subtraction met an object array. It writes the log and the console now, and returns nothing.
+  Lib-Say $OutDir $m | Out-Null
+  Write-Host $m
+}
 
 $script:fails = 0
 $script:win = $null
@@ -317,15 +322,19 @@ function SuppliersReturned($label){
   $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
   $sum = 0.0
   $n = 0
+  $unparsed = @()
   foreach($it in $items){
     $cells = @($it.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
     if($cells.Count -le $iRet){ continue }
     $txt = ($cells[$iRet] -replace '[^0-9\.-]','')
     $v = 0.0
     if([double]::TryParse($txt, [ref]$v)){ $sum += $v; $n++ }
+    elseif($cells[$iRet].Trim().Length -gt 0){ $unparsed += $cells[$iRet] }
   }
-  Say ("[$label] INFO the suppliers page shows " + $items.Count + " supplier(s); " + $n + " Returned figures summing to " + $sum.ToString('0.00'))
-  return $sum
+  Say ("[$label] INFO the suppliers page shows " + $items.Count + " supplier(s); " + $n + " Returned figure(s) parsed, summing to " + $sum.ToString('0.00'))
+  if($unparsed.Count -gt 0){ Say ("[$label] WARN the Returned column holds values that are not numbers: " + ($unparsed -join ' | ')) }
+  if($items.Count -gt 0 -and $n -eq 0){ Say ("[$label] FAIL the suppliers page lists " + $items.Count + " supplier(s) and not one Returned figure could be read as a number"); return $null }
+  return [double]$sum
 }
 
 function StartPass($label){
