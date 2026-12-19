@@ -110,6 +110,7 @@ if(-not $till){ Say 'RESULT pack-picker fails=1'; exit 1 }
 $p = $till.Proc
 $script:proc = $p
 $win = $till.Win
+$root = $till.Root
 $scan = Lib-Require $win $OutDir 'ScanCode' 'the sale screen's scan box'
 if(-not $scan){ Say 'RESULT pack-picker fails=1'; exit 1 }
 try{ $scan.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($scanned); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing: $($_.Exception.Message)"; $fails++ }
@@ -117,9 +118,17 @@ Start-Sleep 3
 Shot 'pack-01-picker'
 # l513g: the picker's buttons are keyed by the pack's own id, which is a batch id - a hard-coded one cannot match. The driver asks the screen for every
 # control whose id starts with PackPick_ and takes one that is not the cancel button, then reads that button's own label for the price it must see.
+# l513u (Main, 10:28): this driver used to swallow its own failure - the search for the picker's buttons ran inside a bare try/catch, and when the search
+# itself threw, the answer was "the picker did not open" with no state behind it. Everything the next reader needs is now recorded before the verdict:
+# the scan box's value and enabled state, how many pack controls the screen carries, the whole tree, and a picture.
 $choice=$null; $choiceLabel=''
+try{ $scanValue=$scan.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ $scanValue='(unreadable)' }
+try{ $scanEnabled=$scan.Current.IsEnabled }catch{ $scanEnabled=$null }
+Say ("INFO scan box after typing: value='" + $scanValue + "' enabled=" + $scanEnabled)
+$packControls=@()
 try{
   $all=@($root.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+  $packControls=@($all | Where-Object { try{ $_.Current.AutomationId -and $_.Current.AutomationId.StartsWith('PackPick_') }catch{ $false } })
   foreach($e in $all){
     try{
       $id=$e.Current.AutomationId
@@ -129,7 +138,8 @@ try{
       }
     }catch{ }
   }
-}catch{ }
+}catch{ Say ("FAIL the search for the picker's buttons threw: " + $_.Exception.Message); }
+Say ("INFO pack controls on screen: " + $packControls.Count)
 if($choice){ Say "INFO the picker offered: $choiceLabel" }
 if($choice){
   Say 'PASS the picker opened and offered the other packs of the same name'
@@ -137,6 +147,8 @@ if($choice){
   Start-Sleep 2
   Shot 'pack-02-chosen'
 } else {
+  Lib-DumpUi $win $OutDir ('the picker did not open after scanning ' + $scanned + '; the scan box held "' + $scanValue + '" and the screen carried ' + $packControls.Count + ' pack controls')
+  Lib-Shot $p $OutDir 'pack-01b-no-picker'
   Say 'FAIL the picker did not open for a product with several packs'; $fails++
 }
 try{ $p.CloseMainWindow() | Out-Null }catch{}

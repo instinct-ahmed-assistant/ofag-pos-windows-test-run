@@ -158,5 +158,5 @@ function Lib-StartTill($Exe,$OutDir){
   else{ Lib-DumpUi $win $OutDir 'the first screen is neither a sign-in form nor the sales screen'; Lib-Say $OutDir 'FAIL could not reach the sales screen'; return $null }
   Lib-AnswerCatalogDialog $OutDir 30 | Out-Null
   Start-Sleep 2
-  return @{ Proc=$p; Win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle) }
+  return @{ Proc=$p; Win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle); Root=[System.Windows.Automation.AutomationElement]::RootElement }
 }

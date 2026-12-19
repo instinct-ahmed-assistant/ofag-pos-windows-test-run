@@ -219,6 +219,7 @@ if(-not $till){ Say 'RESULT nav-menus fails=1'; exit 1 }
 $p = $till.Proc
 $script:proc = $p
 $win = $till.Win
+$root = $till.Root
 CopyAppLog
 # the catalogue import runs right after sign-in; the screen is only worth pressing when it has stopped working
 Start-Sleep 20

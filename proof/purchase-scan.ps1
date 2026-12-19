@@ -113,6 +113,7 @@ if(-not $till){ Say 'RESULT purchase-scan fails=1'; exit 1 }
 $p = $till.Proc
 $script:proc = $p
 $win = $till.Win
+$root = $till.Root
 $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button

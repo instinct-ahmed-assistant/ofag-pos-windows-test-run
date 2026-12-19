@@ -17,6 +17,7 @@ $till = Lib-StartTill $Exe $OutDir
 if(-not $till){ Say 'RESULT expiry fails=1'; exit 1 }
 $p = $till.Proc
 $win = $till.Win
+$root = $till.Root
 
 $page = Lib-FindId $win 'NavPage_ExpiryTab'
 if(-not $page){ Lib-DumpUi $win $OutDir 'the expiry page is not on the rail (NavPage_ExpiryTab)'; Say 'FAIL no expiry page on the rail'; Say 'RESULT expiry fails=1'; exit 1 }
