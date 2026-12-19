@@ -160,7 +160,9 @@ do{
 if(-not $box){ DumpUi $win 'the draft-receive window never showed its scan box (DraftScanBarcode)'; Say 'FAIL the draft-receive window carries no scan box'; Say 'RESULT purchase-scan fails=1'; exit 1 }
 Say 'PASS the purchase window carries a scan box'
 
-try{ $box.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($barcode); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing the barcode: $($_.Exception.Message)"; $fails++ }
+# l513v (Main, 10:34): typed through the value pattern, read back, asserted, then submitted - the same rule as the picker.
+if(-not (Lib-SetField $OutDir $box 'the draft scan box' $barcode)){ Say 'RESULT purchase-scan fails=1'; exit 1 }
+try{ $box.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing the barcode: $($_.Exception.Message)"; $fails++ }
 Start-Sleep 2
 Shot 'scan-02-after-known-barcode'
 $grids=@()
@@ -172,7 +174,8 @@ if($grids.Count -gt 0){
 Say "INFO rows in the draft grid after the known barcode: $rowCount"
 
 # the unknown code must not add a line
-try{ $box.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait($unknown); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+if(-not (Lib-SetField $OutDir $box 'the draft scan box' $unknown)){ Say 'RESULT purchase-scan fails=1'; exit 1 }
+try{ $box.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say ("FAIL could not submit the unknown barcode: " + $_.Exception.Message); $fails++ }
 Start-Sleep 2
 Shot 'scan-03-after-unknown-barcode'
 $rowCount2=-1

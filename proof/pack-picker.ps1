@@ -113,7 +113,10 @@ $win = $till.Win
 $root = $till.Root
 $scan = Lib-Require $win $OutDir 'ScanCode' 'the sale screen's scan box'
 if(-not $scan){ Say 'RESULT pack-picker fails=1'; exit 1 }
-try{ $scan.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($scanned); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing: $($_.Exception.Message)"; $fails++ }
+# l513v (Main, 10:34): the barcode used to be typed with SendKeys and never read back, so an empty box looked exactly like a chooser that does not work.
+# It is set through the control's own value pattern, read back and asserted, and only then submitted.
+if(-not (Lib-SetField $OutDir $scan 'the scan box' $scanned)){ Say 'RESULT pack-picker fails=1'; exit 1 }
+try{ $scan.SetFocus(); Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say ("FAIL could not submit the barcode: " + $_.Exception.Message); $fails++ }
 Start-Sleep 3
 Shot 'pack-01-picker'
 # l513g: the picker's buttons are keyed by the pack's own id, which is a batch id - a hard-coded one cannot match. The driver asks the screen for every

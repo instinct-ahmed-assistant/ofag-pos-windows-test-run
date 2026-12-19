@@ -28,7 +28,7 @@ Start-Sleep 3
 function SetDays($days){
   $box = Lib-FindId $win 'ExpiryDays'
   if(-not $box){ Lib-DumpUi $win $OutDir 'the expiry screen carries no day box (ExpiryDays)'; return $false }
-  try{ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($days) }catch{ Say "WARN could not set the days: $($_.Exception.Message)"; return $false }
+  if(-not (Lib-SetField $OutDir $box 'the days box' $days)){ return $false }
   $save = Lib-FindId $win 'ExpirySaveButton'
   if(-not $save){ Lib-DumpUi $win $OutDir 'the expiry screen carries no save button (ExpirySaveButton)'; return $false }
   try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not press save: $($_.Exception.Message)"; return $false }

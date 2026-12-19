@@ -75,6 +75,25 @@ function Lib-DismissTrialNotice($p,$OutDir){
   return $false
 }
 
+
+# l513v (Main, 10:34): a field that was never filled looks exactly like a feature that does not work. Every value a driver types is now set through the
+# control's own value pattern where it has one, read straight back, and the read-back is the assertion - so an empty box can never reach the next step.
+function Lib-SetField($OutDir,$control,$what,$value){
+  if(-not $control){ Lib-Say $OutDir ("FAIL there is no " + $what + " to type into"); return $false }
+  $set = $false
+  try{ $control.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value); $set = $true }
+  catch{ Lib-Say $OutDir ("WARN the value pattern refused " + $what + ": " + $_.Exception.Message) }
+  if(-not $set){
+    try{ $control.SetFocus(); Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait($value); Start-Sleep -Milliseconds 250; $set = $true }
+    catch{ Lib-Say $OutDir ("FAIL could not type into " + $what + ": " + $_.Exception.Message); return $false }
+  }
+  $got = $null
+  try{ $got = $control.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }catch{ Lib-Say $OutDir ("WARN could not read " + $what + " back: " + $_.Exception.Message) }
+  if($got -eq $value){ Lib-Say $OutDir ("PASS " + $what + " holds what was typed: '" + $got + "'"); return $true }
+  Lib-Say $OutDir ("FAIL " + $what + " does not hold what was typed: wanted '" + $value + "', read back '" + $got + "'")
+  return $false
+}
+
 function Lib-SignedIn($win){ return ($null -ne (Lib-FindId $win 'CartGrid')) }
 
 # Ask for a control by id. If it is not there, the tree, the labels and the signed-in state land in the evidence folder before the driver fails, so no run
@@ -91,7 +110,7 @@ function Lib-SignIn($win,$OutDir){
   $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))
   Lib-Say $OutDir "INFO sign-in: $($edits.Count) text field(s) on the first screen"
   if($edits.Count -lt 2){ return $false }
-  try{ $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  if(-not (Lib-SetField $OutDir $edits[0] 'the username field' 'owner')){ return $false }
   try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $false }
   $end=(Get-Date).AddSeconds(45)
   do{ if(Lib-SignedIn $win){ return $true }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
