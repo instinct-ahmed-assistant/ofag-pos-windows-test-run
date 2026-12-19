@@ -28,7 +28,7 @@ else{ Say ("PASS the second copy left quietly (exit " + $second.ExitCode + ")") 
 $rootEl=[System.Windows.Automation.AutomationElement]::RootElement
 $dialogs=@()
 foreach($w in @($rootEl.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){
-  try{ if($w.Current.ProcessId -eq $p.Id -or $w.Current.ProcessId -eq $second.Id){ $dialogs += ($w.Current.Name + '|' + $w.Current.ClassName) } }catch{ }
+  try{ if($w.Current.ProcessId -eq $p.Id -or $w.Current.ProcessId -eq $second.Id){ $dialogs += ($w.Current.Name + '|' + $w.Current.ClassName) } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 }
 Say ("INFO windows belonging to the app: " + ($dialogs -join ' ; '))
 $bad = @($dialogs | Where-Object { $_ -match 'error|خطأ|Unexpected' })

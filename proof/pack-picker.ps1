@@ -15,18 +15,18 @@ $log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir '
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
-function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
 function Shot($name){
   try{
     $r=$null
-    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{} }
+    if($script:proc -and -not $script:proc.HasExited){ try{ $r=Rect ([System.Windows.Automation.AutomationElement]::FromHandle($script:proc.MainWindowHandle)) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
     if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
     $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
     $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
     $bmp.Save((Join-Path $OutDir ($name+'.png')),[System.Drawing.Imaging.ImageFormat]::Png); Say "SCREENSHOT $name.png"
   }catch{ Say "WARN screenshot $name failed: $($_.Exception.Message)" }
 }
-function FindId($root,$id){ try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ return $null } }
+function FindId($root,$id){ try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null } }
 
 # l512c (Main, 18:53): this program does not show its tabs until an owner account exists, so every driver signs in first, exactly as a person would. The first
 # run found this the hard way: the drivers looked for tab menus on a screen that had no tabs yet and reported eight failures that all meant "nobody has signed in".
@@ -36,20 +36,20 @@ function FindId($root,$id){ try{ return $root.FindFirst($TS::Descendants,(New-Ob
 function DumpUi($win,$why){
   try{
     $lines=@("why: $why")
-    try{ $lines += "window title: " + $win.Current.Name }catch{ }
+    try{ $lines += "window title: " + $win.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $all=@($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     $lines += "controls: $($all.Count)"
     foreach($e in $all){
       try{
         $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName
         if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) }
-      }catch{ }
+      }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     }
     # every top-level window as well, so a modal dialog is visible even when the main window has no such control
     try{
       $tops=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))
-      foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ } }
-    }catch{ }
+      foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $lines | Out-File -FilePath (Join-Path $OutDir 'ui-dump.txt') -Encoding utf8
     Say "COPIED ui-dump.txt ($($lines.Count) lines)"
   }catch{ Say "WARN could not dump the screen: $($_.Exception.Message)" }
@@ -68,7 +68,7 @@ function SignIn($win){
     try{
       $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
       if($cart){ Say 'PASS signed in: the sales screen is ready'; return $true }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 500
   }while((Get-Date) -lt $end)
   Say 'FAIL expected the sales screen (CartGrid) within 45 seconds and it is not there'
@@ -91,7 +91,7 @@ function AnswerCatalogDialog($seconds){
         try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
         catch{ Say "FAIL could not press the catalogue dialog's keep button: $($_.Exception.Message)"; return $false }
       }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 800
   }while((Get-Date) -lt $end)
   Say 'INFO no catalogue dialog appeared'
@@ -136,7 +136,7 @@ try{
         $choice=$e; $choiceLabel=$e.Current.Name
         if($id -ne ('PackPick_' + $scanned)){ break }
       }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   }
 }catch{ Say ("FAIL the search for the picker's buttons threw: " + $_.Exception.Message); }
 Say ("INFO pack controls on screen: " + $packControls.Count)
@@ -151,9 +151,9 @@ if($choice){
   Lib-Shot $p $OutDir 'pack-01b-no-picker'
   Say 'FAIL the picker did not open for a product with several packs'; $fails++
 }
-try{ $p.CloseMainWindow() | Out-Null }catch{}
+try{ $p.CloseMainWindow() | Out-Null }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 Start-Sleep 2
-try{ if(-not $p.HasExited){ $p.Kill() } }catch{}
+try{ if(-not $p.HasExited){ $p.Kill() } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 # l513c: the program writes an unexpected exception to the temp folder, and nothing collected it - so a crash showed up only as a picture of a dialog.
 try{
   $crash=Join-Path $env:TEMP 'OneForAllGood-crash.log'

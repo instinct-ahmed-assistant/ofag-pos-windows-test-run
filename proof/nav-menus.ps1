@@ -34,7 +34,7 @@ public class NavMouse {
   $mouse=$true; Say 'INFO mouse helper compiled'
 }catch{ Say "WARN mouse helper failed: $($_.Exception.Message)" }
 
-function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+function Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
 Add-Type -AssemblyName System.Drawing
 # The helper only declares the Win32 call; the bitmap is made in PowerShell, so this needs no extra assembly references and cannot fail to compile on a runner.
 Add-Type @"
@@ -64,7 +64,7 @@ function FindId($root,$id){
   try{
     $c=New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id)
     return $root.FindFirst($TS::Descendants,$c)
-  }catch{ return $null }
+  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
 }
 function ClickEl($e,$what){
   $r=Rect $e
@@ -133,7 +133,7 @@ function AnswerCatalogDialog($seconds){
         try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
         catch{ Say "FAIL could not press the catalogue dialog's keep button: $($_.Exception.Message)"; return $false }
       }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 800
   }while((Get-Date) -lt $end)
   Say 'INFO no catalogue dialog appeared'
@@ -167,20 +167,20 @@ function CopyAppLog {
 function DumpUi($win,$why){
   try{
     $lines=@("why: $why")
-    try{ $lines += "window title: " + $win.Current.Name }catch{ }
+    try{ $lines += "window title: " + $win.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $all=@($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     $lines += "controls: $($all.Count)"
     foreach($e in $all){
       try{
         $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName
         if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) }
-      }catch{ }
+      }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     }
     # every top-level window as well, so a modal dialog is visible even when the main window has no such control
     try{
       $tops=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))
-      foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ } }
-    }catch{ }
+      foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $lines | Out-File -FilePath (Join-Path $OutDir 'ui-dump.txt') -Encoding utf8
     Say "COPIED ui-dump.txt ($($lines.Count) lines)"
   }catch{ Say "WARN could not dump the screen: $($_.Exception.Message)" }
@@ -203,7 +203,7 @@ function SignIn($win){
     try{
       $cart=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))
       if($cart){ Say 'PASS signed in: the sales screen is ready'; return $true }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 500
   }while((Get-Date) -lt $end)
   Say 'FAIL expected the sales screen (CartGrid) within 45 seconds and it is not there'
@@ -242,13 +242,13 @@ function Press($el,$what){
   if(-not $el){ Say "FAIL nothing named $what on screen"; return $false }
   try{
     $ip=$el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern); $ip.Select(); return $true
-  }catch{}
+  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   try{
     $ip=$el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $ip.Invoke(); return $true
-  }catch{}
+  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   try{
     $tp=$el.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $tp.Toggle(); return $true
-  }catch{}
+  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   Say "FAIL $what has no way to be pressed"; return $false
 }
 
@@ -261,10 +261,10 @@ if(Press (FindName $win 'الأصناف والمشتريات') 'الأصناف �
 
 # a search that returns a handful, timed by the program itself: if narrowing the list is not clearly faster, something is still doing work it should not
 $box=$null
-try{ $box=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvSearchBox'))) }catch{ }
+try{ $box=$win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'InvSearchBox'))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 if($box){
   $typed=$false
-  try{ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(''); }catch{ }
+  try{ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue(''); }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   try{ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('باراسيتامول'); $typed=$true }catch{ Say "INFO value pattern refused the search box ($($_.Exception.Message)); typing it instead" }
   if(-not $typed){ try{ $box.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait('باراسيتامول'); Start-Sleep -Milliseconds 400; $typed=$true }catch{ Say "FAIL could not type in the search box: $($_.Exception.Message)" } }
   if($typed){ Start-Sleep 4; Shot 'nav-04-search-narrowed' } else { $fails++ }
@@ -295,7 +295,7 @@ foreach($nm in @('NavAction_nav.salestools','NavAction_nav.stocktake','NavAction
   }
 }
 if(-not $pressed){ Say 'FAIL no rail action button answered a press'; $fails++ }
-try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }catch{}
+try{ [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1 }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 
 # 4. the stock grid on the sales screen: this is where one name is one row with its packs under it
 Press (FindName $win 'البيع') 'البيع' | Out-Null
@@ -309,5 +309,5 @@ if(-not (Lib-StopTill $p $OutDir)){ Say 'FAIL the trial database was still held 
 Say "RESULT nav-menus fails=$fails"
 # l513r (Main, 10:05): the step's colour is this exit code and nothing else, so the driver states it.
 exit $fails
-try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if(-not $p.HasExited){ $p.Kill() } }catch{}
+try{ $p.CloseMainWindow() | Out-Null; Start-Sleep 2; if(-not $p.HasExited){ $p.Kill() } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
 exit $(if($fails -gt 0){1}else{0})

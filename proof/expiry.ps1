@@ -38,7 +38,7 @@ function SetDays($days){
 function RowCount(){
   $grid = Lib-FindId $win 'ExpiryGrid'
   if(-not $grid){ return -1 }
-  try{ return @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{ return -1 }
+  try{ return @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return -1 }
 }
 function GridText(){
   $grid = Lib-FindId $win 'ExpiryGrid'

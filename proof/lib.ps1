@@ -7,7 +7,13 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 
+# l513u (Main, 10:30): a catch that discards its exception makes a red step unreadable - that is what hid the picker's real failure. Every catch in these
+# scripts now records the exception's own text here, and a gate refuses a bare catch, so nothing can be swallowed silently again.
+$script:LibOut=$null
+function Lib-Note($m){ if($script:LibOut){ Lib-Say $script:LibOut $m } }
+
 function Lib-Say($OutDir,$m){
+  $script:LibOut=$OutDir
   $log = if($env:POS_DRIVER_LOG){ $env:POS_DRIVER_LOG } else { Join-Path $OutDir 'driver.log' }
   $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m)
   Add-Content -Path $log -Value $l
@@ -15,15 +21,15 @@ function Lib-Say($OutDir,$m){
 }
 
 function Lib-FindId($root,$id){
-  try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ return $null }
+  try{ return $root.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,$id))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $null }
 }
 
-function Lib-Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{}; return $null }
+function Lib-Rect($e){ try{ $b=$e.Current.BoundingRectangle; if($b.Width -gt 0){ return @{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; return $null }
 
 function Lib-Shot($proc,$OutDir,$name){
   try{
     $r=$null
-    if($proc -and -not $proc.HasExited){ try{ $r=Lib-Rect ([System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)) }catch{} }
+    if($proc -and -not $proc.HasExited){ try{ $r=Lib-Rect ([System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
     if(-not $r){ $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $r=@{x=$b.Left;y=$b.Top;w=$b.Width;h=$b.Height} }
     $bmp=New-Object System.Drawing.Bitmap $r.w,$r.h
     $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.x,$r.y,0,0,$bmp.Size)
@@ -35,18 +41,18 @@ function Lib-Shot($proc,$OutDir,$name){
 function Lib-DumpUi($win,$OutDir,$why,$file='ui-dump.txt'){
   try{
     $lines=@("why: $why")
-    try{ $lines += "window title: " + $win.Current.Name }catch{ }
-    try{ $lines += "signed in already: " + (Lib-SignedIn $win) }catch{ }
-    try{ $lines += "window class: " + $win.Current.ClassName }catch{ }
+    try{ $lines += "window title: " + $win.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $lines += "signed in already: " + (Lib-SignedIn $win) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    try{ $lines += "window class: " + $win.Current.ClassName }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $all=@($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
     $lines += "controls: $($all.Count)"
-    foreach($e in $all){ try{ $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName; if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) } }catch{ } }
-    try{ foreach($t in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "'" }catch{ } } }catch{ }
+    foreach($e in $all){ try{ $id=$e.Current.AutomationId; $nm=$e.Current.Name; $ct=$e.Current.ControlType.ProgrammaticName; if($id -or $nm){ $lines += ("{0} id='{1}' name='{2}'" -f $ct,$id,$nm) } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
+    try{ foreach($t in @([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "'" }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     # every visible label, in one line, because the answer to "which screen am I on" is usually a sentence on the screen rather than a control id
     try{
-      $labels=@($all | ForEach-Object { try{ if($_.Current.Name){ $_.Current.Name } }catch{ } } | Where-Object { $_ } | Select-Object -First 60)
+      $labels=@($all | ForEach-Object { try{ if($_.Current.Name){ $_.Current.Name } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) } } | Where-Object { $_ } | Select-Object -First 60)
       $lines += ("labels: " + ($labels -join ' / '))
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
     Lib-Say $OutDir "COPIED $file ($($lines.Count) lines)"
   }catch{ Lib-Say $OutDir "WARN could not dump the screen: $($_.Exception.Message)" }
@@ -65,7 +71,7 @@ function Lib-DismissTrialNotice($p,$OutDir){
         if($ok){ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Lib-Say $OutDir 'INFO dismissed the trial notice by its own button'; Start-Sleep 2; return $true }
       }
     }
-  }catch{ }
+  }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   return $false
 }
 
@@ -85,8 +91,8 @@ function Lib-SignIn($win,$OutDir){
   $edits=@($win.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))))
   Lib-Say $OutDir "INFO sign-in: $($edits.Count) text field(s) on the first screen"
   if($edits.Count -lt 2){ return $false }
-  try{ $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ }
-  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ return $false }
+  try{ $edits[0].GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('owner') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  try{ $edits[1].SetFocus(); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Trial-123456'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return $false }
   $end=(Get-Date).AddSeconds(45)
   do{ if(Lib-SignedIn $win){ return $true }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
   return $false
@@ -98,7 +104,7 @@ function Lib-AnswerCatalogDialog($OutDir,$seconds){
     try{
       $b=[System.Windows.Automation.AutomationElement]::RootElement.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CatalogKeepMine')))
       if($b){ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Lib-Say $OutDir 'PASS answered the catalogue dialog: keep my data'; Start-Sleep 2; return $true }
-    }catch{ }
+    }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     Start-Sleep -Milliseconds 800
   }while((Get-Date) -lt $end)
   Lib-Say $OutDir 'INFO no catalogue dialog appeared'
@@ -116,7 +122,7 @@ function Lib-KillLeftovers($Exe,$OutDir){
   $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
   $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
   foreach($proc in $left){
-    try{ Lib-Say $OutDir ("INFO killing a leftover copy of the app: pid " + $proc.Id); Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }catch{ }
+    try{ Lib-Say $OutDir ("INFO killing a leftover copy of the app: pid " + $proc.Id); Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   }
   if($left.Count -gt 0){ Start-Sleep 2 }
   return $left.Count
@@ -137,7 +143,7 @@ function Lib-AssertDbFree($OutDir,$when){
 }
 
 function Lib-StopTill($proc,$OutDir){
-  try{ if($proc -and -not $proc.HasExited){ $proc.Kill($true); $proc.WaitForExit(15000) | Out-Null } }catch{ }
+  try{ if($proc -and -not $proc.HasExited){ $proc.Kill($true); $proc.WaitForExit(15000) | Out-Null } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
   Start-Sleep 2
   return (Lib-AssertDbFree $OutDir 'after the driver finished')
 }
