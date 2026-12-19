@@ -1,0 +1,3 @@
+IMPORT items=4615 kept=0 skipped=1
+SHELF products=4615 no_batch=0 no_pack=0 no_stock=0 failed_row_present=0
+VERDICT PASS
