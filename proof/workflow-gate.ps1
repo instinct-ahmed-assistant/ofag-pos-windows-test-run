@@ -1,0 +1,64 @@
+# l513v (Main, 11:26): a bash step wrote $((stat -c%s check.zip)) where it meant $(stat -c%s check.zip). Arithmetic expansion is not
+# a command substitution, bash dies on the line, and the step that was supposed to read a release back went red on itself while the
+# release was correct. The same construct had been copied into a second workflow. A green pipeline that lies is worse than a red one,
+# so this gate reads every workflow and refuses the construct, and refuses a read of releases/latest that runs once, immediately after
+# a release is created, when GitHub may not name the release yet.
+param([string]$Root = '.')
+
+$bad = @()
+$badWait = @()
+
+Get-ChildItem (Join-Path $Root '.github/workflows/*.yml') | ForEach-Object {
+  $file = $_.Name
+  $lines = Get-Content $_.FullName
+  $runner = ''
+  $shell = ''
+  $step = ''
+  $n = 0
+  $latestLines = @()
+  foreach ($line in $lines) {
+    $n++
+    if ($line -match '^\s*runs-on:\s*(\S+)') { $runner = $Matches[1] }
+    if ($line -match '^\s*-\s+name:\s*(.+)$') { $step = $Matches[1].Trim(); $shell = '' }
+    if ($line -match '^\s*shell:\s*(\S+)') { $shell = $Matches[1] }
+    if ($line.TrimStart().StartsWith('#')) { continue }
+
+    if ($line -match 'releases/latest') { $latestLines += $n }
+
+    if ($line -notmatch '\$\(\(') { continue }
+    $effective = if ($shell) { $shell } elseif ($runner -like 'windows*') { 'pwsh' } else { 'bash' }
+    if ($effective -match 'pwsh|powershell') { continue }
+    # In bash, $(( ... )) is arithmetic. Real arithmetic has no space in its first token ($((n+1))); a command with an argument does.
+    $after = $line.Substring($line.IndexOf('$((') + 3)
+    if ($after -match '^[^\s)]+\s') {
+      $bad += ("{0}:{1}: step '{2}': {3}" -f $file, $n, $step, $line.Trim())
+    }
+  }
+
+  # A release that was just created is not yet named by releases/latest. Reading it once, straight away, fails for a reason that has
+  # nothing to do with the release, so the read has to sit inside a wait loop.
+  if ($lines -match 'gh release create') {
+    foreach ($ln in $latestLines) {
+      # The loop has to be a wait, not any loop that happens to sit nearby: a step that counts files in a for loop passes a "there is a
+      # loop above it" check while still reading the release name once. The sleep is what makes it wait, so the sleep is what is required.
+      $from = [Math]::Max(1, $ln - 12)
+      $to = [Math]::Min($lines.Count, $ln + 12)
+      $window = $lines[($from - 1)..($to - 1)]
+      $loops = @($window -match '^\s*(for|while)\s').Count
+      $sleeps = @($window -match '^\s*sleep\s').Count
+      if ($loops -eq 0 -or $sleeps -eq 0) {
+        $badWait += ("{0}:{1}: releases/latest is read outside a wait loop (loop={2} sleep={3} within 12 lines), so it reads once and fails on the lag" -f $file, $ln, $loops, $sleeps)
+      }
+    }
+  }
+}
+
+if ($bad.Count -gt 0) {
+  $bad | ForEach-Object { Write-Host $_ }
+  throw ("a bash step writes `$(( where it meant `$( (" + $bad.Count + " line(s)): bash dies on arithmetic, and the step then fails on itself")
+}
+if ($badWait.Count -gt 0) {
+  $badWait | ForEach-Object { Write-Host $_ }
+  throw ("a workflow reads releases/latest once, immediately after creating the release (" + $badWait.Count + " place(s))")
+}
+"WORKFLOW GATE PASSED: no bash step writes `$(( where it meant `$(, and every read of releases/latest after a release is created waits for the name"

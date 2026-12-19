@@ -106,6 +106,13 @@ jobs:
           # l513r (Main, 10:05): three times in one hour a passed proof sat behind a red step because a file name lived in two places. This gate reads the
           # workflows before any driver runs and refuses a second literal, so that class of fault fails here instead of after a run.
           ./proof/logpath-gate.ps1 -Root .
+      - name: Refuse a workflow whose read-back would fail on itself
+        shell: pwsh
+        run: |
+          # l513v (Main, 11:26): a bash step wrote $((stat -c%s ...)) where it meant $(stat -c%s ...), died on its own arithmetic, and turned a correct
+          # release red. The same construct had been copied into a second workflow, and a read of releases/latest that runs once straight after the release
+          # is created fails on GitHub's lag rather than on the release. Both are refused here, before a publish, rather than after one.
+          ./proof/workflow-gate.ps1 -Root .
       - name: Prove the navigation at the width the runner has (1024x728)
         shell: pwsh
         timeout-minutes: 12
