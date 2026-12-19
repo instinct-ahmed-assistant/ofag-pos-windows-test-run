@@ -117,16 +117,27 @@ $root=[System.Windows.Automation.AutomationElement]::RootElement
 
 # open the purchase draft window from the inventory tab's own button
 $proc=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$p.Id)
-# l513j: the procurement screen opens from the rail's own action entry, which now carries an id; the old name was a control that never existed.
-$openBtn=FindId $win 'NavAction_nav.procurement'
-if(-not $openBtn){ Say 'FAIL no procurement entry on the rail (NavAction_nav.procurement)'; DumpUi $win 'the procurement entry is not on the rail'; Say 'RESULT purchase-scan fails=1'; exit 1 }
-try{ $openBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN invoke failed: $($_.Exception.Message)" }
+# l513k (the picture at proof-0db224c): pressing the rail's procurement entry opened the purchases list, which is a different screen and has no scan
+# box at all - the driver had been looking for the right control on the wrong screen. The screen that carries the scan box is the supplier-invoice
+# draft, opened from the inventory page's own button, and that button now carries an id of its own. Both are found by id, and a miss dumps the screen.
+$page=FindId $win 'NavPage_InventoryTab'
+if(-not $page){ DumpUi $win 'the inventory page is not on the rail (NavPage_InventoryTab)'; Say 'FAIL no inventory page on the rail'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not open the inventory page: $($_.Exception.Message)" } }
 Start-Sleep 3
-Shot 'scan-01-procurement'
+$openBtn=FindId $win 'DraftReceiveOpenButton'
+if(-not $openBtn){ DumpUi $win 'the inventory page carries no draft-receive button (DraftReceiveOpenButton)'; Say 'FAIL no draft-receive button on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+try{ $openBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN invoke failed: $($_.Exception.Message)" }
+Start-Sleep 2
+Shot 'scan-01-draft-receive'
 
-$box=$null
-foreach($w in $root.FindAll($TS::Children,$proc)){ $box=FindId $w 'DraftScanBarcode'; if($box){ break } }
-if(-not $box){ Say 'FAIL the purchase window carries no scan box'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+# poll for the scan box itself rather than sleeping and hoping, and say what is on screen when it never arrives
+$box=$null; $end=(Get-Date).AddSeconds(25)
+do{
+  foreach($w in $root.FindAll($TS::Children,$proc)){ $box=FindId $w 'DraftScanBarcode'; if($box){ break } }
+  if(-not $box){ Start-Sleep -Milliseconds 500 }
+}while(-not $box -and (Get-Date) -lt $end)
+if(-not $box){ DumpUi $win 'the draft-receive window never showed its scan box (DraftScanBarcode)'; Say 'FAIL the draft-receive window carries no scan box'; Say 'RESULT purchase-scan fails=1'; exit 1 }
 Say 'PASS the purchase window carries a scan box'
 
 try{ $box.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($barcode); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing the barcode: $($_.Exception.Message)"; $fails++ }
