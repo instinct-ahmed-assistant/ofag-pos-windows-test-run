@@ -14,11 +14,6 @@ function Say($m){ Lib-Say $OutDir $m }
 $fails=0
 $deadlineSeconds = 5
 
-$till = Lib-StartTill $Exe $OutDir
-if(-not $till){ Say 'RESULT second-launch fails=1'; exit 1 }
-$p = $till.Proc
-Say 'PASS the first copy is running'
-
 # The product writes both traces into %TEMP%. They are cleared first so nothing from an earlier launch can answer for this one.
 $trace = Join-Path $env:TEMP 'OneForAllGood-single-instance.log'
 $crash = Join-Path $env:TEMP 'OneForAllGood-crash.log'
@@ -26,6 +21,11 @@ foreach($f in @($trace,$crash)){
   try{ if(Test-Path $f){ Remove-Item $f -Force } }
   catch{ Say ("FAIL an old product trace could not be cleared, so this proof would be poisoned: " + $f + " - " + $_.Exception.Message); $fails++ }
 }
+
+$till = Lib-StartTill $Exe $OutDir
+if(-not $till){ Say 'RESULT second-launch fails=1'; exit 1 }
+$p = $till.Proc
+Say 'PASS the first copy is running'
 
 # the second copy, launched exactly as a person would launch it again
 $env:POS_UI_STATE=Join-Path $OutDir 'state-second.json'
