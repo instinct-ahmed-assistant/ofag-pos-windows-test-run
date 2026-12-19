@@ -205,11 +205,25 @@ function CorePurchase($label){
   $out = Join-Path $OutDir 'purchase-selftest.txt'
   if(Test-Path $out){ Remove-Item $out -Force }
   $costMinor = [string][int]($script:costPerUnit * 100)
-  $argLine = '--purchase-selftest "' + $script:testBarcode + '" "' + $script:testLot + '" "' + $script:testExpiry + '" "' + [string]$script:testUnits + '" "' + $costMinor + '" "' + $script:testSupplier + '" "owner" "Trial-123456" "' + $out + '"'
-  Say ("[$label] INFO the purchase hook is run with " + $argLine.Replace('Trial-123456','(the trial owner password)'))
+  # l513aj (Main, 13:01): the password goes to the child through its environment, never through an argument, so it cannot show in a process listing and no
+  # log line here can carry it.
+  $argLine = '--purchase-selftest "' + $script:testBarcode + '" "' + $script:testLot + '" "' + $script:testExpiry + '" "' + [string]$script:testUnits + '" "' + $costMinor + '" "' + $script:testSupplier + '" "owner" "' + $out + '"'
+  Say ("[$label] INFO the purchase hook is run with " + $argLine)
   $proc = $null
-  try{ $proc = Start-Process -FilePath $Exe -ArgumentList $argLine -PassThru -Wait }catch{ Say "[$label] FAIL could not run the purchase hook: $($_.Exception.Message)"; return $false }
+  $env:OFAG_SELFTEST_PASSWORD = 'Trial-123456'
+  try{ $proc = Start-Process -FilePath $Exe -ArgumentList $argLine -PassThru -Wait }
+  catch{ Say "[$label] FAIL could not run the purchase hook: $($_.Exception.Message)"; return $false }
+  finally{ Remove-Item Env:\OFAG_SELFTEST_PASSWORD -ErrorAction SilentlyContinue }
   Start-Sleep 2
+  # the password must not be anywhere it can be read: not in this log, not in the hook's answer, not in the product's crash log
+  $leaks = @()
+  foreach($f in @($env:POS_DRIVER_LOG, $out, (Join-Path $env:TEMP 'OneForAllGood-crash.log'))){
+    if($f -and (Test-Path $f)){
+      try{ if((Get-Content $f -Raw) -match 'Trial-123456'){ $leaks += $f } }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }
+  }
+  if($leaks.Count -gt 0){ Say ("[$label] FAIL the password is readable in: " + ($leaks -join ', ')); $script:fails++ }
+  else{ Say "[$label] PASS the password appears in no log, no answer file and no crash log" }
   if(-not (Test-Path $out)){ Say ("[$label] FAIL the purchase hook wrote no answer (exit " + $proc.ExitCode + ")"); return $false }
   $txt = (Get-Content $out -Raw).Trim()
   Say ("[$label] INFO the purchase hook said: " + $txt)
