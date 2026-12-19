@@ -163,8 +163,13 @@ else{
   }
 }
 # ---- the screen his request is about: the products list, which lists the catalogue whether or not anything is stocked
+# l513ax (Main, 15:18): the rail's own buttons are drawn on screen but are not in the accessibility tree at all - the dump of a signed-in window lists 225
+# controls and not one NavPage_ id - so this reaches the page by its TabItem, which is a real control with a real id. The rail gap is recorded separately.
 $page = Lib-FindId $win 'NavPage_InventoryTab'
+$route = 'the rail button'
+if(-not $page){ $page = Lib-FindId $win 'InventoryTab'; $route = 'the page tab' }
 if($page){
+  Say ("INFO reaching the items page by " + $route)
   try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
   Start-Sleep 3
   $pgrid = Lib-FindId $win 'ProductGrid'
