@@ -63,6 +63,10 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "$NAME" --notes-file artifacts/release-notes.md --latest
           echo "SOURCE OF RECORD: published $NAME"
       - name: Read it back from the API, not from the upload's exit code
+        env:
+          # l513am (Main, 13:49): this step called gh api with no token in its environment, so it died on its own first command while the release it was
+          # reading back was correct - the same class as the arithmetic bug above, a step that fails on itself and turns a good release red.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           # l513u (Main, 11:22): the release exists a moment before releases/latest names it, so this waits for the name rather than failing on the lag.
