@@ -125,8 +125,14 @@ if(-not $page){ DumpUi $win 'the inventory page is not on the rail (NavPage_Inve
 try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not open the inventory page: $($_.Exception.Message)" } }
 Start-Sleep 3
-$openBtn=FindId $win 'DraftReceiveOpenButton'
-if(-not $openBtn){ DumpUi $win 'the inventory page carries no draft-receive button (DraftReceiveOpenButton)'; Say 'FAIL no draft-receive button on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+# l513l (the dump at proof-a9e4641): the inventory page opened and the action buttons were not in the tree at all, because they live inside «كل الإجراءات»
+# and that expander is collapsed until somebody opens it. The dump named it (InvMoreExpander), so the driver opens it and then presses the button by id.
+$more=FindId $win 'InvMoreExpander'
+if(-not $more){ DumpUi $win 'the inventory page carries no action expander (InvMoreExpander)'; Say 'FAIL no action expander on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+try{ $more.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1 }catch{ Say "WARN could not open the action expander: $($_.Exception.Message)" }
+$openBtn=$null; $endBtn=(Get-Date).AddSeconds(10)
+do{ $openBtn=FindId $win 'DraftReceiveOpenButton'; if(-not $openBtn){ Start-Sleep -Milliseconds 400 } }while(-not $openBtn -and (Get-Date) -lt $endBtn)
+if(-not $openBtn){ DumpUi $win 'the action expander carries no draft-receive button (DraftReceiveOpenButton)'; Say 'FAIL no draft-receive button on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
 try{ $openBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN invoke failed: $($_.Exception.Message)" }
 Start-Sleep 2
 Shot 'scan-01-draft-receive'
