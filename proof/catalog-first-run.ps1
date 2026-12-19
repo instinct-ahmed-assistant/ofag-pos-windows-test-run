@@ -36,8 +36,9 @@ $db = Lib-TrialDbPath
 foreach($f in @($db, ($db + '-wal'), ($db + '-shm'), ($db + '-journal'))){
   if(Test-Path $f){ Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
+$deletedAt = (Get-Date).ToUniversalTime()
 if(Test-Path $db){ Say "FAIL the trial database could not be removed, so this is not a fresh install: $db"; $fails++ }
-else{ Say "PASS the trial database is gone, so the program starts on nothing: $db" }
+else{ Say ("PASS the trial database is gone, so the program starts on nothing: $db (deleted at " + $deletedAt.ToString('o') + ")") }
 
 # ---- what the seed is, as it sits beside this exe
 $seed = Join-Path (Split-Path $Exe) 'catalog-seed.db'
@@ -79,16 +80,40 @@ if($dlg){
 # ---- the program's own record of the import
 $navLog = Join-Path (Split-Path $db) 'nav.log'
 $line = $null
+$stale = $null
 $end=(Get-Date).AddSeconds(240)
 do{
   if(Test-Path $navLog){
-    $line = (Get-Content $navLog -Tail 400 | Where-Object { $_ -match 'catalog: ran=' } | Select-Object -Last 1)
+    foreach($candidate in @(Get-Content $navLog -Tail 600 | Where-Object { $_ -match 'catalog: ran=' })){
+      # a line written before this run deleted the database is not evidence of this install's import. Its own timestamp decides, not its position in the file.
+      $stampText = ($candidate -split ' ')[0]
+      $stamp = [DateTimeOffset]::MinValue
+      if([DateTimeOffset]::TryParse($stampText, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$stamp)){
+        if($stamp.UtcDateTime -ge $deletedAt){ $line = $candidate.Trim() }
+        else{ $stale = $candidate.Trim() }
+      }
+      else{ Say ("WARN an import line carries no readable timestamp, so it is not evidence: " + $candidate.Trim()) }
+    }
   }
   if($line){ break }
   Start-Sleep -Seconds 2
 }while((Get-Date) -lt $end)
-if($line){ Say ("INFO the program's own import line: " + $line.Trim()) }
-else{ Say ("FAIL the program never wrote an import line to " + $navLog + " within 240 seconds"); $fails++ }
+# whether the program entered the import at all is a different fact from whether it reported a result, and the two failures read differently
+$entered = $null
+if(Test-Path $navLog){
+  foreach($candidate in @(Get-Content $navLog -Tail 600 | Where-Object { $_ -match 'catalog: entered #' })){
+    $stampText = ($candidate -split ' ')[0]
+    $stamp = [DateTimeOffset]::MinValue
+    if([DateTimeOffset]::TryParse($stampText, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$stamp)){
+      if($stamp.UtcDateTime -ge $deletedAt){ $entered = $candidate.Trim() }
+    }
+  }
+}
+if($entered){ Say ("INFO the program entered the import after this fresh start: " + $entered) }
+else{ Say 'FAIL the program never entered the import after this fresh start: nothing called it on a database that had just been created' ; $fails++ }
+if($line){ Say ("INFO the program's own import line, written after this run deleted the database: " + $line) }
+elseif($stale){ Say ("FAIL every import line in " + $navLog + " is older than this run's fresh start, so the line is stale and the import did not run on this database. The newest is: " + $stale); $fails++ }
+else{ Say ("FAIL the program wrote no import line at all to " + $navLog + " within 240 seconds"); $fails++ }
 
 # ---- what the search box returns with nothing typed in it: the grid's own row count, not the rows that happen to be drawn
 $search = Lib-FindId $win 'StockSearch'
@@ -96,8 +121,14 @@ $grid = Lib-FindId $win 'StockGrid'
 if(-not $grid){ Lib-DumpUi $win $OutDir 'the stock grid is not on the sales screen (StockGrid)'; Say 'FAIL no stock grid on screen'; $fails++ }
 else{
   if($search){ try{ $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('') }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }; Start-Sleep 2 }
+  # the import runs on a background thread and the screen is usable while it works, so the grid is given time to fill before it is read
   $rows = -1
-  try{ $rows = $grid.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  $gridEnd = (Get-Date).AddSeconds(90)
+  do{
+    try{ $rows = $grid.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{ $rows = -1 }
+    if($rows -gt 0){ break }
+    Start-Sleep -Seconds 3
+  }while((Get-Date) -lt $gridEnd)
   if($rows -ge 0){
     Say ("INFO the stock search box with nothing typed in it lists $rows row(s), read from the grid's own row count")
     if($rows -le 0){ Say 'FAIL the search box finds nothing on a fresh install, so the catalogue did not land'; $fails++ }
