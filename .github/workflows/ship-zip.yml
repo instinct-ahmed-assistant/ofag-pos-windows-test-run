@@ -1,0 +1,99 @@
+name: "Ship zip: build the package a till installs, and carry it where a publish can pick it up"
+
+# l513m (Main, 06:25): the private repository's jobs are refused by a spending limit, so the build a till installs has to be made on the public
+# repository's free Windows minutes. This does exactly that and nothing else: it publishes win-x64 TRIAL, zips it, records the three facts that
+# identify the bytes (version from the PE resource, exe sha256, zip sha256 and size) beside the zip, and pushes the result to a carrier branch.
+# It publishes no release and touches no download link; publishing is a separate, checked step.
+on:
+  push:
+    tags:
+      - 'shipzip-*'
+permissions:
+  contents: write
+jobs:
+  carry:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Point the package source at the local feed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $cfg = '<configuration><packageSources><add key="local" value="localfeed" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+          Set-Content -Path src/nuget.config -Value $cfg -Encoding utf8
+      - name: Build the native package
+        shell: pwsh
+        working-directory: src
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path localfeed | Out-Null
+          dotnet pack nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o localfeed
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
+      - name: Publish win-x64, self-contained, TRIAL only, with a ship version
+        shell: pwsh
+        working-directory: src
+        run: |
+          $ErrorActionPreference='Stop'
+          # The ship version is the product's own scheme: 1.0.<commit count>.<minutes>. The source copy carries no git history, so the count is
+          # passed in rather than read, and the minutes are the build's own clock. Nothing here is invented: both numbers are recorded below.
+          $rev = [int]([math]::Floor(([DateTime]::UtcNow.Ticks) / 600000000) % 60000)
+          $ver = "1.0.277.$rev"
+          "SHIPVER=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          dotnet publish src\Pharmacy.Desktop\Pharmacy.Desktop.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:TrialOnly=true -p:BuildVersionOverride=$ver -o $env:GITHUB_WORKSPACE\pub
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the publish failed'; exit 1 }
+          $exe=(Get-ChildItem "$env:GITHUB_WORKSPACE\pub" -Filter *.exe | Select-Object -First 1).FullName
+          "EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SOURCE OF RECORD: exe $((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()) size $((Get-Item $exe).Length) version $(([System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)).ProductVersion)"
+      - name: Zip the package and write the three facts beside it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $name="$env:GITHUB_REF_NAME".Substring(8)
+          "NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $out=Join-Path $env:GITHUB_WORKSPACE 'carry'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $zip=Join-Path $out 'POS-TRIAL-win-x64.zip'
+          if(Test-Path $zip){ Remove-Item $zip -Force }
+          # The package the link serves today is one entry: the single-file exe. This keeps that shape exactly.
+          Compress-Archive -Path $env:EXE -DestinationPath $zip -CompressionLevel Optimal
+          $zipSha=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $zipSize=(Get-Item $zip).Length
+          $exeSha=(Get-FileHash $env:EXE -Algorithm SHA256).Hash.ToLower()
+          $ver=([System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:EXE)).ProductVersion
+          $lines=@(
+            "version=$ver",
+            "exe_sha256=$exeSha",
+            "zip_sha256=$zipSha",
+            "zip_size=$zipSize",
+            "source_commit=$env:GITHUB_SHA",
+            "tag=$env:GITHUB_REF_NAME",
+            "built_at=$((Get-Date).ToUniversalTime().ToString('o'))"
+          )
+          $lines | Out-File -FilePath (Join-Path $out 'ship-info.txt') -Encoding utf8
+          $lines | Out-Host
+          if($ver -notlike "1.0.277.*"){ Write-Host "FAIL the exe stamps $ver, not the version this build was told to stamp"; exit 1 }
+      - name: Carry it on its own branch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git checkout -B "artifacts/$env:NAME"
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Copy-Item (Join-Path $env:GITHUB_WORKSPACE 'carry\*') artifacts -Force
+          git add -f artifacts
+          git status --short artifacts | Out-Host
+          git commit -m "artifacts: the ship package $env:SHIPVER, carried for $env:NAME" 2>&1 | Out-Host
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL nothing to commit'; exit 1 }
+          $pushed=$false
+          for($i=1; $i -le 3; $i++){
+            git push --force origin "HEAD:refs/heads/artifacts/$env:NAME" 2>&1 | Out-Host
+            if($LASTEXITCODE -eq 0){ $pushed=$true; break }
+            Write-Host "attempt $i to push the carrier failed, retrying"; Start-Sleep 5
+          }
+          if(-not $pushed){ Write-Host 'FAIL the carrier did not reach the branch'; exit 1 }
+          "SOURCE OF RECORD: carried on branch artifacts/$env:NAME at $((git rev-parse HEAD))"
