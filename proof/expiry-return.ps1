@@ -220,15 +220,21 @@ function SetDays($label,$days){
   return $true
 }
 
-function FullPass($label,$expectLot){
-  $m = Lib-CurrentMode
-  $label = "$label $($m.W)x$($m.H)"
-  Say "[$label] INFO ---- the $label layout ----"
+function FullPass($label){
   $till = Lib-StartTill $Exe $OutDir
   if(-not $till){ Say "[$label] FAIL the till did not start"; $script:fails++; return }
   $script:win = $till.Win
   $script:procId = $till.Proc.Id
   $p = $till.Proc
+  # l513ac (Main, 12:15): the session will not report the display, so the label carries the app's own measured size instead. The window's size is a fact;
+  # the desktop's is not available here.
+  $m = Lib-CurrentMode
+  if($m.W -gt 0){ $label = "$label $($m.W)x$($m.H)" }
+  else{
+    try{ $b = $script:win.Current.BoundingRectangle; $label = "$label $([int]$b.Width)x$([int]$b.Height) window, desktop not reported" }
+    catch{ $label = "$label size not reported" }
+  }
+  Say "[$label] INFO ---- the $label layout ----"
   if(-not (OpenExpiry $label)){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
   if(-not (SetDays $label '500')){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
 
@@ -246,7 +252,7 @@ function FullPass($label,$expectLot){
     $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return
   }
   Say "[$label] PASS the headers name the columns this driver reads"
-  if($expectLot -and $iLot -lt 0){ Say ("[$label] FAIL this layout should show the lot column and does not: " + ($headers -join ' | ')); $script:fails++ }
+  Say ("[$label] INFO this layout " + $(if($iLot -ge 0){ 'shows' } else { 'collapses' }) + " the lot column")
 
   # --- the refusal: a batch with no purchase record has no supplier to credit, and the stock must not move
   $rows = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
@@ -338,26 +344,15 @@ function FullPass($label,$expectLot){
   if(-not (Lib-StopTill $p $OutDir)){ Say "[$label] FAIL the trial database was still held after the pass"; $script:fails++ }
 }
 
-# what the display offers, before anything is asked for
+# l513ac (Main, 12:15): the display is not enumerated at all in this session, so a mode can neither be listed nor set nor read back. The wide layout is
+# therefore not proved by this run, and nothing here is labelled wide. What would prove it: a runner image whose session reports a display, a virtual
+# display installed in the image, or a till of his - where the first report back is the widest proof available for free.
 $modes = @(Lib-DisplayModes)
-$distinct = @($modes | ForEach-Object { "" + $_.W + "x" + $_.H } | Sort-Object -Unique)
-Say ("INFO the display offers " + $distinct.Count + " mode(s): " + ($distinct -join ', '))
-$maxW = ($modes | Measure-Object -Property W -Maximum).Maximum
-$maxH = ($modes | Measure-Object -Property H -Maximum).Maximum
-Say ("INFO the largest mode the display offers is " + $maxW + "x" + $maxH)
 $now = Lib-CurrentMode
-Say ("INFO the desktop is at " + $now.W + "x" + $now.H + " before the first pass")
+Say ("INFO the display reports " + $now.W + "x" + $now.H + " and lists " + $modes.Count + " mode(s), so no mode can be set or read back from this session")
+Say 'INFO the wide layout is not proved by this run. Nothing in it is labelled wide, and this line is why.'
 
-FullPass 'narrow' $false
-
-$wideMode = @($modes | Where-Object { $_.W -ge 1440 -and $_.H -ge 900 } | Sort-Object { $_.W + $_.H })[0]
-if(-not $wideMode){
-  Say ("INFO the wide layout cannot be proved on this runner: the largest mode is " + $maxW + "x" + $maxH + ". Nothing in this run is labelled wide.")
-}else{
-  if(-not (Lib-SetScreen $OutDir 1440 900)){ Say 'FAIL the display refused the wide mode it listed'; $script:fails++ }
-  else{ FullPass 'wide' $true }
-  Lib-SetScreen $OutDir 1024 768 | Out-Null
-}
+FullPass 'narrow'
 
 Say "RESULT expiry-return fails=$($script:fails)"
 exit $script:fails
