@@ -120,7 +120,21 @@ if(Test-Path $navLog){
 }
 if($entered){ Say ("INFO the program entered the import after this fresh start: " + $entered) }
 else{ Say 'FAIL the program never entered the import after this fresh start: nothing called it on a database that had just been created' ; $fails++ }
-if($line){ Say ("INFO the program's own import line, written after this run deleted the database: " + $line) }
+if($line){
+  Say ("INFO the program's own import line, written after this run deleted the database: " + $line)
+  # the line has to add up on its own before it is believed: rows in must equal products out plus extra packs
+  $m = [regex]::Match($line, 'rows=(\d+) items=(\d+) packs=(\d+)')
+  if($m.Success){
+    $rows = [int]$m.Groups[1].Value; $items = [int]$m.Groups[2].Value; $packs = [int]$m.Groups[3].Value
+    $script:importRows = $rows
+    Say ("INFO the import line says rows=$rows items=$items packs=$packs")
+    if($rows -ne ($items + $packs)){ Say ("FAIL the import line does not add up: rows=$rows but items=$items plus packs=$packs is " + ($items + $packs)); $fails++ }
+    else{ Say 'PASS the import line adds up: rows in equals products out plus the extra packs' }
+  }else{
+    Say ("FAIL the import line does not carry rows, items and packs in that order: " + $line)
+    $fails++
+  }
+}
 elseif($stale){ Say ("FAIL every import line in " + $navLog + " is older than this run's fresh start, so the line is stale and the import did not run on this database. The newest is: " + $stale); $fails++ }
 else{ Say ("FAIL the program wrote no import line at all to " + $navLog + " within 240 seconds"); $fails++ }
 
@@ -141,6 +155,8 @@ else{
   if($rows -ge 0){
     Say ("INFO the stock search box with nothing typed in it lists $rows row(s), read from the grid's own row count")
     if($rows -le 0){ Say 'FAIL the search box finds nothing on a fresh install, so the catalogue did not land'; $fails++ }
+    elseif($null -ne $script:importRows -and $rows -ne $script:importRows){ Say ("FAIL the sales grid lists $rows row(s) and the import reported " + $script:importRows + " row(s) in the seed; the screen and the record disagree"); $fails++ }
+    elseif($null -ne $script:importRows){ Say ("PASS the sales grid lists $rows row(s), the same number the import reported from the seed") }
   }else{
     $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
     Say ("WARN the grid did not report a row count; the rows drawn on screen are " + $items.Count + ", which is what is visible and not the total")
@@ -173,7 +189,14 @@ if($page){
   }
   Shot 'catalog-items-page'
 }else{
-  Say 'FAIL the items page is not on the rail (NavPage_InventoryTab)'
+  Lib-DumpUi $win $OutDir 'the items page is not on the rail (NavPage_InventoryTab)'
+  $seen = @()
+  try{
+    foreach($e in @($win.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+      try{ $id=$e.Current.AutomationId; if($id -like 'NavPage_*'){ $seen += $id } }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }
+  }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  Say ("FAIL the items page is not on the rail (NavPage_InventoryTab). The rail ids that are there: " + (($seen | Sort-Object -Unique) -join ', '))
   $fails++
 }
 
