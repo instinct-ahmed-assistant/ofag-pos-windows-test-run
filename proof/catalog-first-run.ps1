@@ -77,6 +77,15 @@ if($dlg){
   Say 'PASS no catalogue question appeared: the database was empty, so anything in it came from the seed'
 }
 
+# ---- the line a person reads while it loads, caught if this driver is quick enough to see it
+$statusSeen = $null
+try{
+  $st = Lib-FindId $win 'HeaderStatus'
+  if($st){ $statusSeen = $st.Current.Name }
+}catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+if($statusSeen){ Say ("INFO the header line right after sign-in reads: " + $statusSeen) }
+else{ Say 'INFO the header line was empty right after sign-in, so the loading sentence was not caught in time (it is cleared when the import finishes)' }
+
 # ---- the program's own record of the import
 $navLog = Join-Path (Split-Path $db) 'nav.log'
 $line = $null
@@ -137,6 +146,37 @@ else{
     Say ("WARN the grid did not report a row count; the rows drawn on screen are " + $items.Count + ", which is what is visible and not the total")
   }
 }
+# ---- the screen his request is about: the products list, which lists the catalogue whether or not anything is stocked
+$page = Lib-FindId $win 'NavPage_InventoryTab'
+if($page){
+  try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ $null = Lib-Note ("WARN swallowed: " + $_.Exception.Message) } }
+  Start-Sleep 3
+  $pgrid = Lib-FindId $win 'ProductGrid'
+  if($pgrid){
+    $prows = -1
+    $pend = (Get-Date).AddSeconds(60)
+    do{
+      try{ $prows = $pgrid.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount }catch{ $prows = -1 }
+      if($prows -gt 0){ break }
+      Start-Sleep -Seconds 2
+    }while((Get-Date) -lt $pend)
+    if($prows -ge 0){
+      Say ("INFO the products list on the items page lists $prows row(s) on a fresh install")
+      if($prows -le 0){ Say 'FAIL the products list is empty on a fresh install, so the catalogue did not arrive on the screen his request is about'; $fails++ }
+    }else{
+      Say 'WARN the products list did not report a row count'
+    }
+  }else{
+    Lib-DumpUi $win $OutDir 'the items page carries no ProductGrid'
+    Say 'FAIL no products list on the items page'
+    $fails++
+  }
+  Shot 'catalog-items-page'
+}else{
+  Say 'FAIL the items page is not on the rail (NavPage_InventoryTab)'
+  $fails++
+}
+
 Shot 'catalog-first-run'
 Lib-StopTill $p $OutDir | Out-Null
 Say "RESULT catalog-first-run fails=$fails"
