@@ -366,7 +366,7 @@ function FullPass($label){
   $one = StartPass $label
   if(-not $one){ $script:fails++; return }
   $tag = $one.Tag
-  Say "[$tag] INFO ---- $tag, first launch: the refusal ----
+  Say "[$tag] INFO ---- $tag, first launch: the refusal ----"
   if(-not (OpenExpiry $tag)){ $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
   if(-not (SetDays $tag '500')){ $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
   $idx = Columns $tag
@@ -374,6 +374,12 @@ function FullPass($label){
 
   $before = @(RowsOf $script:win $idx.Name $idx.Exp $idx.Units $idx.Lot)
   Say ("[$tag] INFO rows before anything is bought: " + $before.Count)
+  # l513ak (Main, 13:15): the baseline is a file the first launch writes and the second reads. An absent baseline is never treated as an empty list.
+  $baseline = Join-Path $OutDir 'expiry-baseline.txt'
+  if(Test-Path $baseline){ Remove-Item $baseline -Force }
+  $before | ForEach-Object { ($_.Key + "`t" + $_.Units) } | Out-File -FilePath $baseline -Encoding utf8
+  if(-not (Test-Path $baseline)){ Say ("[$tag] FAIL the first launch could not write the baseline at " + $baseline); $script:fails++ }
+  else{ Say ("[$tag] PASS the baseline is written: " + $baseline + " with " + $before.Count + " row(s)") }
   if($before.Count -lt 1){ Say "[$tag] FAIL the expiry list is empty, so nothing here can be shown"; $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
   $beforeKeys = @($before | ForEach-Object { $_.Key })
   $target = $before[0]
@@ -401,7 +407,12 @@ function FullPass($label){
   $returnedBefore = SuppliersReturned $tag
   if($null -eq $returnedBefore){ Say "[$tag] FAIL the suppliers page could not be read before the returns"; $script:fails++ }
   if(-not (OpenExpiry $tag)){ Say "[$tag] WARN could not return to the expiry page" }
-  Lib-StopTill $one.Proc $OutDir | Out-Null
+  if(-not (Lib-StopTill $one.Proc $OutDir)){
+    Say "[$tag] FAIL the first launch did not release the trial database, so the second launch would inherit a held file"
+    $script:fails++
+    return
+  }
+  Say "[$tag] PASS the first launch is gone and the trial database is free before the purchase"
 
   # ---- the purchase, through the program's own core call, with the app closed
   if(-not (CorePurchase $tag)){ Say "[$tag] FAIL there is no purchase, so the returns cannot be proved"; $script:fails++; return }
@@ -410,14 +421,30 @@ function FullPass($label){
   $two = StartPass $label
   if(-not $two){ $script:fails++; return }
   $tag2 = $two.Tag
-  Say "[$tag2] INFO ---- $tag2, second launch: the returns ----
+  Say "[$tag2] INFO ---- $tag2, second launch: the returns ----"
   if(-not (OpenExpiry $tag2)){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
   if(-not (SetDays $tag2 '500')){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
   $idx2 = Columns $tag2
   if(-not $idx2){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
   $now = @(RowsOf $script:win $idx2.Name $idx2.Exp $idx2.Units $idx2.Lot)
   Say ("[$tag2] INFO rows after the purchase: " + $now.Count)
-  $fresh = @($now | Where-Object { $beforeKeys -notcontains $_.Key })
+  # l513ak (Main, 13:15): no baseline, no pass. The difference is computed against the file, and an absent or empty file stops this launch rather than
+  # making every row look new.
+  if(-not (Test-Path $baseline)){
+    Say ("[$tag2] FAIL the baseline from the first launch is missing at " + $baseline + ", so this pass cannot tell what the purchase added")
+    $script:fails++
+    Lib-StopTill $two.Proc $OutDir | Out-Null
+    return
+  }
+  $baselineKeys = @(Get-Content $baseline | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { ($_ -split "`t")[0] })
+  if($baselineKeys.Count -eq 0){
+    Say ("[$tag2] FAIL the baseline at " + $baseline + " holds no rows, so this pass cannot tell what the purchase added")
+    $script:fails++
+    Lib-StopTill $two.Proc $OutDir | Out-Null
+    return
+  }
+  Say ("[$tag2] INFO the baseline holds " + $baselineKeys.Count + " row(s)")
+  $fresh = @($now | Where-Object { $baselineKeys -notcontains $_.Key })
   foreach($f in $fresh){ Say ("[$tag2] INFO the row that was not there before the purchase: " + $f.Key + " with " + $f.Units + " units") }
   if($fresh.Count -ne 1){
     Lib-DumpUi $script:win $OutDir "[$tag2] the purchase added " + $fresh.Count + " rows, not one"

@@ -53,6 +53,28 @@ Get-ChildItem (Join-Path $Root '.github/workflows/*.yml') | ForEach-Object {
   }
 }
 
+# l513ak (Main, 13:15): a missing closing quote does not fail the parser - it turns everything after it into string content, so a whole block of a driver
+# can disappear while the script still parses. That is how one launch ran with no baseline and an empty label. A quoted string that spans a line, and is
+# not a here-string, is refused here.
+$badString = @()
+Get-ChildItem (Join-Path $Root 'proof/*.ps1') | ForEach-Object {
+  $file = $_.Name
+  $tokens = $null
+  $errors = $null
+  [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+  foreach ($t in $tokens) {
+    if ($t.Kind -ne 'StringExpandable' -and $t.Kind -ne 'StringLiteral') { continue }
+    if ($t.Text -notmatch "`n") { continue }
+    if ($t.Text.StartsWith('@"') -or $t.Text.StartsWith("@'")) { continue }
+    $head = $t.Text.Substring(0, [Math]::Min(70, $t.Text.Length)) -replace "`n", ' '
+    $badString += ("{0}:{1}: a quoted string spans lines, which is how a missing quote hides: {2}" -f $file, $t.Extent.StartLineNumber, $head)
+  }
+}
+if ($badString.Count -gt 0) {
+  $badString | ForEach-Object { Write-Host $_ }
+  throw ("a proof script has a quoted string that spans lines (" + $badString.Count + " place(s)): a missing closing quote turns the code after it into text")
+}
+
 if ($bad.Count -gt 0) {
   $bad | ForEach-Object { Write-Host $_ }
   throw ("a bash step writes `$(( where it meant `$( (" + $bad.Count + " line(s)): bash dies on arithmetic, and the step then fails on itself")
