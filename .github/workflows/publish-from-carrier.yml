@@ -50,7 +50,7 @@ jobs:
         run: |
           set -e
           # The pinned key is the one the app carries. A release signed by anything else would be refused by every till, so it is refused here first.
-          PINNED="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEPPtoC2WZUS49u0Mv3UorHftHsTVCqXJZWeU00U2DRlFvHEn8VoGvfNwqNH3j6c7prbvPbOZqu3OjizNxHWsuFw=="
+          PINNED="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZSdpzxZBbqoU3H0q7Jz62DIR+ZrGUxjf9LhTDjUCN2UVwaAdxkPa6xu49xLOACLaPdxMtI9eJ54Qta3Mwz6Jbg=="
           python3 - "$PINNED" <<'PY'
           import base64, subprocess, sys
           pinned = sys.argv[1]
