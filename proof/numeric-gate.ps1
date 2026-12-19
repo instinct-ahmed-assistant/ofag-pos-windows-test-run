@@ -34,6 +34,16 @@ Get-ChildItem (Join-Path $desktop '*.cs') | ForEach-Object {
 }
 
 $failures = @()
+# l513ap (Main, 13:43): the receive window's own Fix is the reader, not a second one, so the reader's tests are a proof of that window's parsing too. This
+# refuses a Fix that stops delegating to NumText, which is how a second normaliser would come back.
+$fixFile = Join-Path $desktop 'DraftRowVm.cs'
+if (Test-Path $fixFile) {
+  $fixText = Get-Content $fixFile -Raw
+  if ($fixText -notmatch 'public static string Fix\(string s\)[\s\S]{0,400}?return NumText\.Normalize\(s\);') {
+    $failures += 'DraftRowVm.Fix no longer returns NumText.Normalize(s), so the receive window reads numbers its own way'
+  }
+}
+
 foreach ($name in $seen.Keys) {
   $count = $seen[$name]
   $allowed = if ($allow.ContainsKey($name)) { $allow[$name] } else { 0 }

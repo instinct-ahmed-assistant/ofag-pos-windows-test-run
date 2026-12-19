@@ -2,7 +2,6 @@
 # A file leaves this list when its last site moves. The gate fails on a count that does not match the code, in either direction.
 BusinessToolsWindow.cs	8
 DayReviewWindow.cs	4
-DraftReceiveWindow.cs	2
 HeldPurchasesWindow.cs	1
 ItemToolsWindow.cs	1
 LoyaltyWindow.cs	2
