@@ -35,7 +35,7 @@ function FindId($root,$id){
 
 # l513e (Main, 01:42): when a wait fails the driver says what is actually on screen. Three runs were spent guessing whether an element was missing,
 # renamed or behind a dialog; this writes the ids and names it can see into the evidence folder, so the next failure answers that in one line.
-function DumpUi($win,$why){
+function DumpUi($win,$why,$file="ui-dump.txt"){
   try{
     $lines=@("why: $why")
     try{ $lines += "window title: " + $win.Current.Name }catch{ }
@@ -52,8 +52,8 @@ function DumpUi($win,$why){
       $tops=@([System.Windows.Automation.AutomationElement]::RootElement.FindAll($TS::Children,[System.Windows.Automation.Condition]::TrueCondition))
       foreach($t in $tops){ try{ $lines += "window id='" + $t.Current.AutomationId + "' name='" + $t.Current.Name + "' class='" + $t.Current.ClassName + "'" }catch{ } }
     }catch{ }
-    $lines | Out-File -FilePath (Join-Path $OutDir 'ui-dump.txt') -Encoding utf8
-    Say "COPIED ui-dump.txt ($($lines.Count) lines)"
+    $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
+    Say "COPIED $file ($($lines.Count) lines)"
   }catch{ Say "WARN could not dump the screen: $($_.Exception.Message)" }
 }
 
@@ -125,11 +125,24 @@ if(-not $page){ DumpUi $win 'the inventory page is not on the rail (NavPage_Inve
 try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not open the inventory page: $($_.Exception.Message)" } }
 Start-Sleep 3
-# l513l (the dump at proof-a9e4641): the inventory page opened and the action buttons were not in the tree at all, because they live inside «كل الإجراءات»
-# and that expander is collapsed until somebody opens it. The dump named it (InvMoreExpander), so the driver opens it and then presses the button by id.
-$more=FindId $win 'InvMoreExpander'
-if(-not $more){ DumpUi $win 'the inventory page carries no action expander (InvMoreExpander)'; Say 'FAIL no action expander on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
-try{ $more.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1 }catch{ Say "WARN could not open the action expander: $($_.Exception.Message)" }
+# l513m (the dump at proof-a9e4641, and the source behind it): InvMoreExpander is an Expander with no content at all - its header «كل الإجراءات» expands to
+# nothing - so opening it could never produce a button. The action buttons live in the inventory side panel, which is collapsed until its own toggle is
+# pressed, and that toggle carries an id (InvPanelToggleButton). The driver reads the patterns the control actually supports instead of assuming one,
+# uses Toggle when it is there, and dumps the ids straight after pressing so the record shows whether the buttons appeared.
+$panelBtn=FindId $win 'InvPanelToggleButton'
+if(-not $panelBtn){ DumpUi $win 'the inventory page carries no side-panel toggle (InvPanelToggleButton)'; Say 'FAIL no side-panel toggle on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
+$how='none'
+try{
+  $pats=@($panelBtn.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName })
+  Say ("INFO side-panel toggle supports: " + ($pats -join ', '))
+  if($pats -contains 'TogglePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); $how='toggle' }
+  elseif($pats -contains 'InvokePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $how='invoke' }
+  else{ Say 'FAIL the side-panel toggle supports neither Toggle nor Invoke' }
+}catch{ Say "WARN could not open the side panel: $($_.Exception.Message)" }
+Say "INFO side-panel toggle used: $how"
+Start-Sleep 1
+DumpUi $win 'the ids on the inventory page right after opening the side panel' 'ui-dump-after-toggle.txt'
+if($how -eq 'none'){ Say 'RESULT purchase-scan fails=1'; exit 1 }
 $openBtn=$null; $endBtn=(Get-Date).AddSeconds(10)
 do{ $openBtn=FindId $win 'DraftReceiveOpenButton'; if(-not $openBtn){ Start-Sleep -Milliseconds 400 } }while(-not $openBtn -and (Get-Date) -lt $endBtn)
 if(-not $openBtn){ DumpUi $win 'the action expander carries no draft-receive button (DraftReceiveOpenButton)'; Say 'FAIL no draft-receive button on the inventory page'; Say 'RESULT purchase-scan fails=1'; exit 1 }
