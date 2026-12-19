@@ -3,9 +3,13 @@
 # row must leave the list and the batch must be at zero rather than negative. The credit the core computes is read off the screen's own result line.
 #
 # l513x (Main, 11:42): the first version counted the cells in a row and required eight. The grid gave six, because the layout collapses columns at this
-# width and a collapsed column is not a cell, so the driver refused to post anything. A count is the fragile part: the day a column is added it shifts
-# silently and the driver returns against the wrong number while still passing its own shape check. The columns are found by their headers now, each one
-# is asserted to have been found, and the failure dump carries the headers and every row's cells so the next failure says what it saw.
+# width and a collapsed column is not a cell. The columns are found by their headers now, each one this driver needs is asserted to have been found, and
+# the failure writes the header list and every row's cells so the next failure says what it saw.
+#
+# l513y (Main, 11:46): a feature proven only in the collapsed layout is proven for a screen he may not have. The driver makes two passes: the runner's
+# own 1024-wide desktop, where the layout collapses the barcode, unit and lot columns, and a 1440x900 desktop, where those columns are present. The wide
+# pass requires the lot column and requires the returned row to carry a lot, so the row it returns against is the one it recorded. Each pass reports
+# under its own label, so a failure names the layout it happened in.
 #
 # Synthetic TRIAL data only.
 param(
@@ -17,31 +21,11 @@ $ErrorActionPreference='Continue'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 function Say($m){ Lib-Say $OutDir $m }
 
-$fails=0
-$till = Lib-StartTill $Exe $OutDir
-if(-not $till){ Say 'RESULT expiry-return fails=1'; exit 1 }
-$p = $till.Proc
-$win = $till.Win
-
-$page = Lib-FindId $win 'NavPage_ExpiryTab'
-if(-not $page){ Lib-DumpUi $win $OutDir 'the expiry page is not on the rail (NavPage_ExpiryTab)'; Say 'FAIL no expiry page on the rail'; Say 'RESULT expiry-return fails=1'; exit 1 }
-try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not open the expiry page: $($_.Exception.Message)" } }
-Start-Sleep 3
-
-function SetDays($days){
-  $box = Lib-FindId $win 'ExpiryDays'
-  if(-not $box){ Lib-DumpUi $win $OutDir 'the expiry screen carries no day box (ExpiryDays)'; return $false }
-  if(-not (Lib-SetField $OutDir $box 'the days box' $days)){ return $false }
-  $save = Lib-FindId $win 'ExpirySaveButton'
-  if(-not $save){ Lib-DumpUi $win $OutDir 'the expiry screen carries no save button (ExpirySaveButton)'; return $false }
-  try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not press save: $($_.Exception.Message)"; return $false }
-  Start-Sleep 3
-  return $true
-}
+$script:fails = 0
+$script:win = $null
 
 function Headers(){
-  $grid = Lib-FindId $win 'ExpiryGrid'
+  $grid = Lib-FindId $script:win 'ExpiryGrid'
   if(-not $grid){ return @() }
   $h = @($grid.FindAll($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::HeaderItem))))
   return @($h | ForEach-Object { try{ $_.Current.Name }catch{ '' } })
@@ -55,7 +39,7 @@ function IndexOfHeader($headers,$patterns){
 }
 
 function CellRows(){
-  $grid = Lib-FindId $win 'ExpiryGrid'
+  $grid = Lib-FindId $script:win 'ExpiryGrid'
   if(-not $grid){ return @() }
   $items = @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem))))
   $out = @()
@@ -66,41 +50,109 @@ function CellRows(){
   return $out
 }
 
-function WriteGridFile($why){
+function WriteGridFile($label,$why){
   # the difference between six cells and eight is information, so it is written down rather than guessed at
-  $lines = @("why: $why", "headers: " + ($script:headers -join ' | '))
+  $lines = @("why: $why", "layout: $label", "headers: " + ($script:headers -join ' | '))
   $n = 0
   foreach($r in @(CellRows)){
     $n++
     $lines += ("row $n cells (" + $r.Cells.Count + "): " + ($r.Cells -join ' | '))
   }
-  $lines | Out-File -FilePath (Join-Path $OutDir 'expiry-return-grid.txt') -Encoding utf8
-  Say ("COPIED expiry-return-grid.txt (" + $lines.Count + " lines)")
+  $file = "expiry-return-grid-$label.txt"
+  $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
+  Say ("COPIED $file (" + $lines.Count + " lines)")
 }
 
-if(-not (SetDays '500')){ Say 'RESULT expiry-return fails=1'; exit 1 }
-
-# the columns are found by their headers, and each one this driver needs must be found, or it stops before it touches a row
-$script:headers = Headers
-Say ("INFO the expiry grid headers: " + ($script:headers -join ' | '))
-$iName = IndexOfHeader $script:headers @('الدواء','الصنف','^Name$')
-$iExp = IndexOfHeader $script:headers @('الصلاحية','^Expiry$')
-$iUnits = IndexOfHeader $script:headers @('الكمية','^Units$')
-$iDays = IndexOfHeader $script:headers @('الأيام','Days')
-$iLot = IndexOfHeader $script:headers @('التشغيلة','^Lot$')
-$iStatus = IndexOfHeader $script:headers @('الحالة','Status')
-Say ("INFO column positions: name=$iName expiry=$iExp units=$iUnits days=$iDays lot=$iLot status=$iStatus")
-if($iName -lt 0 -or $iExp -lt 0 -or $iUnits -lt 0 -or $iDays -lt 0){
-  Lib-DumpUi $win $OutDir 'the expiry grid headers do not name the columns this driver reads'
-  WriteGridFile 'the headers did not name the name, expiry, units and days columns'
-  Say ("FAIL the expiry grid headers do not name the columns this driver reads: " + ($script:headers -join ' | '))
-  Say 'RESULT expiry-return fails=1'
-  exit 1
+function ReadText($id){
+  $e = Lib-FindId $script:win $id
+  if(-not $e){ return '' }
+  try{ return $e.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
 }
-Say 'PASS the expiry grid headers name the columns this driver reads'
 
-function Rows(){
-  $out = @()
+function SetDays($label,$days){
+  $box = Lib-FindId $script:win 'ExpiryDays'
+  if(-not $box){ Lib-DumpUi $script:win $OutDir "[$label] the expiry screen carries no day box (ExpiryDays)"; return $false }
+  if(-not (Lib-SetField $OutDir $box "[$label] the days box" $days)){ return $false }
+  $save = Lib-FindId $script:win 'ExpirySaveButton'
+  if(-not $save){ Lib-DumpUi $script:win $OutDir "[$label] the expiry screen carries no save button"; return $false }
+  try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say ("[$label] FAIL could not press save: " + $_.Exception.Message); return $false }
+  Start-Sleep 3
+  return $true
+}
+
+function Return-Units($label,$row,$units,$what){
+  try{ $row.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+  catch{ Say ("[$label] FAIL could not select the row to return from: " + $_.Exception.Message); return $null }
+  Start-Sleep 1
+  $u = Lib-FindId $script:win 'ExpiryReturnUnits'
+  $r = Lib-FindId $script:win 'ExpiryReturnReason'
+  $b = Lib-FindId $script:win 'ExpiryReturnButton'
+  if(-not $u -or -not $r -or -not $b){
+    Lib-DumpUi $script:win $OutDir "[$label] the expiry screen carries no return controls"
+    Say "[$label] FAIL the return controls are not on the expiry screen"
+    return $null
+  }
+  if(-not (Lib-SetField $OutDir $u "[$label] the units box" ([string]$units))){ return $null }
+  if(-not (Lib-SetField $OutDir $r "[$label] the reason box" 'قرب انتهاء الصلاحية')){ return $null }
+  try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+  catch{ Say ("[$label] FAIL could not press the return button: " + $_.Exception.Message); return $null }
+  Start-Sleep 4
+  $txt = ReadText 'ExpiryReturnResult'
+  if(-not $txt){
+    Lib-DumpUi $script:win $OutDir "[$label] the return of $what produced no result line"
+    Say "[$label] FAIL the return of $what said nothing on screen"
+    return $null
+  }
+  Say "[$label] INFO the return of $what said: $txt"
+  return $txt
+}
+
+function Credit($txt){
+  $m = [regex]::Match($txt, '([0-9]+\.[0-9]{2})')
+  if(-not $m.Success){ return $null }
+  return [double]$m.Groups[1].Value
+}
+
+function ReturnPass($label,$expectLot){
+  Say "[$label] INFO ---- the $label layout ----"
+  $till = Lib-StartTill $Exe $OutDir
+  if(-not $till){ Say "[$label] FAIL the till did not start in the $label layout"; $script:fails++; return }
+  $script:win = $till.Win
+  $p = $till.Proc
+
+  $page = Lib-FindId $script:win 'NavPage_ExpiryTab'
+  if(-not $page){ Lib-DumpUi $script:win $OutDir "[$label] the expiry page is not on the rail"; Say "[$label] FAIL no expiry page on the rail"; $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
+  try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+  catch{ try{ $page.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not open the expiry page: $($_.Exception.Message)" } }
+  Start-Sleep 3
+
+  if(-not (SetDays $label '500')){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
+
+  $script:headers = Headers
+  Say "[$label] INFO the expiry grid headers: " + ($script:headers -join ' | ')
+  $iName = IndexOfHeader $script:headers @('الدواء','الصنف','^Name$')
+  $iExp = IndexOfHeader $script:headers @('الصلاحية','^Expiry$')
+  $iUnits = IndexOfHeader $script:headers @('الكمية','^Units$')
+  $iDays = IndexOfHeader $script:headers @('الأيام','Days')
+  $iLot = IndexOfHeader $script:headers @('التشغيلة','^Lot$')
+  Say "[$label] INFO column positions: name=$iName expiry=$iExp units=$iUnits days=$iDays lot=$iLot"
+  if($iName -lt 0 -or $iExp -lt 0 -or $iUnits -lt 0 -or $iDays -lt 0){
+    Lib-DumpUi $script:win $OutDir "[$label] the expiry grid headers do not name the columns this driver reads"
+    WriteGridFile $label 'the headers did not name the name, expiry, units and days columns'
+    Say "[$label] FAIL the headers do not name the columns this driver reads: " + ($script:headers -join ' | ')
+    $script:fails++
+    Lib-StopTill $p $OutDir | Out-Null
+    return
+  }
+  Say "[$label] PASS the headers name the columns this driver reads"
+  if($expectLot){
+    if($iLot -lt 0){ Say "[$label] FAIL this layout should show the lot column and does not: " + ($script:headers -join ' | '); $script:fails++ }
+    else{ Say "[$label] PASS this layout shows the lot column" }
+  }else{
+    Say ("[$label] INFO this layout " + $(if($iLot -ge 0){ 'shows' } else { 'collapses' }) + " the lot column")
+  }
+
+  $rows = @()
   foreach($r in @(CellRows)){
     $cells = $r.Cells
     $lot = ''
@@ -111,115 +163,112 @@ function Rows(){
     if($cells.Count -gt $iName){ $name = $cells[$iName] }
     $expiry = ''
     if($cells.Count -gt $iExp){ $expiry = $cells[$iExp] }
-    $out += [pscustomobject]@{ Item=$r.Item; Cells=$cells; Name=$name; Expiry=$expiry; Lot=$lot; Key=($name + '|' + $expiry + '|' + $lot); Units=$units }
+    $rows += [pscustomobject]@{ Item=$r.Item; Cells=$cells; Name=$name; Expiry=$expiry; Lot=$lot; Key=($name + '|' + $expiry + '|' + $lot); Units=$units }
   }
-  return $out
-}
+  Say "[$label] INFO rows before any return: " + $rows.Count
+  if($rows.Count -gt 0){ Say "[$label] INFO the first row's cells: " + (($rows[0].Cells) -join ' | ') }
+  if($rows.Count -gt 0 -and $rows[0].Cells.Count -gt $iDays -and $rows[0].Cells[$iDays] -notmatch '^-?[0-9]+$'){
+    WriteGridFile $label 'the days cell is not a number, so the headers do not line up with the cells'
+    Say ("[$label] FAIL the days column holds something that is not a number: " + $rows[0].Cells[$iDays])
+    $script:fails++
+  }elseif($rows.Count -gt 0){ Say "[$label] PASS the days column holds a number, so the headers line up with the cells" }
 
-$before = Rows
-Say ("INFO rows before any return: " + $before.Count)
-if($before.Count -gt 0){ Say ("INFO the first row's cells: " + (($before[0].Cells) -join ' | ')) }
-if($before.Count -gt 0 -and $before[0].Cells.Count -gt $iDays){
-  if($before[0].Cells[$iDays] -notmatch '^-?[0-9]+$'){
-    Lib-DumpUi $win $OutDir ('the days cell holds "' + $before[0].Cells[$iDays] + '", which is not a number')
-    WriteGridFile 'the days cell is not a number, so the headers do not line up with the cells'
-    Say ("FAIL the days column holds something that is not a number: " + $before[0].Cells[$iDays])
-    $fails++
-  }else{ Say 'PASS the days column holds a number, so the headers line up with the cells' }
-}
-if($before.Count -lt 2){
-  Lib-DumpUi $win $OutDir ('the expiry list holds ' + $before.Count + ' row(s) at a 500-day horizon')
-  WriteGridFile 'not enough rows to show both cases'
-  Say 'FAIL the expiry list holds fewer than two rows, so neither the partial case nor the emptying case can be shown'
-  Say 'RESULT expiry-return fails=1'
-  exit 1
-}
-
-function ReadText($id){
-  $e = Lib-FindId $win $id
-  if(-not $e){ return '' }
-  try{ return $e.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message); return '' }
-}
-
-function Return-Units($row,$units,$what){
-  try{ $row.Item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-  catch{ Say ("FAIL could not select the row to return from: " + $_.Exception.Message); return $null }
-  Start-Sleep 1
-  $u = Lib-FindId $win 'ExpiryReturnUnits'
-  $r = Lib-FindId $win 'ExpiryReturnReason'
-  $b = Lib-FindId $win 'ExpiryReturnButton'
-  if(-not $u -or -not $r -or -not $b){
-    Lib-DumpUi $win $OutDir 'the expiry screen carries no return controls (ExpiryReturnUnits / ExpiryReturnReason / ExpiryReturnButton)'
-    Say 'FAIL the return controls are not on the expiry screen'
-    return $null
+  if($rows.Count -lt 2){
+    WriteGridFile $label 'not enough rows to show both cases'
+    Say "[$label] FAIL the list holds fewer than two rows, so neither case can be shown"
+    $script:fails++
+    Lib-StopTill $p $OutDir | Out-Null
+    return
   }
-  if(-not (Lib-SetField $OutDir $u 'the units box' ([string]$units))){ return $null }
-  if(-not (Lib-SetField $OutDir $r 'the reason box' 'قرب انتهاء الصلاحية')){ return $null }
-  try{ $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-  catch{ Say ("FAIL could not press the return button: " + $_.Exception.Message); return $null }
-  Start-Sleep 4
-  $txt = ReadText 'ExpiryReturnResult'
-  if(-not $txt){
-    Lib-DumpUi $win $OutDir ('the return of ' + $what + ' produced no result line')
-    Say ("FAIL the return of $what said nothing on screen")
-    return $null
+
+  # --- the partial case: the row stays and its quantity drops by exactly what was returned
+  $part = @($rows | Where-Object { $_.Units -ge 3 })[0]
+  if(-not $part){
+    Say "[$label] FAIL no row carries three units or more, so the partial return cannot be shown"; $script:fails++
+  }else{
+    Say ("[$label] INFO the row for the partial return: " + $part.Key + " with " + $part.Units + " units")
+    $want = $part.Units - 2
+    $txt = Return-Units $label $part 2 'two units'
+    if($txt){
+      $after = @()
+      foreach($r in @(CellRows)){
+        $cells = $r.Cells
+        $lot2 = ''
+        if($iLot -ge 0 -and $cells.Count -gt $iLot){ $lot2 = $cells[$iLot] }
+        $u2 = -1
+        if($cells.Count -gt $iUnits){ [void][int]::TryParse(($cells[$iUnits] -replace '[^0-9-]',''), [ref]$u2) }
+        $nm = ''; if($cells.Count -gt $iName){ $nm = $cells[$iName] }
+        $ex = ''; if($cells.Count -gt $iExp){ $ex = $cells[$iExp] }
+        $after += [pscustomobject]@{ Cells=$cells; Key=($nm + '|' + $ex + '|' + $lot2); Units=$u2 }
+      }
+      $same = @($after | Where-Object { $_.Key -eq $part.Key })[0]
+      if(-not $same){ Say ("[$label] FAIL the row left the list after a partial return of 2 of " + $part.Units + ": " + $part.Key); $script:fails++ }
+      elseif($same.Units -ne $want){ Say ("[$label] FAIL the row shows " + $same.Units + " units after returning 2 of " + $part.Units + ", and should show " + $want); $script:fails++ }
+      else{ Say ("[$label] PASS a partial return of 2 left " + $want + " units on the same row, and the row is still listed") }
+      $credit = Credit $txt
+      if($null -eq $credit){ Say ("[$label] FAIL the result line carries no credit amount: " + $txt); $script:fails++ }
+      elseif($credit -le 0){ Say ("[$label] FAIL the credit for two units is not a positive amount: " + $txt); $script:fails++ }
+      else{ Say ("[$label] PASS the screen reports a credit of " + $credit + " for the two units") }
+    }else{ $script:fails++ }
   }
-  Say ("INFO the return of $what said: " + $txt)
-  return $txt
+
+  # --- the emptying case: the row leaves the list, and the batch is at zero rather than negative
+  $rows2 = @()
+  foreach($r in @(CellRows)){
+    $cells = $r.Cells
+    $lot3 = ''
+    if($iLot -ge 0 -and $cells.Count -gt $iLot){ $lot3 = $cells[$iLot] }
+    $u3 = -1
+    if($cells.Count -gt $iUnits){ [void][int]::TryParse(($cells[$iUnits] -replace '[^0-9-]',''), [ref]$u3) }
+    $nm2 = ''; if($cells.Count -gt $iName){ $nm2 = $cells[$iName] }
+    $ex2 = ''; if($cells.Count -gt $iExp){ $ex2 = $cells[$iExp] }
+    $rows2 += [pscustomobject]@{ Item=$r.Item; Cells=$cells; Key=($nm2 + '|' + $ex2 + '|' + $lot3); Units=$u3; Lot=$lot3 }
+  }
+  $empty = @($rows2 | Where-Object { $_.Units -ge 1 -and $_.Key -ne $part.Key })[0]
+  if(-not $empty){
+    Say "[$label] FAIL no other row with units is left, so the emptying case cannot be shown"; $script:fails++
+  }else{
+    Say ("[$label] INFO the row to empty: " + $empty.Key + " with " + $empty.Units + " units")
+    if($expectLot -and [string]::IsNullOrWhiteSpace($empty.Lot)){
+      Say "[$label] FAIL the row chosen to empty carries no lot, so this pass cannot say which batch it returned"; $script:fails++
+    }elseif($expectLot){ Say ("[$label] PASS the row to empty carries its lot: " + $empty.Lot) }
+    $countBefore = $rows2.Count
+    $txt = Return-Units $label $empty ([string]$empty.Units) ('the whole ' + $empty.Units + ' units of one batch')
+    if($txt){
+      $after2 = @()
+      foreach($r in @(CellRows)){
+        $cells = $r.Cells
+        $lot4 = ''
+        if($iLot -ge 0 -and $cells.Count -gt $iLot){ $lot4 = $cells[$iLot] }
+        $nm3 = ''; if($cells.Count -gt $iName){ $nm3 = $cells[$iName] }
+        $ex3 = ''; if($cells.Count -gt $iExp){ $ex3 = $cells[$iExp] }
+        $after2 += [pscustomobject]@{ Key=($nm3 + '|' + $ex3 + '|' + $lot4) }
+      }
+      $still = @($after2 | Where-Object { $_.Key -eq $empty.Key })
+      if($still.Count -gt 0){ Say ("[$label] FAIL the row is still listed after its whole quantity went back: " + $empty.Key); $script:fails++ }
+      else{ Say "[$label] PASS the row left the list when its whole quantity went back to the supplier" }
+      if($after2.Count -ne ($countBefore - 1)){
+        Say ("[$label] FAIL the list holds " + $after2.Count + " rows after emptying one of " + $countBefore + ", and should hold one fewer"); $script:fails++
+      }else{ Say "[$label] PASS the rest of the list is untouched: exactly one row left it" }
+      $credit2 = Credit $txt
+      if($null -eq $credit2 -or $credit2 -le 0){ Say ("[$label] FAIL the emptying return reports no positive credit: " + $txt); $script:fails++ }
+      else{ Say ("[$label] PASS the screen reports a credit of " + $credit2 + " for the whole batch") }
+    }else{ $script:fails++ }
+  }
+
+  Lib-Shot $p $OutDir ("expiry-return-$label")
+  if(-not (Lib-StopTill $p $OutDir)){ Say "[$label] FAIL the trial database was still held after the $label pass"; $script:fails++ }
 }
 
-function Credit($txt){
-  $m = [regex]::Match($txt, '([0-9]+\.[0-9]{2})')
-  if(-not $m.Success){ return $null }
-  return [double]$m.Groups[1].Value
-}
+# the narrow pass is the runner's own desktop, where the layout collapses the barcode, unit and lot columns
+if(-not (Lib-SetScreen $OutDir 1024 768)){ Say 'FAIL the display could not be set for the narrow pass'; $script:fails++ }
+ReturnPass 'narrow' $false
 
-# --- the partial case: the row stays and its quantity drops by exactly what was returned
-$part = @($before | Where-Object { $_.Units -ge 3 })[0]
-if(-not $part){
-  Say 'FAIL no row on the expiry list carries three units or more, so the partial return cannot be shown'; $fails++
-}else{
-  $want = $part.Units - 2
-  $txt = Return-Units $part 2 'two units'
-  if($txt){
-    $after = Rows
-    $same = @($after | Where-Object { $_.Key -eq $part.Key })[0]
-    if(-not $same){ Say ("FAIL the row left the list after a partial return of 2 of " + $part.Units + ": " + $part.Key); $fails++ }
-    elseif($same.Units -ne $want){ Say ("FAIL the row shows " + $same.Units + " units after returning 2 of " + $part.Units + ", and should show " + $want); $fails++ }
-    else{ Say ("PASS a partial return of 2 left " + $want + " units on the row and the row is still listed") }
-    $credit = Credit $txt
-    if($null -eq $credit){ Say ("FAIL the result line carries no credit amount: " + $txt); $fails++ }
-    elseif($credit -le 0){ Say ("FAIL the credit for two units is not a positive amount: " + $txt); $fails++ }
-    else{ Say ("PASS the screen reports a credit of " + $credit + " for the two units") }
-  }else{ $fails++ }
-}
+# the wide pass is a desktop that holds the full grid, so the lot column the return is written against is on screen
+if(-not (Lib-SetScreen $OutDir 1440 900)){ Say 'FAIL the display offers no wide mode, so the wide layout cannot be proved'; $script:fails++ }
+else{ ReturnPass 'wide' $true }
 
-# --- the emptying case: the row leaves the list, and the batch is at zero rather than negative
-$before2 = Rows
-$empty = @($before2 | Where-Object { $_.Units -ge 1 -and $_.Key -ne $part.Key })[0]
-if(-not $empty){
-  Say 'FAIL no other row with units is left on the expiry list, so the emptying case cannot be shown'; $fails++
-}else{
-  $countBefore = $before2.Count
-  $txt = Return-Units $empty ([string]$empty.Units) ('the whole ' + $empty.Units + ' units of one batch')
-  if($txt){
-    $after2 = Rows
-    $still = @($after2 | Where-Object { $_.Key -eq $empty.Key })
-    if($still.Count -gt 0){
-      Say ("FAIL the row is still on the expiry list after its whole quantity was returned, and shows " + $still[0].Units + " units: " + $empty.Key); $fails++
-    }else{ Say 'PASS the row left the expiry list when its whole quantity went back to the supplier' }
-    if($after2.Count -ne ($countBefore - 1)){
-      Say ("FAIL the list holds " + $after2.Count + " rows after emptying one of " + $countBefore + ", and should hold one fewer"); $fails++
-    }else{ Say 'PASS the rest of the list is untouched: exactly one row left it' }
-    $credit2 = Credit $txt
-    if($null -eq $credit2 -or $credit2 -le 0){ Say ("FAIL the emptying return reports no positive credit: " + $txt); $fails++ }
-    else{ Say ("PASS the screen reports a credit of " + $credit2 + " for the whole batch") }
-  }else{ $fails++ }
-}
-
-Lib-Shot $p $OutDir 'expiry-return-01-after-returns'
-
-# l513t (Main, 10:20): the driver leaves nothing behind, and says so in its own log, so the next run inherits nothing.
-if(-not (Lib-StopTill $p $OutDir)){ Say 'FAIL the trial database was still held after this driver finished'; $fails++ }
-Say "RESULT expiry-return fails=$fails"
-exit $fails
+# leave the desktop the way the next step expects to find it
+Lib-SetScreen $OutDir 1024 768 | Out-Null
+Say "RESULT expiry-return fails=$($script:fails)"
+exit $script:fails

@@ -185,3 +185,46 @@ function Lib-StartTill($Exe,$OutDir){
   Start-Sleep 2
   return @{ Proc=$p; Win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle); Root=[System.Windows.Automation.AutomationElement]::RootElement }
 }
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class OfagDisplay {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+    public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra;
+    public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+    public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+    public int dmDisplayFlags; public int dmDisplayFrequency; public int dmICMMethod; public int dmICMIntent;
+    public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+}
+"@
+function Lib-SetScreen($OutDir,$minW,$minH){
+  # l513y (Main, 11:46): the app clamps its window into the screen's work area, so a driver that wants to prove a wide layout has to give the desktop a
+  # size that holds it, before the app starts. This picks the smallest mode at or above the size asked for and says which one it got.
+  $dm = New-Object OfagDisplay+DEVMODE
+  $dm.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($dm)
+  $bestW = 0; $bestH = 0; $bestBpp = 0; $bestHz = 0; $i = 0
+  while ([OfagDisplay]::EnumDisplaySettings($null, $i, [ref]$dm)) {
+    if ($dm.dmPelsWidth -ge $minW -and $dm.dmPelsHeight -ge $minH -and $dm.dmBitsPerPel -ge 32) {
+      if ($bestW -eq 0 -or ($dm.dmPelsWidth + $dm.dmPelsHeight) -lt ($bestW + $bestH)) { $bestW = $dm.dmPelsWidth; $bestH = $dm.dmPelsHeight; $bestBpp = $dm.dmBitsPerPel; $bestHz = $dm.dmDisplayFrequency }
+    }
+    $i++
+  }
+  if ($bestW -eq 0) { Lib-Say $OutDir "FAIL the display offers no mode at or above ${minW}x${minH}"; return $false }
+  $mode = New-Object OfagDisplay+DEVMODE
+  $mode.dmSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mode)
+  $mode.dmPelsWidth = $bestW; $mode.dmPelsHeight = $bestH; $mode.dmBitsPerPel = $bestBpp; $mode.dmDisplayFrequency = $bestHz
+  $mode.dmFields = 0x80000 -bor 0x100000 -bor 0x400000 -bor 0x400000
+  $rc = [OfagDisplay]::ChangeDisplaySettings([ref]$mode, 0)
+  Start-Sleep 2
+  if ($rc -ne 0) { Lib-Say $OutDir "FAIL changing the display to ${bestW}x${bestH} returned $rc"; return $false }
+  Lib-Say $OutDir "PASS display is ${bestW}x${bestH}"
+  return $true
+}
