@@ -49,9 +49,19 @@ jobs:
         run: |
           set -e
           # Not a pre-release: releases/latest is what the download link resolves to, and this build is the one he installs today.
-          gh release create "$NAME" artifacts/POS-TRIAL-win-x64.zip \
+          # l513n: when the carrier also holds a signed manifest, it is published beside the package in the same release, so the in-app
+          # update check reads it from the fixed link. A manifest whose signature file is missing is refused rather than published alone.
+          EXTRA=""
+          if [ -f artifacts/update.json ]; then
+            if [ ! -f artifacts/update.json.sig ]; then echo "FAIL the carrier carries a manifest with no signature"; exit 1; fi
+            EXTRA="artifacts/update.json artifacts/update.json.sig"
+            echo "SOURCE OF RECORD: the carrier carries a signed manifest; it is published with the package"
+          else
+            echo "SOURCE OF RECORD: no manifest on the carrier; the package is published alone"
+          fi
+          gh release create "$NAME" artifacts/POS-TRIAL-win-x64.zip $EXTRA \
             --repo "$GITHUB_REPOSITORY" --title "$NAME" --notes-file artifacts/release-notes.md --latest
-          echo "SOURCE OF RECORD: published $NAME with the package alone, no manifest"
+          echo "SOURCE OF RECORD: published $NAME"
       - name: Read it back from the API, not from the upload's exit code
         run: |
           set -e
