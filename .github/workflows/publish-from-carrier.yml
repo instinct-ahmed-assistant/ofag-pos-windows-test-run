@@ -74,6 +74,10 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "$NAME" --prerelease --notes "$BODY"
           echo "SOURCE OF RECORD: published release $NAME with three assets"
       - name: Read the release back from the API, not from the upload's exit code
+        env:
+          # l513am (Main, 14:01): the same missing token as its twin in publish-zip-only.yml. gh exits 4 without one, so the step failed on its own first
+          # command while the release it was reading back was correct.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           # l512b (Main, 8:35 AM): this step used a gh flag combination the runner's gh does not accept, and failed after the release was already

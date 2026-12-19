@@ -118,6 +118,49 @@ if ($badLog.Count -gt 0) {
   throw ("a logging helper feeds the pipeline (" + $badLog.Count + " place(s)): a function that logs and returns a value then returns its log lines as well")
 }
 
+# l513am (Main, 14:01): the publish read-back step called gh api with no GH_TOKEN in its environment, so it died on its own first command (gh exits 4 for a
+# missing token) while the release it was reading back was correct. That is the second time this step has failed on itself. A step that runs gh must carry a
+# token in its own env or inherit one from the job.
+$badToken = @()
+Get-ChildItem (Join-Path $Root '.github/workflows/*.yml') | ForEach-Object {
+  $file = $_.Name
+  $lines = Get-Content $_.FullName
+  $jobEnv = $false
+  $stepName = ''
+  $stepHasGh = $false
+  $stepHasToken = $false
+  $n = 0
+  $flush = {
+    if ($script:stepHasGh -and -not $script:stepHasToken -and -not $script:jobEnv) {
+      $script:badToken += ("{0}: the step '{1}' runs gh and carries no GH_TOKEN" -f $script:file, $script:stepName)
+    }
+  }
+  $script:file = $file; $script:stepHasGh = $false; $script:stepHasToken = $false
+  foreach ($line in $lines) {
+    $n++
+    if ($line -match '^jobs:') { continue }
+    if ($line -match '^\s{4}env:\s*$') { $jobEnv = $true }
+    if ($line -match '^\s{6}- name:\s*(.+)$') {
+      & $flush
+      $stepName = $Matches[1].Trim()
+      $script:stepHasGh = $false
+      $script:stepHasToken = $false
+      continue
+    }
+    if ($line.TrimStart().StartsWith('#')) { continue }
+    if ($line -match '^\s+(run|shell|with|env|if|working-directory|uses):') {
+      if ($line -match 'GH_TOKEN') { $script:stepHasToken = $true }
+    }
+    if ($line -match 'GH_TOKEN') { $script:stepHasToken = $true }
+    if ($line -match '\bgh (api|release|run|pr|issue|workflow)\b') { $script:stepHasGh = $true }
+  }
+  & $flush
+}
+if ($badToken.Count -gt 0) {
+  $badToken | ForEach-Object { Write-Host $_ }
+  throw ("a workflow step runs gh with no token (" + $badToken.Count + " step(s)): gh exits 4 and the step fails on itself")
+}
+
 if ($bad.Count -gt 0) {
   $bad | ForEach-Object { Write-Host $_ }
   throw ("a bash step writes `$(( where it meant `$( (" + $bad.Count + " line(s)): bash dies on arithmetic, and the step then fails on itself")
@@ -126,4 +169,4 @@ if ($badWait.Count -gt 0) {
   $badWait | ForEach-Object { Write-Host $_ }
   throw ("a workflow reads releases/latest once, immediately after creating the release (" + $badWait.Count + " place(s))")
 }
-"WORKFLOW GATE PASSED: no bash step writes `$(( where it meant `$(, every read of releases/latest after a release is created waits for the name, and no logging helper feeds the pipeline"
+"WORKFLOW GATE PASSED: no bash step writes `$(( where it meant `$(, every read of releases/latest after a release is created waits for the name, no logging helper feeds the pipeline, and every step that runs gh carries a token"
