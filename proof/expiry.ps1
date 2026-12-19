@@ -1,6 +1,5 @@
-# l513o (Main, 09:15): the expiry screen, proved rather than described: the near-expiry list appears when the horizon reaches the seeded batches,, exercised rather than described. It opens the purchase draft window on a trial build, types a barcode the
-# and it is empty when the horizon is one day, because no seeded batch expires that soon. Both states are possible, so the gate asserts both, and the
-# number in the box is therefore shown to be used rather than decorative.
+# l513o (Main, 09:15): the expiry screen, proved rather than described. The near-expiry list must appear when the horizon reaches the seeded batches and
+# must be empty when it does not, so the number in the box is shown to be used rather than decorative. Both states are possible, so both are asserted.
 #
 # Synthetic TRIAL data only.
 param(
@@ -11,7 +10,7 @@ $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$log=Join-Path $OutDir 'expiry.log'
+$log=Join-Path $OutDir 'purchase-scan.log'
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
@@ -104,18 +103,10 @@ function WaitWindow($p,$secs){ $end=(Get-Date).AddSeconds($secs); do{ Start-Slee
 
 $barcode='6221113514800'
 $unknown='9999999999999'
-Say "INFO exe $Exe"
-$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
-$p=Start-Process -FilePath $Exe -PassThru
-$script:proc=$p
-if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT purchase-scan fails=1'; exit 1 }
-Start-Sleep 4
-$win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-if(-not (SignIn $win)){ Say "RESULT " + $MyInvocation.MyCommand.Name + " fails=1"; exit 1 }
-AnswerCatalogDialog 25 | Out-Null
-$root=[System.Windows.Automation.AutomationElement]::RootElement
 
-
+# l513o (Main, 09:19): the first version of this driver launched the app twice - the helper block it was built from already started it - so the second
+# launch came up on a session that was still signed in and found no sign-in fields. This one launches once, and it branches on what is actually on
+# screen: a sales screen that is already there means signed in, anything else means fill the form.
 $fails=0
 Say "INFO exe $Exe"
 $p=Start-Process -FilePath $Exe -PassThru
@@ -123,10 +114,20 @@ $script:proc=$p
 if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT expiry fails=1'; exit 1 }
 Start-Sleep 4
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-if(-not (SignIn $win)){ Say "RESULT expiry fails=1"; exit 1 }
-AnswerCatalogDialog 30 | Out-Null
 
-# the expiry screen, by the rail entry's own id
+function Ready(){
+  try{ return ($null -ne $win.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty,'CartGrid')))) }catch{ return $false }
+}
+$ready=$false
+$end=(Get-Date).AddSeconds(20)
+do{ if(Ready){ $ready=$true; break }; Start-Sleep -Milliseconds 500 }while((Get-Date) -lt $end)
+if($ready){ Say 'PASS the app came up already signed in' }
+else{
+  if(-not (SignIn $win)){ DumpUi $win 'the first screen is neither a sign-in form nor the sales screen'; Say 'RESULT expiry fails=1'; exit 1 }
+}
+AnswerCatalogDialog 30 | Out-Null
+Start-Sleep 2
+
 $page=FindId $win 'NavPage_ExpiryTab'
 if(-not $page){ DumpUi $win 'the expiry page is not on the rail (NavPage_ExpiryTab)'; Say 'FAIL no expiry page on the rail'; Say 'RESULT expiry fails=1'; exit 1 }
 try{ $page.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
@@ -140,10 +141,10 @@ function SetDays($days){
   $save=FindId $win 'ExpirySaveButton'
   if(-not $save){ DumpUi $win 'the expiry screen carries no save button (ExpirySaveButton)'; return $false }
   try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "WARN could not press save: $($_.Exception.Message)"; return $false }
-  Start-Sleep 2
+  Start-Sleep 3
   return $true
 }
-function Rows(){
+function RowCount(){
   $grid=FindId $win 'ExpiryGrid'
   if(-not $grid){ return -1 }
   try{ return @($grid.FindAll($TS::Children,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::DataItem)))).Count }catch{ return -1 }
@@ -155,24 +156,18 @@ function GridText(){
   return (($all | ForEach-Object { try{ $_.Current.Name }catch{ '' } }) -join ' | ')
 }
 
-# 1. a horizon that reaches the seeded batches: the list must appear, and carry the seeded expiry
 if(-not (SetDays '500')){ Say 'RESULT expiry fails=1'; exit 1 }
-$n = Rows
+$n = RowCount
 $t = GridText
 Shot 'expiry-01-near-expiry'
 Say "INFO rows at 500 days: $n"
 if($n -le 0){ Say 'FAIL the near-expiry list is empty at 500 days, when the seeded batches expire inside it'; $fails++ }
-else{
-  if($t -match '2027'){ Say 'PASS the near-expiry list carries the seeded expiry date' } else { Say "FAIL the near-expiry rows carry no 2027 expiry: $t"; $fails++ }
-}
+elseif($t -match '2027'){ Say 'PASS the near-expiry list carries the seeded expiry date' }
+else{ Say "FAIL the near-expiry rows carry no 2027 expiry: $t"; $fails++ }
 
-# 2. a horizon of one day: nothing expires that soon, so the list must be empty and the screen must say so
 if(-not (SetDays '1')){ Say 'RESULT expiry fails=1'; exit 1 }
-$n2 = Rows
+$n2 = RowCount
 Shot 'expiry-02-one-day'
-$empty=FindId $win 'ExpiryEmptyLabel'
-$emptySaid=$false
-try{ if($empty){ $emptySaid = ($empty.Current.Name -ne '' -or $empty.Current.IsOffscreen -eq $false) } }catch{ }
 Say "INFO rows at 1 day: $n2"
 if($n2 -gt 0){ Say 'FAIL the list still shows rows at a one-day horizon, so the number in the box is not being used'; $fails++ }
 else{ Say 'PASS the list is empty at a one-day horizon' }
