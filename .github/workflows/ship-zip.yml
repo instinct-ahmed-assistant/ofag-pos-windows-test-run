@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Unpack the source this package is built from
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Expand-Archive -Path proof/source.zip -DestinationPath src -Force
+          "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME, source.zip $((Get-FileHash proof/source.zip -Algorithm SHA256).Hash.ToLower())"
       - name: Point the package source at the local feed
         shell: pwsh
         run: |
