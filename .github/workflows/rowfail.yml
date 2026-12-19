@@ -54,7 +54,11 @@ jobs:
           $ErrorActionPreference='Stop'
           $out=Join-Path $env:RUNNER_TEMP 'rowfail'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          dotnet run --project proof\rowfail\rowfail.csproj -c Release -- $out (Join-Path $env:GITHUB_WORKSPACE 'catalog-seed.db') 2>&1 | Tee-Object -FilePath (Join-Path $out 'rowfail.log')
+          # The probe lives outside src/, so it does not inherit src/nuget.config and cannot see the local native package. Restore it against that config
+          # first, then run without restoring again.
+          dotnet restore proof\rowfail\rowfail.csproj --configfile src/nuget.config 2>&1 | Tee-Object -FilePath (Join-Path $out 'rowfail.log')
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the probe could not restore against the local feed'; exit 1 }
+          dotnet run --project proof\rowfail\rowfail.csproj -c Release --no-restore -- $out (Join-Path $env:GITHUB_WORKSPACE 'catalog-seed.db') 2>&1 | Tee-Object -FilePath (Join-Path $out 'rowfail.log') -Append
           if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the probe did not run'; exit 1 }
           $verdict=Get-Content (Join-Path $out 'rowfail.txt') | Where-Object { $_ -like 'VERDICT *' }
           "SOURCE OF RECORD: $verdict"
