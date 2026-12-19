@@ -109,10 +109,25 @@ $unknown='9999999999999'
 # screen: a sales screen that is already there means signed in, anything else means fill the form.
 $fails=0
 Say "INFO exe $Exe"
+# l513p (Main, 09:36): the other drivers tell the build where the state file is, and a build with the harness compiled in then skips the trial banner.
+# This one did not, so it met the banner and stopped on it. It sets the same variable, and it also dismisses the banner by its own OK button if one
+# appears anyway, because an older build has no such hook.
+$env:POS_UI_STATE=Join-Path $OutDir 'state.json'
 $p=Start-Process -FilePath $Exe -PassThru
 $script:proc=$p
 if((WaitWindow $p 90) -ne 'window'){ Say 'FAIL the app did not draw a window'; Say 'RESULT expiry fails=1'; exit 1 }
 Start-Sleep 4
+# dismiss a blocking notice if this build still shows one, by pressing its OK button through automation, and say that it happened
+$rootEl=[System.Windows.Automation.AutomationElement]::RootElement
+$procCond=[System.Windows.Automation.PropertyCondition]::new($AE::ProcessIdProperty,$p.Id)
+foreach($w in @($rootEl.FindAll($TS::Children,$procCond))){
+  try{
+    if($w.Current.Name -eq 'TRIAL'){
+      $ok=$w.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)))
+      if($ok){ $ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO dismissed the trial notice by its own button'; Start-Sleep 2 }
+    }
+  }catch{ }
+}
 $win=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
 
 function Ready(){
