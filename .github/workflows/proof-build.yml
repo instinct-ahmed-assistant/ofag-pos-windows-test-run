@@ -133,7 +133,12 @@ jobs:
           $ev="$env:RUNNER_TEMP/evidence-expiry"; New-Item -ItemType Directory -Force -Path $ev | Out-Null
           try { & ./proof/expiry.ps1 -Exe "$env:EXE" -OutDir $ev 2>&1 | Tee-Object -FilePath "$ev/console.txt" } catch { ($_ | Out-String) | Tee-Object -FilePath "$ev/console.txt" }
           "exit=$LASTEXITCODE" | Out-File "$ev/console.txt" -Append -Encoding utf8
-          if (-not (Test-Path "$ev/expiry.log") -or -not (Select-String -Path "$ev/expiry.log" -Pattern 'RESULT ' -Quiet)) { throw "the driver wrote no RESULT line, so this proof did not run to an answer" }
+          # l513q (Main, 09:43): the driver wrote its log under another file's name, so this guard looked for a file that was never there and the step went
+          # red on a driver that had passed. When it fails now it names what it looked for and what the folder actually holds.
+          if (-not (Test-Path "$ev/expiry.log") -or -not (Select-String -Path "$ev/expiry.log" -Pattern 'RESULT ' -Quiet)) {
+            $held = @(Get-ChildItem $ev -File | ForEach-Object { $_.Name }) -join ', '
+            throw "the expiry driver wrote no RESULT line in expiry.log, so this proof did not run to an answer (the folder holds: $held)"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

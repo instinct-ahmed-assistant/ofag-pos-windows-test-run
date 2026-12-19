@@ -10,7 +10,7 @@ $ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$log=Join-Path $OutDir 'purchase-scan.log'
+$log=Join-Path $OutDir 'expiry.log'
 function Say($m){ $l=('{0:HH:mm:ss} {1}' -f (Get-Date),$m); Add-Content -Path $log -Value $l; Write-Output $l }
 $AE=[System.Windows.Automation.AutomationElement]; $TS=[System.Windows.Automation.TreeScope]
 $fails=0
@@ -188,3 +188,7 @@ if($n2 -gt 0){ Say 'FAIL the list still shows rows at a one-day horizon, so the 
 else{ Say 'PASS the list is empty at a one-day horizon' }
 
 Say "RESULT expiry fails=$fails"
+# l513q (Main, 09:43): the step's status must be the assertions' status. This script used to end without an exit code, and its log carried the wrong
+# file name - it was written to purchase-scan.log - so the step looked for a log that was never there and went red on a driver that had passed. Both
+# are fixed here: the log is the file the step reads, and the exit code is the number of failures.
+exit $fails
