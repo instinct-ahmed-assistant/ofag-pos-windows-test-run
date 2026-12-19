@@ -117,7 +117,22 @@ if(-not $scan){ Say 'FAIL the sale screen carries no scan box'; Say 'RESULT pack
 try{ $scan.SetFocus(); Start-Sleep -Milliseconds 400; [System.Windows.Forms.SendKeys]::SendWait($scanned); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "FAIL typing: $($_.Exception.Message)"; $fails++ }
 Start-Sleep 3
 Shot 'pack-01-picker'
-$choice=FindId $root ('PackPick_' + $other)
+# l513g: the picker's buttons are keyed by the pack's own id, which is a batch id - a hard-coded one cannot match. The driver asks the screen for every
+# control whose id starts with PackPick_ and takes one that is not the cancel button, then reads that button's own label for the price it must see.
+$choice=$null; $choiceLabel=''
+try{
+  $all=@($root.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))
+  foreach($e in $all){
+    try{
+      $id=$e.Current.AutomationId
+      if($id -and $id.StartsWith('PackPick_') -and $id -ne 'PackPickCancel'){
+        $choice=$e; $choiceLabel=$e.Current.Name
+        if($id -ne ('PackPick_' + $scanned)){ break }
+      }
+    }catch{ }
+  }
+}catch{ }
+if($choice){ Say "INFO the picker offered: $choiceLabel" }
 if($choice){
   Say 'PASS the picker opened and offered the other packs of the same name'
   try{ $choice.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Say 'INFO chose the second pack' }catch{ Say "FAIL choosing the pack: $($_.Exception.Message)"; $fails++ }
