@@ -1,10 +1,2 @@
 # l513ao (Main, 13:43): the numeric boxes still to move onto Pharmacy.Core.NumText, one line per file with the exact count of sites left.
-# A file leaves this list when its last site moves. The gate fails on a count that does not match the code, in either direction.
-BusinessToolsWindow.cs	8
-DayReviewWindow.cs	3
-LoyaltyWindow.cs	2
-MainWindow.cs	2
-OpsWindow.cs	5
-PriceTiersWindow.cs	1
-ReportsWindow.cs	1
-StationWindow.cs	3
+# Every site is migrated: this list is empty, and the gate fails on any new one because no file is named here any more.
