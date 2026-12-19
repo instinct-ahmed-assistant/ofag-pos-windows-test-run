@@ -1,0 +1,82 @@
+name: "Row failure: a catalogue row that fails leaves nothing on the shelf"
+on:
+  push:
+    tags:
+      - 'rowfail-*'
+permissions:
+  contents: write
+jobs:
+  prove:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Unpack the source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Expand-Archive -Path proof/source.zip -DestinationPath src -Force
+      - name: Point the package source at the local feed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $cfg = '<configuration><packageSources><add key="local" value="localfeed" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+          Set-Content -Path src/nuget.config -Value $cfg -Encoding utf8
+      - name: Build the native package
+        shell: pwsh
+        working-directory: src
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force -Path localfeed | Out-Null
+          dotnet pack nativemc-src\OneForAllGood.Sqlite3mc.Native.csproj -c Release -o localfeed
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the native package did not build'; exit 1 }
+      - name: Fetch the catalogue seed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='https://raw.githubusercontent.com/instinct-ahmed-assistant/ofag-pos-windows-test-run/c24626b4a30e011dd85760bd5070ed8976a9e7bc/artifacts'
+          $meta=Invoke-RestMethod -Uri "$base/catalog-seed-900.json" -UseBasicParsing
+          $out=Join-Path $env:GITHUB_WORKSPACE 'catalog-seed.db'
+          if(Test-Path $out){ Remove-Item $out -Force }
+          foreach($part in $meta.parts){
+            $f=Join-Path $env:RUNNER_TEMP $part.name
+            Invoke-WebRequest -Uri "$base/$($part.name)" -OutFile $f -UseBasicParsing
+            if((Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $part.sha256){ Write-Host "FAIL part $($part.name) arrived wrong"; exit 1 }
+            $bytes=[System.IO.File]::ReadAllBytes($f); $fs=[System.IO.File]::Open($out,[System.IO.FileMode]::Append); $fs.Write($bytes,0,$bytes.Length); $fs.Close()
+          }
+          if((Get-FileHash $out -Algorithm SHA256).Hash.ToLower() -ne $meta.sha256){ Write-Host 'FAIL the seed did not join correctly'; exit 1 }
+      - name: Run the forced-failure import on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'rowfail'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          dotnet run --project proof\rowfail\rowfail.csproj -c Release -- $out (Join-Path $env:GITHUB_WORKSPACE 'catalog-seed.db') 2>&1 | Tee-Object -FilePath (Join-Path $out 'rowfail.log')
+          if($LASTEXITCODE -ne 0){ Write-Host 'FAIL the probe did not run'; exit 1 }
+          $verdict=Get-Content (Join-Path $out 'rowfail.txt') | Where-Object { $_ -like 'VERDICT *' }
+          "SOURCE OF RECORD: $verdict"
+          if($verdict -ne 'VERDICT PASS'){ Write-Host 'FAIL the shelf does not match the import'; exit 1 }
+      - name: Put the record where it can be read without a token
+        if: always()
+        shell: pwsh
+        run: |
+          $out="evidence/last-rowfail"
+          if(Test-Path $out){ Remove-Item $out -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $src=Join-Path $env:RUNNER_TEMP 'rowfail'
+          if(Test-Path $src){ Get-ChildItem $src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force } }
+          "tag=$env:GITHUB_REF_NAME" | Out-File -FilePath "$out/record.txt" -Encoding utf8
+          Get-ChildItem $out -File | ForEach-Object { "file $($_.Name) $($_.Length)" } | Out-File -FilePath "$out/record.txt" -Append -Encoding utf8
+          git config user.name 'ofag-pos'; git config user.email 'ofag-pos@users.noreply.github.com'
+          git checkout -B evidence-rowfail
+          git add -f $out
+          git commit -m "proof: the row-failure record from run $env:GITHUB_RUN_ID" 2>&1 | Out-Host
+          if($LASTEXITCODE -ne 0){ git commit --allow-empty -m "proof: no changed files" 2>&1 | Out-Host }
+          for($i=1; $i -le 3; $i++){
+            git push --force origin HEAD:refs/heads/evidence-rowfail 2>&1 | Out-Host
+            if($LASTEXITCODE -eq 0){ break }
+            Start-Sleep 5
+          }
