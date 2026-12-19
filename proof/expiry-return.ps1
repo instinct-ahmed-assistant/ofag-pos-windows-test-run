@@ -198,74 +198,24 @@ function SetCell($label,$window,$id,$value){
   return $false
 }
 
-function PurchaseBatch($label){
-  # l513ad (Main, 12:22): the button lives on the inventory page inside its side panel, which is collapsed until its own toggle is pressed. The proven
-  # purchase-scan driver already walks that path; this walks the same one rather than guessing at the button's name.
-  $invPage = Lib-FindId $script:win 'NavPage_InventoryTab'
-  if(-not $invPage){ Lib-DumpUi $script:win $OutDir "[$label] no inventory page on the rail (NavPage_InventoryTab)"; Say "[$label] FAIL there is no inventory page to open"; return $false }
-  try{ $invPage.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-  catch{ try{ $invPage.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not open the inventory page: $($_.Exception.Message)" } }
-  Start-Sleep 3
-  $panelBtn = Lib-FindId $script:win 'InvPanelToggleButton'
-  if(-not $panelBtn){ Lib-DumpUi $script:win $OutDir "[$label] the inventory page carries no side-panel toggle (InvPanelToggleButton)"; Say "[$label] FAIL no side-panel toggle on the inventory page"; return $false }
-  try{
-    $pats=@($panelBtn.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName })
-    if($pats -contains 'TogglePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
-    elseif($pats -contains 'InvokePatternIdentifiers.Pattern'){ $panelBtn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    else{ Say "[$label] FAIL the side-panel toggle supports neither Toggle nor Invoke"; return $false }
-  }catch{ Say "[$label] FAIL could not open the side panel: $($_.Exception.Message)"; return $false }
-  Start-Sleep 1
-  $open=$null; $deadline=(Get-Date).AddSeconds(10)
-  do{ $open = Lib-FindId $script:win 'DraftReceiveOpenButton'; if(-not $open){ Start-Sleep -Milliseconds 400 } }while(-not $open -and (Get-Date) -lt $deadline)
-  if(-not $open){ Lib-DumpUi $script:win $OutDir "[$label] the side panel carries no receive button (DraftReceiveOpenButton)"; Say "[$label] FAIL no draft-receive button on the inventory page"; return $false }
-  try{ $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL could not press the receive button: $($_.Exception.Message)"; return $false }
-  $rw = WaitWindow '*مسودة استلام*' 20
-  if(-not $rw){ Lib-DumpUi $script:win $OutDir "[$label] the receive window did not appear"; Say "[$label] FAIL the receive window did not appear"; return $false }
-  Say "[$label] PASS the receive window is open"
-
-  $sup = Lib-FindId $rw 'DraftSupplier'
-  if(-not $sup){ Lib-DumpUi $rw $OutDir "[$label] the receive window has no supplier box (DraftSupplier)"; Say "[$label] FAIL the supplier box is not on the receive window"; return $false }
-  if(-not (Lib-SetField $OutDir $sup "[$label] the supplier box" $script:testSupplier)){ return $false }
-
-  $scan = Lib-FindId $rw 'DraftScanBarcode'
-  if(-not $scan){ Lib-DumpUi $rw $OutDir "[$label] the receive window has no scan box (DraftScanBarcode)"; Say "[$label] FAIL the scan box is not on the receive window"; return $false }
-  if(-not (Lib-SetField $OutDir $scan "[$label] the receive scan box" $script:testBarcode)){ return $false }
-  try{ $scan.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "[$label] FAIL could not press Enter in the scan box: $($_.Exception.Message)"; return $false }
-  Start-Sleep 3
-  $rows = @(Lib-FindId $rw 'DraftGrid')
-  if($rows.Count -eq 0){ Lib-DumpUi $rw $OutDir "[$label] the receive window has no line grid (DraftGrid)"; Say "[$label] FAIL the line grid is not on the receive window"; return $false }
-
-  $ok = $true
-  if(-not (SetCell $label $rw 'DraftCellQty' ([string]$script:testUnits))){ $ok = $false }
-  if(-not (SetCell $label $rw 'DraftCellNet' $script:testNet)){ $ok = $false }
-  if(-not (SetCell $label $rw 'DraftCellLot' $script:testLot)){ $ok = $false }
-  if(-not (SetCell $label $rw 'DraftCellExpiry' $script:testExpiry)){ $ok = $false }
-  if(-not $ok){ Lib-DumpUi $rw $OutDir "[$label] the line could not be filled"; return $false }
-
-  $save = Lib-FindId $rw 'DraftSave'
-  if(-not $save){ Lib-DumpUi $rw $OutDir "[$label] the receive window has no save button (DraftSave)"; Say "[$label] FAIL the save button is not on the receive window"; return $false }
-  $enabled = $true
-  try{ $enabled = $save.Current.IsEnabled }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
-  if(-not $enabled){
-    Lib-DumpUi $rw $OutDir "[$label] the save button is there and disabled"
-    Say "[$label] FAIL the save button is disabled, so the line was not accepted"
-    return $false
-  }
-  try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL the save button is there and enabled but could not be pressed: $($_.Exception.Message)"; return $false }
-
-  # the confirmation is answered by id, and if it never appears the driver says so instead of waiting for a timeout
-  $confirm = WaitWindow 'تأكيد الاستلام' 15
-  if(-not $confirm){ Lib-DumpUi $rw $OutDir "[$label] pressing save produced no confirmation window"; Say "[$label] FAIL pressing save produced no confirmation window"; return $false }
-  $yes = Lib-FindId $confirm 'ConfirmYesButton'
-  if(-not $yes){ Lib-DumpUi $confirm $OutDir "[$label] the confirmation has no yes button (ConfirmYesButton)"; Say "[$label] FAIL the confirmation has no ConfirmYesButton"; return $false }
-  Say "[$label] PASS the confirmation appeared and carries ConfirmYesButton"
-  try{ $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL could not press yes: $($_.Exception.Message)"; return $false }
-  Start-Sleep 4
-
-  try{ $rw.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }catch{ Say "[$label] WARN the receive window would not close: $($_.Exception.Message)" }
+function CorePurchase($label){
+  # l513ai (Main, 12:49): the receive window's line grid cannot be driven by UI Automation, so the purchase this proof needs is created through the call
+  # the window itself makes when it saves - Receive, through the same core the draft window uses - and the report says so rather than implying the window
+  # was typed into.
+  $out = Join-Path $OutDir 'purchase-selftest.txt'
+  if(Test-Path $out){ Remove-Item $out -Force }
+  $costMinor = [string][int]($script:costPerUnit * 100)
+  $argLine = '--purchase-selftest "' + $script:testBarcode + '" "' + $script:testLot + '" "' + $script:testExpiry + '" "' + [string]$script:testUnits + '" "' + $costMinor + '" "' + $script:testSupplier + '" "owner" "Trial-123456" "' + $out + '"'
+  Say ("[$label] INFO the purchase hook is run with " + $argLine.Replace('Trial-123456','(the trial owner password)'))
+  $proc = $null
+  try{ $proc = Start-Process -FilePath $Exe -ArgumentList $argLine -PassThru -Wait }catch{ Say "[$label] FAIL could not run the purchase hook: $($_.Exception.Message)"; return $false }
   Start-Sleep 2
-  if(-not (OpenExpiry $label)){ Say "[$label] FAIL could not return to the expiry page after the purchase"; return $false }
-  return $true
+  if(-not (Test-Path $out)){ Say ("[$label] FAIL the purchase hook wrote no answer (exit " + $proc.ExitCode + ")"); return $false }
+  $txt = (Get-Content $out -Raw).Trim()
+  Say ("[$label] INFO the purchase hook said: " + $txt)
+  if($txt -like 'ok *'){ Say "[$label] PASS the purchase was recorded through the program's own core call"; return $true }
+  Say "[$label] FAIL the purchase hook refused: $txt"
+  return $false
 }
 
 function RowsOf($window,$iName,$iExp,$iUnits,$iLot){
@@ -365,6 +315,9 @@ function SuppliersReturned($label){
 }
 
 function FullPass($label){
+  if(-not (CorePurchase $label)){
+    Say "[$label] FAIL there is no purchase for this pass, so the returns cannot be proved"; $script:fails++; return
+  }
   $till = Lib-StartTill $Exe $OutDir
   if(-not $till){ Say "[$label] FAIL the till did not start"; $script:fails++; return }
   $script:win = $till.Win
@@ -428,14 +381,7 @@ function FullPass($label){
   elseif($same.Units -ne $target.Units){ Say ("[$label] FAIL the refused row now shows " + $same.Units + " units, not " + $target.Units + ", so the refusal moved the stock"); $script:fails++ }
   else{ Say ("[$label] PASS the refusal moved nothing: the row still shows " + $target.Units + " units") }
 
-  # --- the purchase, through the program's own receive window
-  if(-not (PurchaseBatch $label)){
-    Say "[$label] FAIL the purchase could not be recorded, so the returns cannot be proved in this pass"
-    $script:fails++
-    Lib-Shot $p $OutDir "expiry-return-$label"
-    Lib-StopTill $p $OutDir | Out-Null
-    return
-  }
+  # --- the purchased batch, which the core call put there before the till started
   $refresh = Lib-FindId $script:win 'ExpiryRefreshButton'
   if($refresh){ try{ $refresh.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not refresh the list: $($_.Exception.Message)" } }
   Start-Sleep 4
@@ -513,6 +459,8 @@ function FullPass($label){
 # l513ac (Main, 12:15): the display is not enumerated at all in this session, so a mode can neither be listed nor set nor read back. The wide layout is
 # therefore not proved by this run, and nothing here is labelled wide. What would prove it: a runner image whose session reports a display, a virtual
 # display installed in the image, or a till of his - where the first report back is the widest proof available for free.
+Say 'GAP the receive window line grid was not driven: four cells, three double-clicks each, none entered edit mode, so the purchase for this proof is created through the program core call instead'
+
 $modes = @(Lib-DisplayModes)
 $now = Lib-CurrentMode
 Say ("INFO the display reports " + $now.W + "x" + $now.H + " and lists " + $modes.Count + " mode(s), so no mode can be set or read back from this session")
