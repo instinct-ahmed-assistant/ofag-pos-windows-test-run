@@ -1,0 +1,66 @@
+name: "Publish the package alone: the download link serves it, and no manifest is claimed"
+
+# l513m (Main, 06:31): the signed manifest is a separate line that must not block the download. This publishes the package a till installs, with the
+# notes a person reads, and it publishes nothing else. It refuses to publish bytes whose hash does not match the carrier's own ship-info.txt, so the
+# release can never be a different file from the one the build recorded.
+on:
+  push:
+    tags:
+      - 'ziponly-*'
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Read the carrier branch this tag names
+        run: |
+          set -e
+          NAME="${GITHUB_REF_NAME#ziponly-}"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          BR="origin/artifacts/$NAME"
+          if ! git rev-parse --verify "$BR" >/dev/null 2>&1; then echo "FAIL there is no branch $BR, so there is nothing to publish"; exit 1; fi
+          git checkout --detach "$BR"
+          ls -l artifacts/
+      - name: Check the package against the record the build wrote
+        run: |
+          set -e
+          Z=artifacts/POS-TRIAL-win-x64.zip; I=artifacts/ship-info.txt; N=artifacts/release-notes.md
+          for f in "$Z" "$I" "$N"; do
+            if [ ! -f "$f" ]; then echo "FAIL $f is missing from the carrier branch"; exit 1; fi
+          done
+          ZSHA=$(sha256sum "$Z" | cut -d' ' -f1)
+          ZSIZE=$(stat -c%s "$Z")
+          RSHA=$(grep '^zip_sha256=' "$I" | cut -d= -f2)
+          RSIZE=$(grep '^zip_size=' "$I" | cut -d= -f2)
+          VER=$(grep '^version=' "$I" | cut -d= -f2)
+          echo "SOURCE OF RECORD: zip $ZSHA $ZSIZE bytes; the build recorded $RSHA $RSIZE bytes version $VER"
+          if [ "$ZSHA" != "$RSHA" ]; then echo "FAIL the zip is $ZSHA and the build recorded $RSHA"; exit 1; fi
+          if [ "$ZSIZE" != "$RSIZE" ]; then echo "FAIL the zip is $ZSIZE bytes and the build recorded $RSIZE"; exit 1; fi
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "ZSHA=$ZSHA" >> "$GITHUB_ENV"
+      - name: Publish the release with the run's own token
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          # Not a pre-release: releases/latest is what the download link resolves to, and this build is the one he installs today.
+          gh release create "$NAME" artifacts/POS-TRIAL-win-x64.zip \
+            --repo "$GITHUB_REPOSITORY" --title "$NAME" --notes-file artifacts/release-notes.md --latest
+          echo "SOURCE OF RECORD: published $NAME with the package alone, no manifest"
+      - name: Read it back from the API, not from the upload's exit code
+        run: |
+          set -e
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          TAG=$(python3 -c "import json;print(json.load(open('latest.json'))['tag_name'])")
+          URL=$(python3 -c "import json;d=json.load(open('latest.json'));print([a['browser_download_url'] for a in d['assets'] if a['name']=='POS-TRIAL-win-x64.zip'][0])")
+          echo "SOURCE OF RECORD: latest is $TAG, the package is at $URL"
+          test "$TAG" = "$NAME"
+          curl -sSL "$URL" -o check.zip
+          GOT=$(sha256sum check.zip | cut -d' ' -f1)
+          echo "SOURCE OF RECORD: the fixed link serves $GOT $((stat -c%s check.zip)) bytes, version $VER"
+          test "$GOT" = "$ZSHA"
