@@ -157,8 +157,23 @@ function SetCell($label,$window,$id,$value){
     Start-Sleep -Milliseconds 200
     try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
+    # l513ah (Main, 12:49): before clicking, ask the desktop what is under that point, and after clicking ask what has keyboard focus. Those two lines say
+    # whether the coordinates are in the wrong space and whether the grid ever got focus, which is the difference between a click that misses and a click
+    # the grid never saw.
+    try{
+      $r = $cell.Current.BoundingRectangle
+      $px = [int]($r.X + $r.Width / 2); $py = [int]($r.Y + $r.Height / 2)
+      $under = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($px,$py))
+      if($under){ Say ("[$label] INFO under the point " + $px + "," + $py + " is " + $under.Current.ControlType.ProgrammaticName + " id='" + $under.Current.AutomationId + "' name='" + $under.Current.Name + "'") }
+      else{ Say ("[$label] INFO nothing is under the point " + $px + "," + $py) }
+    }catch{ Say ("[$label] WARN could not read what is under the point: " + $_.Exception.Message) }
     $null = Lib-Click $OutDir $cell ("the cell '$id'") $true
     Start-Sleep -Milliseconds 500
+    try{
+      $gridEl = Lib-FindId $window 'DraftGrid'
+      $gridFocus = if($gridEl){ $gridEl.Current.HasKeyboardFocus } else { 'no grid' }
+      Say ("[$label] INFO after the click: grid focus=" + $gridFocus + " cell focus=" + $cell.Current.HasKeyboardFocus + " cell focused=" + $cell.Current.IsKeyboardFocusable)
+    }catch{ Say ("[$label] WARN could not read the focus state: " + $_.Exception.Message) }
     try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
     if($editor){ break }
     try{ [System.Windows.Forms.SendKeys]::SendWait('{F2}') }catch{ Say "[$label] WARN could not press F2 on '$id': $($_.Exception.Message)" }
