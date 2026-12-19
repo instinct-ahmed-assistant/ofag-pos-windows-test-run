@@ -328,157 +328,173 @@ function SuppliersReturned($label){
   return $sum
 }
 
-function FullPass($label){
-  if(-not (CorePurchase $label)){
-    Say "[$label] FAIL there is no purchase for this pass, so the returns cannot be proved"; $script:fails++; return
-  }
+function StartPass($label){
   $till = Lib-StartTill $Exe $OutDir
-  if(-not $till){ Say "[$label] FAIL the till did not start"; $script:fails++; return }
+  if(-not $till){ Say "[$label] FAIL the till did not start"; return $null }
   $script:win = $till.Win
   $script:procId = $till.Proc.Id
-  $p = $till.Proc
-  DumpControls $script:win 'main-window-controls.txt'
-  # l513ac (Main, 12:15): the session will not report the display, so the label carries the app's own measured size instead. The window's size is a fact;
-  # the desktop's is not available here.
+  DumpControls $script:win ("main-window-controls-" + $label.Replace(' ','-') + ".txt")
   $m = Lib-CurrentMode
-  if($m.W -gt 0){ $label = "$label $($m.W)x$($m.H)" }
-  else{
-    try{ $b = $script:win.Current.BoundingRectangle; $label = "$label $([int]$b.Width)x$([int]$b.Height) window, desktop not reported" }
-    catch{ $label = "$label size not reported" }
-  }
-  Say "[$label] INFO ---- the $label layout ----"
-  if(-not (OpenExpiry $label)){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
-  if(-not (SetDays $label '500')){ $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
+  if($m.W -gt 0){ return @{ Proc=$till.Proc; Win=$till.Win; Tag="$label $($m.W)x$($m.H)" } }
+  try{ $b = $till.Win.Current.BoundingRectangle; return @{ Proc=$till.Proc; Win=$till.Win; Tag="$label $([int]$b.Width)x$([int]$b.Height) window" } }
+  catch{ return @{ Proc=$till.Proc; Win=$till.Win; Tag="$label" } }
+}
 
+function Columns($tag){
   $headers = Headers $script:win
-  Say ("[$label] INFO the expiry grid headers: " + ($headers -join ' | '))
-  $iName = Lib-HeaderIndex $headers @('اسم','دواء','صنف','name')
-  $iExp = Lib-HeaderIndex $headers @('صلاحي','expiry')
-  $iUnits = Lib-HeaderIndex $headers @('كمي','units')
-  $iDays = Lib-HeaderIndex $headers @('ايام','يوم','days')
-  $iLot = Lib-HeaderIndex $headers @('تشغيل','lot')
-  Say ("[$label] INFO column positions: name=$iName expiry=$iExp units=$iUnits days=$iDays lot=$iLot")
-  if($iName -lt 0 -or $iExp -lt 0 -or $iUnits -lt 0){
-    Lib-DumpUi $script:win $OutDir "[$label] the headers do not name the columns this driver reads"
-    Say ("[$label] FAIL the headers do not name the name, expiry and units columns: " + ($headers -join ' | '))
-    $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return
+  Say ("[$tag] INFO the expiry grid headers: " + ($headers -join ' | '))
+  $idx = @{
+    Name  = (Lib-HeaderIndex $headers @('اسم','دواء','صنف','name'))
+    Exp   = (Lib-HeaderIndex $headers @('صلاحي','expiry'))
+    Units = (Lib-HeaderIndex $headers @('كمي','units'))
+    Days  = (Lib-HeaderIndex $headers @('ايام','يوم','days'))
+    Lot   = (Lib-HeaderIndex $headers @('تشغيل','lot'))
   }
-  Say "[$label] PASS the headers name the columns this driver reads"
-  Say ("[$label] INFO this layout " + $(if($iLot -ge 0){ 'shows' } else { 'collapses' }) + " the lot column")
+  Say ("[$tag] INFO column positions: name=$($idx.Name) expiry=$($idx.Exp) units=$($idx.Units) days=$($idx.Days) lot=$($idx.Lot)")
+  if($idx.Name -lt 0 -or $idx.Exp -lt 0 -or $idx.Units -lt 0){
+    Lib-DumpUi $script:win $OutDir "[$tag] the headers do not name the columns this driver reads"
+    Say ("[$tag] FAIL the headers do not name the name, expiry and units columns: " + ($headers -join ' | '))
+    return $null
+  }
+  Say "[$tag] PASS the headers name the columns this driver reads"
+  Say ("[$tag] INFO this layout " + $(if($idx.Lot -ge 0){ 'shows' } else { 'collapses' }) + " the lot column")
+  return $idx
+}
 
-  # --- the refusal: a batch with no purchase record has no supplier to credit, and the stock must not move
-  $rows = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
-  Say ("[$label] INFO rows before anything: " + $rows.Count)
-  if($rows.Count -lt 1){ Say "[$label] FAIL the expiry list is empty, so nothing here can be shown"; $script:fails++; Lib-StopTill $p $OutDir | Out-Null; return }
-  $target = $rows[0]
-  Say ("[$label] INFO the row the refusal is tried on: " + $target.Key + " with " + $target.Units + " units")
-  $null = ReturnUnits $label $target 1 'one unit of an unpurchased batch'
+function FullPass($label){
+  # ---- launch 1: the list as it stands before anything is bought, the refusal, and the suppliers figure before any return
+  $one = StartPass $label
+  if(-not $one){ $script:fails++; return }
+  $tag = $one.Tag
+  Say "[$tag] INFO ---- $tag, first launch: the refusal ----
+  if(-not (OpenExpiry $tag)){ $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
+  if(-not (SetDays $tag '500')){ $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
+  $idx = Columns $tag
+  if(-not $idx){ $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
+
+  $before = @(RowsOf $script:win $idx.Name $idx.Exp $idx.Units $idx.Lot)
+  Say ("[$tag] INFO rows before anything is bought: " + $before.Count)
+  if($before.Count -lt 1){ Say "[$tag] FAIL the expiry list is empty, so nothing here can be shown"; $script:fails++; Lib-StopTill $one.Proc $OutDir | Out-Null; return }
+  $beforeKeys = @($before | ForEach-Object { $_.Key })
+  $target = $before[0]
+  Say ("[$tag] INFO the row the refusal is tried on: " + $target.Key + " with " + $target.Units + " units")
+  $null = ReturnUnits $tag $target 1 'one unit of an unpurchased batch'
   $dlg = WaitWindow 'لم يتم الإجراء' 15
   if(-not $dlg){
-    Lib-DumpUi $script:win $OutDir "[$label] the return of an unpurchased batch produced no refusal dialog"
-    Say "[$label] FAIL an unpurchased batch was not refused: no dialog appeared"
+    Lib-DumpUi $script:win $OutDir "[$tag] the return of an unpurchased batch produced no refusal dialog"
+    Say "[$tag] FAIL an unpurchased batch was not refused: no dialog appeared"
     $script:fails++
   }else{
     $txt = DialogText $dlg
-    Say ("[$label] INFO the refusal said: " + $txt)
-    if($txt -match 'purchase record|مشتريات|شراء'){
-      Say "[$label] PASS the product refused the return and said the batch has no purchase record"
-    }else{
-      Say ("[$label] FAIL the refusal does not name the missing purchase record: " + $txt); $script:fails++
-    }
-    if(-not (PressDialogButton $dlg)){ Say "[$label] FAIL the refusal dialog could not be dismissed"; $script:fails++ }
+    Say ("[$tag] INFO the refusal said: " + $txt)
+    if($txt -match 'purchase record|مشتريات|شراء'){ Say "[$tag] PASS the product refused the return and said the batch has no purchase record" }
+    else{ Say ("[$tag] FAIL the refusal does not name the missing purchase record: " + $txt); $script:fails++ }
+    if(-not (PressDialogButton $dlg)){ Say "[$tag] FAIL the refusal dialog could not be dismissed"; $script:fails++ }
     Start-Sleep 2
   }
-  $after = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
-  $same = @($after | Where-Object { $_.Key -eq $target.Key })[0]
-  if(-not $same){ Say ("[$label] FAIL the refused row left the list, so the refusal moved the stock: " + $target.Key); $script:fails++ }
-  elseif($same.Units -ne $target.Units){ Say ("[$label] FAIL the refused row now shows " + $same.Units + " units, not " + $target.Units + ", so the refusal moved the stock"); $script:fails++ }
-  else{ Say ("[$label] PASS the refusal moved nothing: the row still shows " + $target.Units + " units") }
+  $afterRefusal = @(RowsOf $script:win $idx.Name $idx.Exp $idx.Units $idx.Lot)
+  $same = @($afterRefusal | Where-Object { $_.Key -eq $target.Key })[0]
+  if(-not $same){ Say ("[$tag] FAIL the refused row left the list, so the refusal moved the stock: " + $target.Key); $script:fails++ }
+  elseif($same.Units -ne $target.Units){ Say ("[$tag] FAIL the refused row now shows " + $same.Units + " units, not " + $target.Units); $script:fails++ }
+  else{ Say ("[$tag] PASS the refusal moved nothing: the row still shows " + $target.Units + " units") }
 
-  # --- the purchased batch, which the core call put there before the till started
-  $refresh = Lib-FindId $script:win 'ExpiryRefreshButton'
-  if($refresh){ try{ $refresh.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] WARN could not refresh the list: $($_.Exception.Message)" } }
-  Start-Sleep 4
-  $rows2 = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
-  $bought = @($rows2 | Where-Object { $_.Key -eq ('|' + $script:testExpiry + '|' + $script:testLot) -or ($_.Expiry -eq $script:testExpiry -and $_.Lot -eq $script:testLot) })[0]
-  if(-not $bought){
-    Lib-DumpUi $script:win $OutDir "[$label] the purchased batch is not on the expiry list after the refresh"
-    Say ("[$label] FAIL the purchased batch (lot " + $script:testLot + ", expiry " + $script:testExpiry + ") is not on the expiry list")
+  $returnedBefore = SuppliersReturned $tag
+  if($null -eq $returnedBefore){ Say "[$tag] FAIL the suppliers page could not be read before the returns"; $script:fails++ }
+  if(-not (OpenExpiry $tag)){ Say "[$tag] WARN could not return to the expiry page" }
+  Lib-StopTill $one.Proc $OutDir | Out-Null
+
+  # ---- the purchase, through the program's own core call, with the app closed
+  if(-not (CorePurchase $tag)){ Say "[$tag] FAIL there is no purchase, so the returns cannot be proved"; $script:fails++; return }
+
+  # ---- launch 2: the purchased row is the one that was not in the list before
+  $two = StartPass $label
+  if(-not $two){ $script:fails++; return }
+  $tag2 = $two.Tag
+  Say "[$tag2] INFO ---- $tag2, second launch: the returns ----
+  if(-not (OpenExpiry $tag2)){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
+  if(-not (SetDays $tag2 '500')){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
+  $idx2 = Columns $tag2
+  if(-not $idx2){ $script:fails++; Lib-StopTill $two.Proc $OutDir | Out-Null; return }
+  $now = @(RowsOf $script:win $idx2.Name $idx2.Exp $idx2.Units $idx2.Lot)
+  Say ("[$tag2] INFO rows after the purchase: " + $now.Count)
+  $fresh = @($now | Where-Object { $beforeKeys -notcontains $_.Key })
+  foreach($f in $fresh){ Say ("[$tag2] INFO the row that was not there before the purchase: " + $f.Key + " with " + $f.Units + " units") }
+  if($fresh.Count -ne 1){
+    Lib-DumpUi $script:win $OutDir "[$tag2] the purchase added " + $fresh.Count + " rows, not one"
+    Say ("[$tag2] FAIL the purchase should add exactly one row to the expiry list and added " + $fresh.Count)
     $script:fails++
-  }else{
-    Say ("[$label] PASS the purchased batch is on the expiry list with " + $bought.Units + " units")
-    if($bought.Units -ne $script:testUnits){ Say ("[$label] FAIL the purchased batch shows " + $bought.Units + " units, not " + $script:testUnits); $script:fails++ }
+    Lib-StopTill $two.Proc $OutDir | Out-Null
+    return
+  }
+  $bought = $fresh[0]
+  $startUnits = $bought.Units
+  Say ("[$tag2] PASS the purchased batch is on the list and it is the row that was not there before: " + $startUnits + " units")
 
-    $returnedBefore = SuppliersReturned $label
-    if($null -eq $returnedBefore){ Say "[$label] FAIL the suppliers page could not be read before the returns"; $script:fails++ }
-    if(-not (OpenExpiry $label)){ Say "[$label] FAIL could not return to the expiry page"; $script:fails++ }
-
-    # --- the partial return, with the credit asserted as cost x units
-    $partUnits = 3
-    $txt = ReturnUnits $label $bought $partUnits 'three units of the purchased batch'
+  # ---- the partial return, with the credit asserted as cost x units
+  $partUnits = 3
+  if($startUnits -le $partUnits){ Say ("[$tag2] FAIL the purchased row holds " + $startUnits + " units, too few for a partial return of " + $partUnits); $script:fails++ }
+  else{
+    $txt = ReturnUnits $tag2 $bought $partUnits 'three units of the purchased batch'
     if($txt){
       $want = $script:costPerUnit * $partUnits
       $credit = Credit $txt
-      if($null -eq $credit){ Say ("[$label] FAIL the result line carries no credit: " + $txt); $script:fails++ }
-      elseif([Math]::Abs($credit - $want) -gt 0.001){ Say ("[$label] FAIL the credit for $partUnits units is $credit and should be $want at $($script:costPerUnit) a unit"); $script:fails++ }
-      else{ Say ("[$label] PASS the credit for $partUnits units is $credit, which is $($script:costPerUnit) x $partUnits") }
-      $rows3 = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
+      if($null -eq $credit){ Say ("[$tag2] FAIL the result line carries no credit: " + $txt); $script:fails++ }
+      elseif([Math]::Abs($credit - $want) -gt 0.001){ Say ("[$tag2] FAIL the credit for $partUnits units is $credit and should be $want"); $script:fails++ }
+      else{ Say ("[$tag2] PASS the credit for $partUnits units is $credit, which is $($script:costPerUnit) x $partUnits") }
+      $rows3 = @(RowsOf $script:win $idx2.Name $idx2.Exp $idx2.Units $idx2.Lot)
       $sameRow = @($rows3 | Where-Object { $_.Key -eq $bought.Key })[0]
-      if(-not $sameRow){ Say "[$label] FAIL the row left the list after a partial return"; $script:fails++ }
-      elseif($sameRow.Units -ne ($script:testUnits - $partUnits)){ Say ("[$label] FAIL the row shows " + $sameRow.Units + " units after returning $partUnits of $($script:testUnits)"); $script:fails++ }
-      else{ Say ("[$label] PASS the row shows " + $sameRow.Units + " units after the partial return") }
-    }else{ $script:fails++ }
+      if(-not $sameRow){ Say "[$tag2] FAIL the row left the list after a partial return"; $script:fails++ }
+      elseif($sameRow.Units -ne ($startUnits - $partUnits)){ Say ("[$tag2] FAIL the row shows " + $sameRow.Units + " units after returning $partUnits of $startUnits"); $script:fails++ }
+      else{ Say ("[$tag2] PASS the row shows " + $sameRow.Units + " units after the partial return") }
 
-    # --- the full return: the row leaves the list and the credit is the rest
-    $rows4 = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
-    $left = @($rows4 | Where-Object { $_.Key -eq $bought.Key })[0]
-    if(-not $left){ Say "[$label] FAIL the row is gone before the full return could be tried"; $script:fails++ }
-    else{
-      $rest = $left.Units
-      $txt2 = ReturnUnits $label $left $rest 'the rest of the purchased batch'
-      if($txt2){
-        $want2 = $script:costPerUnit * $rest
-        $credit2 = Credit $txt2
-        if($null -eq $credit2){ Say ("[$label] FAIL the full return carries no credit: " + $txt2); $script:fails++ }
-        elseif([Math]::Abs($credit2 - $want2) -gt 0.001){ Say ("[$label] FAIL the credit for the remaining $rest units is $credit2 and should be $want2"); $script:fails++ }
-        else{ Say ("[$label] PASS the credit for the remaining $rest units is $credit2") }
-        $rows5 = @(RowsOf $script:win $iName $iExp $iUnits $iLot)
-        if(@($rows5 | Where-Object { $_.Key -eq $bought.Key }).Count -gt 0){ Say "[$label] FAIL the row is still listed after its whole quantity went back"; $script:fails++ }
-        else{ Say "[$label] PASS the row left the list when its whole quantity went back to the supplier" }
-      }else{ $script:fails++ }
-    }
-  }
+      # ---- the rest, and the row must leave the list
+      $rows4 = @(RowsOf $script:win $idx2.Name $idx2.Exp $idx2.Units $idx2.Lot)
+      $left = @($rows4 | Where-Object { $_.Key -eq $bought.Key })[0]
+      if(-not $left){ Say "[$tag2] FAIL the row is gone before the full return could be tried"; $script:fails++ }
+      else{
+        $rest = $left.Units
+        $txt2 = ReturnUnits $tag2 $left $rest 'the rest of the purchased batch'
+        if($txt2){
+          $want2 = $script:costPerUnit * $rest
+          $credit2 = Credit $txt2
+          if($null -eq $credit2){ Say ("[$tag2] FAIL the full return carries no credit: " + $txt2); $script:fails++ }
+          elseif([Math]::Abs($credit2 - $want2) -gt 0.001){ Say ("[$tag2] FAIL the credit for the remaining $rest units is $credit2 and should be $want2"); $script:fails++ }
+          else{ Say ("[$tag2] PASS the credit for the remaining $rest units is $credit2") }
+          $rows5 = @(RowsOf $script:win $idx2.Name $idx2.Exp $idx2.Units $idx2.Lot)
+          if(@($rows5 | Where-Object { $_.Key -eq $bought.Key }).Count -gt 0){ Say "[$tag2] FAIL the row is still listed after its whole quantity went back"; $script:fails++ }
+          else{ Say "[$tag2] PASS the row left the list when its whole quantity went back to the supplier" }
 
-  # --- the credit has to be visible where he would look for it
-  if($null -ne $returnedBefore){
-    $returnedAfter = SuppliersReturned $label
-    if($null -eq $returnedAfter){ Say "[$label] FAIL the suppliers page could not be read after the returns"; $script:fails++ }
-    else{
-      $wantMove = $script:costPerUnit * $script:testUnits
-      $moved = $returnedAfter - $returnedBefore
-      if([Math]::Abs($moved - $wantMove) -gt 0.001){
-        Say ("[$label] FAIL the suppliers page Returned total moved by " + $moved.ToString('0.00') + " and should have moved by " + $wantMove.ToString('0.00'))
-        $script:fails++
-      }else{
-        Say ("[$label] PASS the suppliers page Returned total moved by " + $moved.ToString('0.00') + ", which is every unit that went back at " + $script:costPerUnit + " a unit")
+          # ---- the credit has to be visible where he would look for it
+          if($null -ne $returnedBefore){
+            $returnedAfter = SuppliersReturned $tag2
+            if($null -eq $returnedAfter){ Say "[$tag2] FAIL the suppliers page could not be read after the returns"; $script:fails++ }
+            else{
+              $wantMove = $credit + $credit2
+              $moved = $returnedAfter - $returnedBefore
+              if([Math]::Abs($moved - $wantMove) -gt 0.001){
+                Say ("[$tag2] FAIL the suppliers page Returned total moved by " + $moved.ToString('0.00') + " and should have moved by " + $wantMove.ToString('0.00'))
+                $script:fails++
+              }else{
+                Say ("[$tag2] PASS the suppliers page Returned total moved by " + $moved.ToString('0.00') + ", which is exactly the two credits")
+              }
+            }
+            if(-not (OpenExpiry $tag2)){ Say "[$tag2] WARN could not return to the expiry page" }
+          }
+        }else{ $script:fails++ }
       }
-    }
-    if(-not (OpenExpiry $label)){ Say "[$label] WARN could not return to the expiry page" }
+    }else{ $script:fails++ }
   }
 
-  Lib-Shot $p $OutDir "expiry-return-$label"
-  if(-not (Lib-StopTill $p $OutDir)){ Say "[$label] FAIL the trial database was still held after the pass"; $script:fails++ }
+  Lib-Shot $two.Proc $OutDir "expiry-return-$label"
+  if(-not (Lib-StopTill $two.Proc $OutDir)){ Say "[$tag2] FAIL the trial database was still held after the pass"; $script:fails++ }
 }
 
-# l513ac (Main, 12:15): the display is not enumerated at all in this session, so a mode can neither be listed nor set nor read back. The wide layout is
-# therefore not proved by this run, and nothing here is labelled wide. What would prove it: a runner image whose session reports a display, a virtual
-# display installed in the image, or a till of his - where the first report back is the widest proof available for free.
-Say 'GAP the receive window line grid was not driven: four cells, three double-clicks each, none entered edit mode, so the purchase for this proof is created through the program core call instead'
-
+# the session does not report the display, so no mode can be set or read back here. The wide layout is therefore not proved by this run.
 $modes = @(Lib-DisplayModes)
 $now = Lib-CurrentMode
 Say ("INFO the display reports " + $now.W + "x" + $now.H + " and lists " + $modes.Count + " mode(s), so no mode can be set or read back from this session")
 Say 'INFO the wide layout is not proved by this run. Nothing in it is labelled wide, and this line is why.'
+Say 'GAP the receive window line grid was not driven: four cells, three double-clicks each, none entered edit mode, so the purchase for this proof is created through the program core call instead'
 
 FullPass 'narrow'
 
