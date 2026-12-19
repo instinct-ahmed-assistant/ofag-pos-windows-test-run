@@ -27,6 +27,7 @@ jobs:
         run: |
           dotnet --list-sdks
           "SOURCE OF RECORD: tag $env:GITHUB_REF_NAME, source.zip $((Get-FileHash proof/source.zip -Algorithm SHA256).Hash.ToLower())"
+          if(Test-Path 'proof/source-commit.txt'){ "SOURCE OF RECORD: product commit $((Get-Content 'proof/source-commit.txt' -Raw).Trim())" }
       - name: Unpack the source
         shell: pwsh
         run: |

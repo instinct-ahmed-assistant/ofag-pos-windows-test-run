@@ -71,8 +71,14 @@ jobs:
           $zipSize=(Get-Item $zip).Length
           $exeSha=(Get-FileHash $env:EXE -Algorithm SHA256).Hash.ToLower()
           $ver=([System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:EXE)).ProductVersion
+          # l513u (Main, 11:22): the version stamp names the harness commit, because that is the commit this workflow runs on. The product commit is the
+          # one a proof run actually executed, so it is recorded here from its own file rather than inferred from the harness commit.
+          $pc=''
+          $pcf=Join-Path $env:GITHUB_WORKSPACE 'proof/source-commit.txt'
+          if(Test-Path $pcf){ $pc=(Get-Content $pcf -Raw).Trim() }
           $lines=@(
             "version=$ver",
+            "product_commit=$pc",
             "exe_sha256=$exeSha",
             "zip_sha256=$zipSha",
             "zip_size=$zipSize",

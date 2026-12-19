@@ -65,12 +65,21 @@ jobs:
       - name: Read it back from the API, not from the upload's exit code
         run: |
           set -e
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
-          TAG=$(python3 -c "import json;print(json.load(open('latest.json'))['tag_name'])")
+          # l513u (Main, 11:22): the release exists a moment before releases/latest names it, so this waits for the name rather than failing on the lag.
+          # The previous form also died on a malformed arithmetic expansion ($((stat -c%s ...)) instead of $(stat -c%s ...)) before it compared anything,
+          # which is why a correct release came back red.
+          TAG=""
+          for i in 1 2 3 4 5 6; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+            TAG=$(python3 -c "import json;print(json.load(open('latest.json'))['tag_name'])")
+            if [ "$TAG" = "$NAME" ]; then break; fi
+            echo "releases/latest still names $TAG, waiting 10s (attempt $i)"
+            sleep 10
+          done
           URL=$(python3 -c "import json;d=json.load(open('latest.json'));print([a['browser_download_url'] for a in d['assets'] if a['name']=='POS-TRIAL-win-x64.zip'][0])")
           echo "SOURCE OF RECORD: latest is $TAG, the package is at $URL"
           test "$TAG" = "$NAME"
           curl -sSL "$URL" -o check.zip
           GOT=$(sha256sum check.zip | cut -d' ' -f1)
-          echo "SOURCE OF RECORD: the fixed link serves $GOT $((stat -c%s check.zip)) bytes, version $VER"
+          echo "SOURCE OF RECORD: the fixed link serves $GOT $(stat -c%s check.zip) bytes, version $VER"
           test "$GOT" = "$ZSHA"
