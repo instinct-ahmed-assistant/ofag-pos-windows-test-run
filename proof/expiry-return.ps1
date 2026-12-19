@@ -128,23 +128,51 @@ function PressDialogButton($dialog){
   return $false
 }
 
+function CellSubtree($label,$cell,$id){
+  # l513ae (Main, 12:31): if the read-back returns a label, the driver is reading the wrong descendant, so the cell's own subtree is written down once
+  # rather than guessed at.
+  try{
+    $lines = @("cell '$id' subtree:")
+    foreach($e in @($cell.FindAll($TS::Descendants,[System.Windows.Automation.Condition]::TrueCondition))){
+      try{ $lines += ("{0} id='{1}' name='{2}'" -f $e.Current.ControlType.ProgrammaticName,$e.Current.AutomationId,$e.Current.Name) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    }
+    $file = "cell-$id.txt"
+    $lines | Out-File -FilePath (Join-Path $OutDir $file) -Encoding utf8
+    Say ("[$label] COPIED " + $file + " (" + $lines.Count + " lines)")
+  }catch{ Say ("[$label] WARN could not dump the cell: " + $_.Exception.Message) }
+}
+
 function SetCell($label,$window,$id,$value){
+  # l513ae (Main, 12:31): a DataGrid cell that is not in edit mode swallows what is typed and keeps its old value, and its display text is the column
+  # label. So: enter edit mode, find the editor inside the cell, type into the editor, commit, and read the committed cell back. A cell that never shows
+  # an editor is reported with its subtree written down, not typed into.
   $cell = Lib-FindId $window $id
   if(-not $cell){ Say "[$label] FAIL the line grid carries no cell '$id'"; return $false }
-  try{ $cell.SetFocus() }catch{ Say "[$label] FAIL could not focus the cell '$id': $($_.Exception.Message)"; return $false }
-  Start-Sleep -Milliseconds 300
-  try{
-    [System.Windows.Forms.SendKeys]::SendWait('{F2}')
+  $editor = $null
+  for($attempt=0; $attempt -lt 3; $attempt++){
+    try{ $cell.SetFocus() }catch{ Say "[$label] WARN could not focus the cell '$id': $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 250
-    [System.Windows.Forms.SendKeys]::SendWait($value)
-    Start-Sleep -Milliseconds 250
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    if($editor){ break }
+    try{ [System.Windows.Forms.SendKeys]::SendWait('{F2}') }catch{ Say "[$label] WARN could not press F2 on '$id': $($_.Exception.Message)" }
     Start-Sleep -Milliseconds 400
-  }catch{ Say "[$label] FAIL could not type into the cell '$id': $($_.Exception.Message)"; return $false }
+    try{ $editor = $cell.FindFirst($TS::Descendants,(New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty,[System.Windows.Automation.ControlType]::Edit))) }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+    if($editor){ break }
+  }
+  if(-not $editor){
+    CellSubtree $label $cell $id
+    Say "[$label] FAIL the cell '$id' never entered edit mode, so nothing was typed into it"
+    return $false
+  }
+  Say "[$label] PASS the cell '$id' is in edit mode and its editor is there"
+  if(-not (Lib-SetField $OutDir $editor "[$label] the editor in '$id'" $value)){ return $false }
+  try{ $editor.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait('{ENTER}') }catch{ Say "[$label] WARN could not commit '$id' with Enter: $($_.Exception.Message)" }
+  Start-Sleep -Milliseconds 600
   $got = ''
   try{ $got = $cell.Current.Name }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
-  if($got -eq $value){ Say "[$label] PASS the cell '$id' holds what was typed: '$got'"; return $true }
-  Say "[$label] FAIL the cell '$id' reads back '$got' after typing '$value'"
+  if($got -eq $value){ Say "[$label] PASS the committed cell '$id' holds what was typed: '$got'"; return $true }
+  CellSubtree $label $cell $id
+  Say "[$label] FAIL the committed cell '$id' reads back '$got' after typing '$value'"
   return $false
 }
 
@@ -194,7 +222,14 @@ function PurchaseBatch($label){
 
   $save = Lib-FindId $rw 'DraftSave'
   if(-not $save){ Lib-DumpUi $rw $OutDir "[$label] the receive window has no save button (DraftSave)"; Say "[$label] FAIL the save button is not on the receive window"; return $false }
-  try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL could not press save: $($_.Exception.Message)"; return $false }
+  $enabled = $true
+  try{ $enabled = $save.Current.IsEnabled }catch{ Lib-Note ("WARN swallowed: " + $_.Exception.Message) }
+  if(-not $enabled){
+    Lib-DumpUi $rw $OutDir "[$label] the save button is there and disabled"
+    Say "[$label] FAIL the save button is disabled, so the line was not accepted"
+    return $false
+  }
+  try{ $save.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }catch{ Say "[$label] FAIL the save button is there and enabled but could not be pressed: $($_.Exception.Message)"; return $false }
 
   # the confirmation is answered by id, and if it never appears the driver says so instead of waiting for a timeout
   $confirm = WaitWindow 'تأكيد الاستلام' 15
