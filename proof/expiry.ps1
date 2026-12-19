@@ -62,5 +62,7 @@ Say "INFO rows at 1 day: $n2"
 if($n2 -gt 0){ Say 'FAIL the list still shows rows at a one-day horizon, so the number in the box is not being used'; $fails++ }
 else{ Say 'PASS the list is empty at a one-day horizon' }
 
+# l513t (Main, 10:20): the driver leaves nothing behind, and says so in its own log, so the next run inherits nothing.
+if(-not (Lib-StopTill $p $OutDir)){ Say 'FAIL the trial database was still held after this driver finished'; $fails++ }
 Say "RESULT expiry fails=$fails"
 exit $fails

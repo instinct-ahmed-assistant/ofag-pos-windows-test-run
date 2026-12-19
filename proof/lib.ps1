@@ -105,9 +105,48 @@ function Lib-AnswerCatalogDialog($OutDir,$seconds){
   return $true
 }
 
+
+# l513t (Main, 10:20): a proof that can be poisoned by its own predecessor is not a proof. Every launch now starts from a known state - no leftover copy of
+# the app is running, and the trial database file is free - and every driver checks the same thing again when it ends, so the next run inherits nothing.
+function Lib-TrialDbPath(){
+  return (Join-Path (Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL') 'pharmacy.db')
+}
+
+function Lib-KillLeftovers($Exe,$OutDir){
+  $name = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
+  $left = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
+  foreach($proc in $left){
+    try{ Lib-Say $OutDir ("INFO killing a leftover copy of the app: pid " + $proc.Id); Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }catch{ }
+  }
+  if($left.Count -gt 0){ Start-Sleep 2 }
+  return $left.Count
+}
+
+function Lib-AssertDbFree($OutDir,$when){
+  $db = Lib-TrialDbPath
+  if(-not (Test-Path $db)){ Lib-Say $OutDir "INFO no trial database yet at $db ($when)"; return $true }
+  try{
+    $fs = [System.IO.File]::Open($db,'Open','ReadWrite','None')
+    $fs.Close()
+    Lib-Say $OutDir "PASS the trial database is free ($when): $db"
+    return $true
+  }catch{
+    Lib-Say $OutDir "FAIL the trial database is still held ($when): $db - $($_.Exception.Message)"
+    return $false
+  }
+}
+
+function Lib-StopTill($proc,$OutDir){
+  try{ if($proc -and -not $proc.HasExited){ $proc.Kill($true); $proc.WaitForExit(15000) | Out-Null } }catch{ }
+  Start-Sleep 2
+  return (Lib-AssertDbFree $OutDir 'after the driver finished')
+}
+
 # Start the till once, answer whatever stands in front of it, and hand back the process and the window. Every driver starts here.
 function Lib-StartTill($Exe,$OutDir){
   $env:POS_UI_STATE=Join-Path $OutDir 'state.json'
+  Lib-KillLeftovers $Exe $OutDir | Out-Null
+  if(-not (Lib-AssertDbFree $OutDir 'before the app starts')){ Lib-Say $OutDir 'FAIL the trial database was held before this run started, so this proof would be poisoned'; return $null }
   Lib-Say $OutDir "INFO exe $Exe"
   $p=Start-Process -FilePath $Exe -PassThru
   if((Lib-WaitWindow $p 90) -ne 'window'){ Lib-Say $OutDir 'FAIL the app did not draw a window'; return $null }

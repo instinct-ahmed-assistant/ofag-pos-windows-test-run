@@ -191,6 +191,8 @@ try{
   $applog=Join-Path $env:LOCALAPPDATA 'OneForAllGood-TRIAL\nav.log'
   if(Test-Path $applog){ Copy-Item $applog (Join-Path $OutDir 'app-nav.log') -Force; Say "COPIED app-nav.log ($((Get-Item $applog).Length) bytes)" }
 }catch{ Say "WARN could not copy the program logs: $($_.Exception.Message)" }
+# l513t (Main, 10:20): the driver leaves nothing behind, and says so in its own log, so the next run inherits nothing.
+if(-not (Lib-StopTill $p $OutDir)){ Say 'FAIL the trial database was still held after this driver finished'; $fails++ }
 Say "RESULT purchase-scan fails=$fails"
 # l513r (Main, 10:05): the step's colour is this exit code and nothing else, so the driver states it.
 exit $fails

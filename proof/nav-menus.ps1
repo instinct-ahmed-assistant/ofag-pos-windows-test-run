@@ -303,6 +303,8 @@ Shot 'nav-03-stock-grid'
 
 # the log that matters is the one written AFTER the screen was pressed, so it is copied again here and again on the way out
 CopyAppLog
+# l513t (Main, 10:20): the driver leaves nothing behind, and says so in its own log, so the next run inherits nothing.
+if(-not (Lib-StopTill $p $OutDir)){ Say 'FAIL the trial database was still held after this driver finished'; $fails++ }
 Say "RESULT nav-menus fails=$fails"
 # l513r (Main, 10:05): the step's colour is this exit code and nothing else, so the driver states it.
 exit $fails
